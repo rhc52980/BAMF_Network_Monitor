@@ -2,6 +2,13 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.46.0",
+      "date": "2026-12-05",
+      "items": [
+        "Devices can keep their details. Switch on Device details in Settings > System and each device gets a Details button for make, model, serial number, firmware, when and where it was bought, when the warranty ends, what it draws, whether its address is static, reserved or dynamic, and rows of your own such as a GPU or an asset tag. A device with details gets a clipboard icon, search finds devices by any of it, and two CSV downloads (devices with details, or every device to fill in) are under the switch. Off by default; what you save is kept if you switch it off. Anyone who can open the dashboard can read it, so don't keep passwords there."
+      ]
+    },
+    {
       "version": "2.45.0",
       "date": "2026-11-27",
       "items": [
