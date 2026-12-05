@@ -13,7 +13,7 @@ function page(state = {}) {
   const ctx = vm.createContext({
     Map, Set, Object, Promise, console,
     localStorage: { getItem: () => null }, document: { addEventListener: noop, removeEventListener: noop }, window: { addEventListener: noop, removeEventListener: noop },
-    role: "admin", networkToolsEnabled: true, mapDragging: false, mapSel: {}, hosts: [], switches: [],
+    role: "admin", networkToolsEnabled: true, deviceDetailsEnabled: false, mapDragging: false, mapSel: {}, hosts: [], switches: [],
     SEL_TOOLS: [["left", "Align left edges", "", 2], ["hcenter", "Centre across", "", 2], null, ["dh", "Space evenly across", "", 3]],
     arrPicked: (m, keys) => keys.filter(k => m.nodes.has(k)),
     kindNoun: k => ({ ap: "access point", ssid: "wireless SSID", switch: "switch" }[k] || k),
@@ -96,4 +96,16 @@ test("Put back saves a null for the thing's own place, as one step that can be u
   const item = p.mapMenuItems(m, "h:1").items.find(i => i.label === "Put back in its automatic place");
   await item.fn();
   assert.deepEqual(JSON.parse(JSON.stringify(p.calls)), [["commit", "10.0.0.0/24", { "h:1": null }, "Put back in its automatic place", true]]);
+});
+
+test("device details are offered in the menu only while they are switched on", () => {
+  const h = host(1), done = host(2, { details: { model: "Pi 4", custom: [] } });
+  const m = model([["h:1", { type: "dev", host: h }], ["h:2", { type: "dev", host: done }]]);
+  const off = page({ hosts: [h, done] });
+  assert.ok(!labels(off.mapMenuItems(m, "h:1")).some(x => /details/i.test(x)));
+  const on = page({ hosts: [h, done], deviceDetailsEnabled: true });
+  assert.ok(labels(on.mapMenuItems(m, "h:1")).includes("Add details…"));
+  assert.ok(labels(on.mapMenuItems(m, "h:2")).includes("Edit details…"));
+  const viewer = page({ hosts: [h], deviceDetailsEnabled: true, role: "viewer" });
+  assert.ok(!labels(viewer.mapMenuItems(m, "h:1")).some(x => /details/i.test(x)));
 });

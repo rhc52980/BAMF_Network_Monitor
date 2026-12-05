@@ -487,6 +487,35 @@ A 📝 appears next to the name when a note exists (hover to preview), and notes
 are included in search. Like custom names, notes are bound to the MAC and
 survive IP changes.
 
+### Device details
+
+BAMF can also be the place you keep what you know about a device that the network can't tell it.
+Switch on **Device details** under **Settings → System** (it is off by default) and each device gets a **Details**
+button in its ⋯ menu, and **Add details…** / **Edit details…** in the Map's right-click menu. The dialog holds:
+
+- **Make, model, serial number and firmware.**
+- **Purchased**, **Bought from** and **Warranty until**. The warranty field says how far off the date is ("Ends in 20 days",
+  "Ended 30 days ago"); the whole of the last day counts.
+- **Power draw** in watts.
+- **Address**: static (set on the device), reserved (a DHCP reservation in your router) or dynamic. It is a note of what you set up; BAMF
+  doesn't check it and doesn't change anything on your network.
+- **Your own rows**, up to 20 a device, each a label and a value, for anything else: a GPU, an asset tag, a rack slot, a licence key's
+  last four digits. Two rows can't share a label.
+
+Everything is optional, and saving with everything empty clears it. A device that has details gets a 📋 beside its name, with a
+summary when you hover. **Search finds devices by any of it**: the serial number, the model, a row's label or its value, and
+`*` and `?` work as in any search. Details are kept with the device, so they follow it across address changes, and they are deleted
+with it when you delete it permanently. Combining a device's network cards doesn't move them: put them on the device you keep.
+
+**Export.** Under the switch in Settings, **Download the devices with details** saves a CSV with one row a device (name, address, MAC,
+network, online, the fields above, its tags and note, when the details were saved) and a column for every label you used in your own
+rows. **Download every device, to fill in** includes the devices that have nothing yet, to fill in in a spreadsheet. A cell that begins
+with `=`, `+`, `-` or `@` gets a quote in front so a spreadsheet shows it as text instead of running it.
+
+Switching it off takes the button, the 📋, the search and the export away, and keeps what you saved. Details are in BAMF's database,
+so the nightly backup and **Backups** cover them. **Anyone who can open the dashboard can read them, the view-only password included**
+(it can read, not change), so don't keep passwords there.
+
 ## Fun extras
 
 - **24h sparkline** - each row shows a tiny bar strip of the host's online/offline
@@ -2056,6 +2085,10 @@ scan, or delete a thing.
 | GET | `/api/traffic` | The traffic monitor's status, the switches and router counting traffic (`sources`), the top talkers with their strips and `source`, the DHCP and DNS servers and IPv6 routers (`ra`) seen, `dnsBypass` (`enabled`, `alert`, `known`, the network's own DNS in `own`, and the `devices` asking another with each server and its lookups) and the watch alerts. `GET /api/hosts` carries each host's `traffic` (`rx`, `tx` bytes per second; `rxTotal`, `txTotal`; `source`: `capture`, `switch` or `router`, with `where`) and `dns` (the servers it asks) |
 | POST | `/api/traffic/trust` | Body `{"kind": "dhcp", "ip": "192.168.1.1", "trusted": true}` — trust a DHCP or DNS server so it never alerts, or forget it so it counts as new again. For an IPv6 router, `"kind": "ra"` and its MAC as `ip` |
 | GET | `/api/hosts/{id}/latency` | One host's latency samples over the last 24 hours (`?hours=` for more): `[{"at", "ms"}]`, `ms` null where the echo went unanswered. `GET /api/hosts` carries each host's latest as `latencyMs`, and its uptime over 7 and 30 days as `uptime7` and `uptime30` (percent) |
+| POST | `/api/settings/device-details` | Body `{"enabled": true}` — switch the Details section on or off (off by default). Saved details are kept when it is off |
+| GET | `/api/hosts/{id}/details` | One device's details: `{"make", "model", "serial", "firmware", "purchased", "boughtFrom", "warranty", "watts", "address", "custom": [{"label", "value"}], "updated"}`, or `{}`. 409 while the feature is off. `GET /api/hosts` carries each host's `details` (null when none) and `deviceDetailsEnabled` |
+| POST | `/api/hosts/{id}/details` | Body as above, replacing what was saved; dates are `YYYY-MM-DD`, `address` is `""`, `"static"`, `"reserved"` or `"dynamic"`, `watts` 0 to 100000, up to 20 `custom` rows with distinct labels. All empty clears it. 400 with `{"error"}` when something can't be kept; 409 while the feature is off |
+| GET | `/api/details/export` | The details as a CSV, one row a device with a column for each custom label. `?all=1` includes every device. 409 while the feature is off |
 | POST | `/api/hosts/{id}/tags` | Body `{"tags": ["kids", "IoT"]}` — replace a device's tags (up to 20, each up to 24 characters, no commas). `GET /api/hosts` lists each host's `tags` |
 | GET | `/api/hosts/{id}/ips` | One host's address history: each main address it has had, with when it began and ended |
 | POST | `/api/hosts/bulk` | Body `{"ids": [3, 7], "action": "known", "tag": "kids", "minutes": 60}` — one change to up to 500 devices. `action` is `known`, `unknown`, `watch`, `unwatch`, `ignore`, `unignore`, `forget`, `restore`, `snooze` (needs `minutes`, up to a week), `unsnooze`, `tag` or `untag` (need `tag`). Answers `{"done", "missing", "failed": [{"id", "error"}]}`; a device that can't take it doesn't stop the rest. `409` when Select mode is switched off. `GET /api/hosts` carries `bulkEnabled` |

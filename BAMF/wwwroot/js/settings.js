@@ -1416,6 +1416,7 @@ document.addEventListener("keydown", e => {
   if (!$("snmpModal").hidden) { closeSnmpDialog(); return; }
   if (!$("kindModal").hidden) { closeKindDialog(); return; }
   if (!$("noteModal").hidden) { closeNoteDialog(); return; }
+  if (!$("detailsModal").hidden) { closeDetailsDialog(); return; }
   if (!$("swModal").hidden) { closeSwitchDialog(); return; }
   if (!$("plugModal").hidden) { closePlugDialog(); return; }
   if (!$("portsModal").hidden) { closePortsDialog(); return; }

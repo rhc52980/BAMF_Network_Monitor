@@ -172,6 +172,7 @@ public partial class HostStore
         InitFlows(conn);
         InitMapPositions(conn);
         InitMapLayouts(conn);
+        InitDetails(conn);
         InitDeviceTypes(conn);
         InitAddresses(conn);
         InitDrift(conn);
@@ -944,6 +945,7 @@ public partial class HostStore
             ForgetMapNode(conn, $"h:{id}");
             ForgetDeviceType(conn, id);
             ForgetAddresses(conn, id);
+            ForgetDetails(conn, id);
             using var cmd = conn.CreateCommand();
             cmd.CommandText = "DELETE FROM hosts WHERE id = $id";
             cmd.Parameters.AddWithValue("$id", id);

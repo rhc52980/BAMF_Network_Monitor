@@ -13,6 +13,7 @@ record DestinationsRequest(List<ScannerService.DestinationInput>? Destinations);
 record RouteRequest(List<string>? Tags, List<string>? NotTags);
 record SnmpRequest(bool Enabled, string? Address, string? Community);
 record TagsRequest(List<string>? Tags);
+record DetailsRequest(string? Make, string? Model, string? Serial, string? Firmware, string? Purchased, string? BoughtFrom, string? Warranty, double? Watts, string? Address, List<HostStore.DetailRow>? Custom);
 record TrustRequest(string? Kind, string? Ip, bool Trusted);
 record ReportRequest(string? Schedule, int? Hour, int? Day);
 record NudgeRequest(bool Off);

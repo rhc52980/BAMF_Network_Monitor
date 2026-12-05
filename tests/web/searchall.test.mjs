@@ -37,6 +37,7 @@ function page({ view = "devices", filter = "all", query = "" } = {}) {
     let guessFilter = null, networkLabels = {};
     const NO_GUESS = "\u0000none";
     function inNetwork() { return true; }
+    function detailsFields() { return []; }
     function tagOk() { return true; }
     function typeFamily() { return null; }
     function isNew() { return false; }

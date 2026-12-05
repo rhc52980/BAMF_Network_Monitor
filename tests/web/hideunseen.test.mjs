@@ -40,6 +40,7 @@ function page({ days = 0, show = false, filter = "all", query = "", view = "devi
     let guessFilter = null, networkLabels = {};
     const NO_GUESS = "\u0000none";
     function inNetwork() { return true; }
+    function detailsFields() { return []; }
     function tagOk() { return true; }
     function typeFamily() { return null; }
     function isNew() { return false; }

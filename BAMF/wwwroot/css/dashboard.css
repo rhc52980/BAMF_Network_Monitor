@@ -506,6 +506,17 @@
   .session .ongoing { color: var(--led-on); }
   .history-empty { color: var(--text-dim); font-size: 13px; }
   .note-flag { margin-left: 6px; font-size: 11px; opacity: .8; cursor: help; }
+  .details-modal { max-width: 560px; width: calc(100vw - 32px); max-height: calc(100vh - 40px); overflow-y: auto; }
+  .det-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; margin-top: 12px; }
+  .det-grid label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--text-dim); }
+  .det-grid .modal-input { width: 100%; margin: 0; box-sizing: border-box; }
+  .det-grid small { min-height: 14px; color: var(--text-dim); }
+  .det-custom { margin-top: 14px; }
+  .det-custom-head { display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; margin-bottom: 6px; }
+  .det-row { display: grid; grid-template-columns: 1fr 1.6fr auto; gap: 8px; margin-bottom: 6px; }
+  .det-row .modal-input { width: 100%; margin: 0; box-sizing: border-box; }
+  .det-x { padding: 2px 9px; }
+  @media (max-width: 560px) { .det-grid { grid-template-columns: 1fr; } .det-row { grid-template-columns: 1fr auto; } .det-row .modal-input:nth-child(2) { grid-column: 1 / 2; } }
   .snooze-chip { margin-left: 6px; font-size: 11px; color: var(--text-dim); white-space: nowrap; cursor: pointer; }
   .snooze-chip:hover { color: var(--text); }
   .snooze-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; margin: 12px 0 4px; }
