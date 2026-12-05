@@ -73,7 +73,7 @@ function mapMenuItems(m, key) {
     add("Map icon…", () => openTypeDialog(h));
     add("Device type…", () => openKindDialog(h));
     add(h.note ? "Edit note…" : "Add note…", () => openNoteDialog(h));
-    if (deviceDetailsEnabled) add(h.details ? "Edit details…" : "Add details…", () => openDetailsDialog(h));
+    if (deviceDetailsEnabled) add(h.details ? "Edit HW specs…" : "Add HW specs…", () => openDetailsDialog(h));
     add("Snooze…", () => openSnoozeDialog(h));
     add(h.known ? "Mark as unknown" : "Mark as known", async () => { await setKnown(h, !h.known); await refresh(); });
     add(h.ignored ? "Stop ignoring" : "Ignore", async () => { await setIgnored(h, !h.ignored); await refresh(); });

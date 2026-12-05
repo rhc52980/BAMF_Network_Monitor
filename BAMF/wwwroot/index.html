@@ -1378,10 +1378,10 @@
           </select></span>
         </label>
         <label class="set-row">
-          <span class="set-label">Device details
-            <span class="set-hint">Adds a <strong>Details</strong> button to each device for what the network can't tell BAMF: make and model, serial number, firmware, when and where it was bought, when its warranty ends, what it draws, whether its address is fixed, and rows of your own. It is searched with the rest of the list. Switch it off and the button goes; what you saved is kept. Off by default.</span>
+          <span class="set-label">Device HW specs
+            <span class="set-hint">Adds a <strong>HW specs</strong> button to each device for what the network can't tell BAMF: make and model, serial number, firmware, when and where it was bought, when its warranty ends, what it draws, whether its address is fixed, and rows of your own. It is searched with the rest of the list. Switch it off and the button goes; what you saved is kept. Off by default.</span>
             <span class="set-hint">Anyone who can open the dashboard can read it, the view-only password included, so don't keep passwords there.</span>
-            <span class="set-hint"><a href="/api/details/export" id="detailsExport">Download the devices with details (CSV)</a> &middot; <a href="/api/details/export?all=1" id="detailsExportAll">Download every device, to fill in (CSV)</a></span>
+            <span class="set-hint"><a href="/api/details/export" id="detailsExport">Download the devices with HW specs (CSV)</a> &middot; <a href="/api/details/export?all=1" id="detailsExportAll">Download every device, to fill in (CSV)</a></span>
           </span>
           <input type="checkbox" id="setDeviceDetails">
         </label>
@@ -1995,7 +1995,7 @@
 
 <div class="modal-backdrop" id="detailsModal" hidden>
   <div class="modal details-modal">
-    <div class="modal-title" id="detailsTitle">Details</div>
+    <div class="modal-title" id="detailsTitle">HW specs</div>
     <div class="modal-note" id="detailsSub"></div>
     <div class="det-grid">
       <label>Make<input class="modal-input" id="detMake" maxlength="80" placeholder="Ubiquiti"></label>

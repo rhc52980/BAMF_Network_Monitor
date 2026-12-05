@@ -22,20 +22,20 @@ internal static class DetailsEndpoints
         });
 
         app.MapGet("/api/hosts/{id:long}/details", (long id, HostStore store) =>
-            !store.DeviceDetailsEnabled ? Results.Conflict(new { error = "Device details are switched off in Settings." })
+            !store.DeviceDetailsEnabled ? Results.Conflict(new { error = "HW specs are switched off in Settings." })
             : store.GetDetails(id) is { } d ? Results.Json(Shape(d)) : Results.Json(new { }));
 
         // Replaces a device's details. Everything empty clears them.
         app.MapPost("/api/hosts/{id:long}/details", (long id, DetailsRequest body, HostStore store) =>
         {
-            if (!store.DeviceDetailsEnabled) return Results.Conflict(new { error = "Device details are switched off in Settings." });
+            if (!store.DeviceDetailsEnabled) return Results.Conflict(new { error = "HW specs are switched off in Settings." });
             var error = store.SetDetails(id, body.Make, body.Model, body.Serial, body.Firmware, body.Purchased, body.BoughtFrom, body.Warranty, body.Watts, body.Address, body.Custom);
             return error is null ? Results.Ok() : Results.BadRequest(new { error });
         });
 
         // The details as a CSV for a spreadsheet: devices that have some, or every device with ?all=1 to fill in.
         app.MapGet("/api/details/export", (string? all, HostStore store) =>
-            !store.DeviceDetailsEnabled ? Results.Conflict(new { error = "Device details are switched off in Settings." })
+            !store.DeviceDetailsEnabled ? Results.Conflict(new { error = "HW specs are switched off in Settings." })
             : Results.File(System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(store.DetailsCsv(all is "1" or "true"))).ToArray(),
                 "text/csv; charset=utf-8", $"bamf-device-details-{DateTime.Now:yyyyMMdd}.csv"));
     }

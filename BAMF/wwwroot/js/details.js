@@ -53,7 +53,7 @@ function detailsRow(label = "", value = "") {
 function openDetailsDialog(host) {
   detailsHost = host;
   const d = host.details || {};
-  $("detailsTitle").textContent = (host.details ? "Details — " : "Add details — ") + dispName(host);
+  $("detailsTitle").textContent = (host.details ? "HW specs — " : "Add HW specs — ") + dispName(host);
   $("detailsSub").textContent = host.ip + " · " + host.mac;
   const set = (id, val) => { const el = $(id); el.value = val == null ? "" : val; el.disabled = detailsReadOnly(); };
   set("detMake", d.make); set("detModel", d.model); set("detSerial", d.serial); set("detFirmware", d.firmware);
@@ -91,7 +91,7 @@ async function saveDetailsDialog(clear) {
     const r = await fetch(`/api/hosts/${h.id}/details`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(clear ? {} : detailsBody()) });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) { showErr("detailsErr", d.error || `Couldn't save it (HTTP ${r.status})`); return; }
-    toast(clear ? `Details cleared for ${esc(dispName(h))}` : `Details saved for ${esc(dispName(h))}`);
+    toast(clear ? `HW specs cleared for ${esc(dispName(h))}` : `HW specs saved for ${esc(dispName(h))}`);
     closeDetailsDialog();
     await refresh();
   } catch { showErr("detailsErr", "Couldn't reach BAMF to save it."); }
@@ -123,7 +123,7 @@ $("setDeviceDetails").onchange = async () => {
     if (!r.ok) throw new Error();
     deviceDetailsEnabled = enabled;
     renderDeviceDetailsSetting();
-    toast(enabled ? "Devices have a Details button now" : "Device details are off. What you saved is kept");
+    toast(enabled ? "Devices have an HW specs button now" : "HW specs are off. What you saved is kept");
     await refresh();
   } catch { $("setDeviceDetails").checked = !enabled; toast("Couldn't save that"); }
 };
