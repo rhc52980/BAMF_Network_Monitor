@@ -380,6 +380,10 @@
   .hostname { font-weight: 500; cursor: pointer; }
   .hostname:hover .name-text { text-decoration: underline; text-decoration-color: var(--focus); text-underline-offset: 3px; }
   .hostname .dns { display: block; font-weight: 400; font-size: 11px; color: var(--text-dim); font-family: "IBM Plex Mono", monospace; }
+  /* A name a device announces can be one long unbroken string (Amazon's mDNS names run to 60 characters). Left alone it stretches the
+     column and pushes the buttons off to the right, so both lines stop at a width and end in an ellipsis. The full text is in the tooltip. */
+  .hostname .dns { max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hostname .name-text { display: inline-block; max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
   .hide-netname .hostname .dns { display: none; }
   .name-input {
     background: var(--panel-2); border: 1px solid var(--focus); border-radius: 4px;
