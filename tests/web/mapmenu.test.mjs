@@ -104,8 +104,8 @@ test("device details are offered in the menu only while they are switched on", (
   const off = page({ hosts: [h, done] });
   assert.ok(!labels(off.mapMenuItems(m, "h:1")).some(x => /details/i.test(x)));
   const on = page({ hosts: [h, done], deviceDetailsEnabled: true });
-  assert.ok(labels(on.mapMenuItems(m, "h:1")).includes("Add details…"));
-  assert.ok(labels(on.mapMenuItems(m, "h:2")).includes("Edit details…"));
+  assert.ok(labels(on.mapMenuItems(m, "h:1")).includes("Add HW specs…"));
+  assert.ok(labels(on.mapMenuItems(m, "h:2")).includes("Edit HW specs…"));
   const viewer = page({ hosts: [h], deviceDetailsEnabled: true, role: "viewer" });
   assert.ok(!labels(viewer.mapMenuItems(m, "h:1")).some(x => /details/i.test(x)));
 });

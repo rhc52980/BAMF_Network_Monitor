@@ -187,7 +187,7 @@ public partial class HostStore
         }
         var sb = new System.Text.StringBuilder();
         var head = new List<string> { "Name", "IP address", "MAC address", "Network", "Online", "Make", "Model", "Serial number", "Firmware", "Purchased",
-            "Bought from", "Warranty until", "Power (W)", "Address type", "Tags", "Note", "Details saved" };
+            "Bought from", "Warranty until", "Power (W)", "Address type", "Tags", "Note", "HW specs saved" };
         head.AddRange(labels);
         sb.Append(string.Join(",", head.Select(Cell))).Append("\r\n");
         foreach (var h in hosts)

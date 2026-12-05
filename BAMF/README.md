@@ -487,11 +487,11 @@ A 📝 appears next to the name when a note exists (hover to preview), and notes
 are included in search. Like custom names, notes are bound to the MAC and
 survive IP changes.
 
-### Device details
+### Device HW specs
 
 BAMF can also be the place you keep what you know about a device that the network can't tell it.
-Switch on **Device details** under **Settings → System** (it is off by default) and each device gets a **Details**
-button in its ⋯ menu, and **Add details…** / **Edit details…** in the Map's right-click menu. The dialog holds:
+Switch on **Device HW specs** under **Settings → System** (it is off by default) and each device gets a **HW specs**
+button in its ⋯ menu, and **Add HW specs…** / **Edit HW specs…** in the Map's right-click menu. The dialog holds:
 
 - **Make, model, serial number and firmware.**
 - **Purchased**, **Bought from** and **Warranty until**. The warranty field says how far off the date is ("Ends in 20 days",

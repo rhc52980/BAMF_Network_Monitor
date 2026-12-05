@@ -911,7 +911,7 @@ function render() {
         quick.appendChild(b);
       };
       addQuick(h.note ? "Edit note" : "Add note", () => openNoteDialog(h), { on: !!h.note, title: h.note ? h.note.slice(0, 200) : "Add a note to this device" });
-      if (deviceDetailsEnabled && !h.remote) addQuick("Details", () => openDetailsDialog(h), { on: !!h.details, title: h.details ? detailsSummary(h) : "Record the make, model, serial number, dates and more for this device" });
+      if (deviceDetailsEnabled && !h.remote) addQuick("HW specs", () => openDetailsDialog(h), { on: !!h.details, title: h.details ? detailsSummary(h) : "Record the make, model, serial number, dates and more for this device" });
       addQuick("Snooze", () => openSnoozeDialog(h), { on: !!h.snoozedUntil, sub: h.snoozedUntil ? "until " + snoozeClock(h.snoozedUntil) : "", title: "Hold back this device's alerts for a while" });
       addQuick("Known", async () => { await setKnown(h, !h.known); await refresh(); }, { on: !!h.known, title: h.known ? "Known. Click to mark unknown" : "Mark known" });
       addQuick("Ignore", async () => { await setIgnored(h, !h.ignored); await refresh(); }, { on: !!h.ignored, title: h.ignored ? "Ignored. Click to stop ignoring" : "Ignore this device" });
