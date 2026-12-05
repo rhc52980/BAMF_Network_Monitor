@@ -420,6 +420,7 @@ Map3dEndpoints.Map(app);
 SameDeviceEndpoints.Map(app);
 NotesEndpoints.Map(app);
 ScheduleEndpoints.Map(app);
+DetailsEndpoints.Map(app);
 ClockEndpoints.Map(app);
 DdnsEndpoints.Map(app);
 NetworkEditEndpoints.Map(app);

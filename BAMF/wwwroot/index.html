@@ -1378,6 +1378,14 @@
           </select></span>
         </label>
         <label class="set-row">
+          <span class="set-label">Device details
+            <span class="set-hint">Adds a <strong>Details</strong> button to each device for what the network can't tell BAMF: make and model, serial number, firmware, when and where it was bought, when its warranty ends, what it draws, whether its address is fixed, and rows of your own. It is searched with the rest of the list. Switch it off and the button goes; what you saved is kept. Off by default.</span>
+            <span class="set-hint">Anyone who can open the dashboard can read it, the view-only password included, so don't keep passwords there.</span>
+            <span class="set-hint"><a href="/api/details/export" id="detailsExport">Download the devices with details (CSV)</a> &middot; <a href="/api/details/export?all=1" id="detailsExportAll">Download every device, to fill in (CSV)</a></span>
+          </span>
+          <input type="checkbox" id="setDeviceDetails">
+        </label>
+        <label class="set-row">
           <span class="set-label">The Tools tab
             <span class="set-hint">Ping that runs live, trace route, path ping, a DNS lookup that asks three resolvers, an HTTP check, a port check and a <strong>Why is it slow?</strong> button, on their own <strong>Tools</strong> tab and from a device's ⋯ menu. They run from the machine BAMF is on, and only ever at a device BAMF already knows unless you switch on the setting below. Switch it off and the tab goes.</span>
           </span>
@@ -1985,6 +1993,43 @@
   </div>
 </div>
 
+<div class="modal-backdrop" id="detailsModal" hidden>
+  <div class="modal details-modal">
+    <div class="modal-title" id="detailsTitle">Details</div>
+    <div class="modal-note" id="detailsSub"></div>
+    <div class="det-grid">
+      <label>Make<input class="modal-input" id="detMake" maxlength="80" placeholder="Ubiquiti"></label>
+      <label>Model<input class="modal-input" id="detModel" maxlength="80" placeholder="U7 Pro"></label>
+      <label>Serial number<input class="modal-input" id="detSerial" maxlength="80" autocomplete="off"></label>
+      <label>Firmware<input class="modal-input" id="detFirmware" maxlength="80" placeholder="8.0.7"></label>
+      <label>Purchased<input class="modal-input" type="date" id="detPurchased"></label>
+      <label>Bought from<input class="modal-input" id="detBoughtFrom" maxlength="80" placeholder="Amazon"></label>
+      <label>Warranty until<input class="modal-input" type="date" id="detWarranty"><small id="detWarrantyNote"></small></label>
+      <label>Power draw (watts)<input class="modal-input" type="number" id="detWatts" min="0" max="100000" step="0.1" inputmode="decimal"></label>
+      <label>Address<select class="modal-input" id="detAddress">
+        <option value="">Not recorded</option>
+        <option value="static">Static (set on the device)</option>
+        <option value="reserved">Reserved (a DHCP reservation)</option>
+        <option value="dynamic">Dynamic (whatever DHCP gives it)</option>
+      </select></label>
+    </div>
+    <div class="det-custom">
+      <div class="det-custom-head"><b>Your own rows</b><button type="button" class="toggle" id="detAddRow">Add a row</button></div>
+      <div id="detRows"></div>
+    </div>
+    <p class="modal-help" id="detailsHelp">
+      Everything here is optional and kept with the device, so it follows it across address changes, and it is included in search.
+      Use your own rows for anything else: a GPU, an asset tag, a rack slot. Do not keep passwords here: anyone who can open the dashboard can read them.
+    </p>
+    <div class="set-result" id="detailsErr"></div>
+    <div class="modal-actions">
+      <button class="toggle" id="detailsClear">Clear all</button>
+      <button class="toggle" id="detailsCancel">Cancel</button>
+      <button class="export-btn" id="detailsSave">Save</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal-backdrop" id="plugModal" hidden>
   <div class="modal">
     <div class="modal-title" id="plugTitle">Plugged into</div>
@@ -2288,6 +2333,7 @@
 <script src="js/mapmenu.js"></script>
 <script src="js/maplayouts.js"></script>
 <script src="js/dialogs.js"></script>
+<script src="js/details.js"></script>
 <script src="js/tools.js"></script>
 <script src="js/views.js"></script>
 <script src="js/bulk.js"></script>
