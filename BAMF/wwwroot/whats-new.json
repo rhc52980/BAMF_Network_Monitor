@@ -2,6 +2,14 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.46.1",
+      "date": "2026-12-05",
+      "items": [
+        "The Details button added in 2.46.0 is now called HW specs (Settings > System > Device HW specs), so it isn't mixed up with the Details group in the device menu. Only the name changed; what you saved is untouched.",
+        "A device with a very long name, such as the unbroken amzn.dmgr names some Amazon devices announce, no longer stretches its row so the buttons end up off the screen. Long names now end in an ellipsis, and hovering shows the whole name."
+      ]
+    },
+    {
       "version": "2.46.0",
       "date": "2026-12-05",
       "items": [
