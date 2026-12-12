@@ -246,7 +246,7 @@
 
 @keyframes arm-wave { from { transform: rotate(0deg); } to { transform: rotate(-38deg); } }
 
-/* An intruder: a burglar in the snow with a sack of swag, every bulb red, and
+/* An intruder: a green grump in the snow with a sack of stolen presents, every bulb red, and
    the naughty list. */
 
 .xm-red .xl .glass { fill: #ff2e2e; filter: drop-shadow(0 0 3px #ff2e2e) drop-shadow(0 0 8px #ff2e2e); }

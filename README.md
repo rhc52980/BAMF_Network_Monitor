@@ -322,7 +322,7 @@ a new device or one dropping off shows up in the scene. A few of them:
 In every animated and holiday theme a new device you haven't marked known is an
 intruder: a ship with no lights, a beetle, a wolf, a shark, a pirate airship, an
 Agent, a bear, a yeti, a fox after the hens, a leak, a seagull after the hot
-dogs, a werewolf, a burglar on the naughty list. The scene raises the alarm,
+dogs, a werewolf, a present thief on the naughty list. The scene raises the alarm,
 then holds it, tagged, until you say it's known.
 
 Reduced motion holds every scene still, nothing runs in a background tab, and
