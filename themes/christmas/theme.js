@@ -4,7 +4,7 @@
 // Behind the page: a winter night with stars, a moon, northern lights, mountains and pines, snow falling in
 // three depths, and a house strung with lights that has smoke from its chimney and now and then Santa in it.
 // In front: strings of bulbs, a snowman, presents, Santa's sleigh, a gingerbread man and a shooting star. A new
-// device nobody has marked known is a burglar on the naughty list.
+// device nobody has marked known is a green grump in a Santa hat, stealing presents, on the naughty list.
 (() => {
 // Classic multicolour strings repeat their colours in a fixed order.
 const BULB_COLORS = ["#ff2e2e", "#ffae1a", "#2fd65a", "#2f8bff", "#e04cff"];
@@ -147,26 +147,37 @@ const SLEIGH = `<svg viewBox="0 0 190 40" width="190">
 
 const GIFT_COLORS = ["#d42426", "#2fa84f", "#2f6fd4", "#c9a227"];
 
-// A new device nobody has marked known is an intruder: a burglar with a sack.
-// Every bulb on the house turns red and flashes, and the naughty list unrolls
-// with its name on it; it tiptoes in and stands in the snow along the bottom,
-// swag over its shoulder, tagged, until the device is marked known. Then it's
-// crossed off, it drops the sack and tiptoes away, and Santa comes over with
-// a present for the device.
-const BURGLAR = `<svg viewBox="0 0 70 92" width="70" height="92" aria-hidden="true">
-  <g class="xb-sack"><path d="M40 24c10-7 26 1 26 19 0 14-8 22-18 22s-16-8-14-20c1-9 2-15 6-21z" fill="#a8743f" stroke="#5a3a1a" stroke-width="1.3"/>
-    <path d="M38 26q4 4 10 1" fill="none" stroke="#5a3a1a" stroke-width="1.5"/>
-    <text x="51" y="50" text-anchor="middle" font-family="Space Grotesk, sans-serif" font-weight="800" font-size="8" fill="#5a3a1a">SWAG</text></g>
-  <path d="M18 60l-4 28h7l4-19 4 19h7l-4-28z" fill="#1a1a22"/>
-  <ellipse cx="16" cy="89" rx="5.5" ry="2.5" fill="#1a1a22"/><ellipse cx="34" cy="89" rx="5.5" ry="2.5" fill="#1a1a22"/>
-  <rect x="12" y="32" width="26" height="30" rx="5" fill="#f4f4f4" stroke="#1a1a22" stroke-width="1.3"/>
-  <path d="M12 39h26M12 46h26M12 53h26" stroke="#1a1a22" stroke-width="3.5"/>
-  <path d="M35 37l7-9" stroke="#1a1a22" stroke-width="5" stroke-linecap="round"/><path d="M15 37l-5 12" stroke="#1a1a22" stroke-width="5" stroke-linecap="round"/>
-  <circle cx="25" cy="21" r="10" fill="#f0c9a0" stroke="#1a1a22" stroke-width="1.2"/>
-  <rect x="14" y="17" width="22" height="6" rx="3" fill="#1a1a22"/>
-  <circle cx="21" cy="20" r="1.6" fill="#fff"/><circle cx="29" cy="20" r="1.6" fill="#fff"/>
-  <path d="M14.6 15q10.4-13 20.8 0z" fill="#1a1a22"/><circle cx="25" cy="4" r="2.6" fill="#1a1a22"/>
-  <path d="M22 27q3 1.5 6 0" fill="none" stroke="#7a4a2a" stroke-width="1.2" stroke-linecap="round"/></svg>`;
+// A new device nobody has marked known is an intruder: a green grump in a Santa
+// hat with a sack of stolen presents. Every bulb on the house turns red and
+// flashes, and the naughty list unrolls with its name on it; he tiptoes in and
+// stands in the snow along the bottom, the sack over his shoulder, tagged, until
+// the device is marked known. Then it's crossed off, he drops the sack and
+// tiptoes away, and Santa comes over with a present for the device.
+const GRUMP = `<svg viewBox="0 0 70 92" width="70" height="92" aria-hidden="true">
+  <g class="xb-sack"><path d="M40 26c10-7 26 1 26 19 0 14-8 22-18 22s-16-8-14-20c1-9 2-15 6-21z" fill="#a8743f" stroke="#5a3a1a" stroke-width="1.3"/>
+    <rect x="45" y="13" width="11" height="10" rx="1" fill="#d42426"/><rect x="49.5" y="13" width="2" height="10" fill="#fff6d0"/>
+    <path d="M50.5 13c-2-4-6-3-5-1 1 1.5 5 1 5 1z M50.5 13c2-4 6-3 5-1-1 1.5-5 1-5 1z" fill="#fff6d0"/>
+    <rect x="56" y="17" width="9" height="9" rx="1" fill="#2f6fd4" transform="rotate(14 60 21)"/><rect x="59.2" y="17" width="2" height="9" fill="#fff6d0" transform="rotate(14 60 21)"/>
+    <rect x="38" y="19" width="8" height="8" rx="1" fill="#2fa84f" transform="rotate(-12 42 23)"/>
+    <path d="M38 28q4 4 10 1" fill="none" stroke="#5a3a1a" stroke-width="1.5"/></g>
+  <path d="M19 62l-3 26h6l3-17 3 17h6l-3-26z" fill="#4f9a2a"/>
+  <ellipse cx="18" cy="89" rx="6" ry="2.6" fill="#3b7a1f"/><ellipse cx="33" cy="89" rx="6" ry="2.6" fill="#3b7a1f"/>
+  <path d="M11 52c-4-10-1-22 14-22s18 12 14 22c-2 8-26 10-28 0z" fill="#5fb336" stroke="#3b7a1f" stroke-width="1.3" stroke-linejoin="round"/>
+  <ellipse cx="25" cy="50" rx="8" ry="9.5" fill="#c4de86"/>
+  <path d="M35 38l7-9" stroke="#5fb336" stroke-width="5.5" stroke-linecap="round"/><path d="M15 40l-6 13" stroke="#5fb336" stroke-width="5.5" stroke-linecap="round"/>
+  <path d="M8.5 53l-2 5M10.5 54l-.5 5.5M12.5 53.5l1 5" stroke="#3b7a1f" stroke-width="1.4" stroke-linecap="round"/>
+  <path d="M13 21c-2-1-3-4-1-6l2 2M37 21c2-1 3-4 1-6l-2 2" fill="#5fb336" stroke="#3b7a1f" stroke-width="1"/>
+  <path d="M14 19c0-8 6-11 11-11s11 3 11 11c0 7-4 12-11 12s-11-5-11-12z" fill="#5fb336" stroke="#3b7a1f" stroke-width="1.3"/>
+  <path d="M15 14l-1.5 2M19 11l-1 2M31 11l1 2M35 14l1.5 2" stroke="#3b7a1f" stroke-width="1.2" stroke-linecap="round"/>
+  <ellipse cx="20.5" cy="19" rx="3.2" ry="2.4" fill="#f2e04a" stroke="#3b7a1f" stroke-width=".8"/><ellipse cx="29.5" cy="19" rx="3.2" ry="2.4" fill="#f2e04a" stroke="#3b7a1f" stroke-width=".8"/>
+  <path d="M20.5 17.4v3.2M29.5 17.4v3.2" stroke="#7a1010" stroke-width="1.4" stroke-linecap="round"/>
+  <path d="M16.6 16.6l8.2 2.4M33.4 16.6l-8.2 2.4" stroke="#1d3d10" stroke-width="2" stroke-linecap="round"/>
+  <path d="M23.8 22.5q1.2 1.2 2.4 0" fill="none" stroke="#3b7a1f" stroke-width="1" stroke-linecap="round"/>
+  <path d="M17.5 25.5q7.5 7 15 0" fill="#3a0d12" stroke="#1d3d10" stroke-width="1.1" stroke-linejoin="round"/>
+  <path d="M19.5 26.6l1.3 2M23 28l.8 2M27 28l-.8 2M30.5 26.6l-1.3 2" stroke="#fff" stroke-width="1.5" stroke-linecap="round"/>
+  <path d="M13.6 12.5q1-9.5 11.4-10.5c5 0 8 1.5 10.4 3-2 1-4.5 3.6-5 6.6-4 1.6-12 1.6-16.8.9z" fill="#d42426"/>
+  <path d="M12.6 12.2q12 3.4 24.2.4l-.4 3.6q-11.6 3-23.4 0z" fill="#fff"/>
+  <path d="M35.4 5q6 1 8 8" fill="none" stroke="#d42426" stroke-width="4.5" stroke-linecap="round"/><circle cx="44.4" cy="14" r="3" fill="#fff"/></svg>`;
 
 const giftSvg = c => `<svg viewBox="0 0 18 18" width="18"><rect x="2" y="7" width="14" height="10" rx="1" fill="${c}"/>
   <rect x="1" y="5" width="16" height="3.5" rx="1" fill="${c}"/><rect x="8" y="5" width="2" height="12" fill="#fff6d0"/>
@@ -414,7 +425,7 @@ function buildChristmas(root) {
     svg.innerHTML = `<path class="xl-wire" d="${d}"/>${b}`;
     root.appendChild(svg);
   }
-  // ---- intruders: burglars in the snow ----
+  // ---- intruders: a present thief in the snow ----
   const calm = calmMotion();
   const watchIn = intruderWatch();
   const burglars = new Map();           // id -> { h, el, tag, alarm, gone }
@@ -428,7 +439,7 @@ function buildChristmas(root) {
   const makeBurglar = h => {
     const el = document.createElement("div");
     el.className = "xb";
-    el.innerHTML = BURGLAR;
+    el.innerHTML = GRUMP;
     const tag = intruderTagEl(h, "held");
     el.appendChild(tag);
     root.appendChild(el);
@@ -453,7 +464,7 @@ function buildChristmas(root) {
       b.gone = true;
       const done = () => { b.el.remove(); burglars.delete(h.id); settle(); };
       if (calm || document.hidden) { done(); continue; }
-      // Stood down: off the list; it drops the sack and tiptoes away, and
+      // Stood down: off the list; he drops the sack and tiptoes away, and
       // Santa comes over with a present.
       intruderTagEl(b.h, "cleared", b.tag);
       festiveTimers.push(setTimeout(() => b.el.classList.add("drop"), 1400));
@@ -471,7 +482,7 @@ function buildChristmas(root) {
     b.alarm = Date.now();
     intruderTagEl(h, "alarm", b.tag);
     settle();
-    // It tiptoes in from the right.
+    // He tiptoes in from the right.
     b.walking = true;
     b.el.style.transition = "none"; b.el.style.left = (W + 50) + "px"; b.el.classList.add("walk");
     void b.el.offsetWidth;

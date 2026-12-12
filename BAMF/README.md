@@ -1117,7 +1117,7 @@ name, address and maker, until you mark it known:
 | Hotdog Stand | a seagull | it swoops on the cart and takes a hot dog, the bells ring, and a Windows 3.1 box says so | perched on the cart's umbrella, the hot dog in its beak |
 | Halloween | a werewolf | the moon turns blood red, it howls, bats burst across the sky, the lanterns flare red | crouched by the graveyard gate, eyes burning |
 | Thanksgiving | a raccoon | the page's edges glow red, the leaves whip up, and it's GOBBLE GOBBLE GOBBLE | sitting by the pie, a slice in its paws |
-| Christmas | a burglar with a sack | every bulb turns red and flashes, the whole night glows red, and the naughty list unrolls | standing in the snow, swag over its shoulder |
+| Christmas | a green grump in a Santa hat, stealing presents | every bulb turns red and flashes, the whole night glows red, and the naughty list unrolls | standing in the snow, the sack of presents over his shoulder |
 | New Year | a gatecrasher | the fireworks stop, the sky bursts red, NOT ON THE LIST | behind the velvet rope |
 
 Mark the device known, anywhere, and the scene stands down: the tag turns
@@ -1174,7 +1174,7 @@ ground and waves. With reduced motion it all holds still, lit.
 
 Each holiday theme has its own intruder (see [Intruders](#intruders)): a
 werewolf at the graveyard gate for Halloween, a raccoon at the pie for
-Thanksgiving, a burglar on the naughty list for Christmas, and a gatecrasher at
+Thanksgiving, a present thief on the naughty list for Christmas, and a gatecrasher at
 the velvet rope for New Year.
 
 ### Night mode
