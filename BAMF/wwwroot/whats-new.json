@@ -2,6 +2,14 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.48.0",
+      "date": "2026-12-13",
+      "items": [
+        "Address ranges: name the stretches of a network's addresses, like 1 to 9 infrastructure, 10 to 200 the DHCP pool, 201 to 240 static hosts and 241 to 254 unreserved. Switch it on in Settings > Your network > Checks on your network. Each device then shows a chip with its range (click it to search for the range), a network's tab shows a bar of its ranges with how full each is, and every range except the DHCP pool names its next free address. Off by default; nothing is changed on any device or router.",
+        "Two more switches under it, both off by default: list the devices that aren't where their range says (an unknown device among your static hosts, a device recorded as static inside the DHCP pool, anything in addresses you set aside), and alert when one newly turns up. A DHCP-pool range is also what the address pool check reads, so the pool is entered once, and the pools you had entered there become ranges when you switch it on."
+      ]
+    },
+    {
       "version": "2.47.0",
       "date": "2026-12-11",
       "items": [
