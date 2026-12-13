@@ -1057,6 +1057,27 @@
   .chk-bar.warn > i { background: var(--warn, #d9a441); }
   .chk-bar.full > i { background: var(--danger); }
   .chk-pool { margin: 8px 0; font-size: 13px; }
+  /* Address ranges: one colour for each kind, on a device's row, in the bar over the list and in Settings. */
+  .kind-infrastructure { --rk: 79, 163, 255; }
+  .kind-dhcp { --rk: 63, 219, 127; }
+  .kind-static { --rk: 255, 180, 84; }
+  .kind-unreserved { --rk: 150, 160, 170; }
+  .kind-custom { --rk: 200, 130, 255; }
+  .range-chip { margin-left: 6px; padding: 1px 7px; border: 1px solid rgba(var(--rk), .55); border-radius: 9px; background: rgba(var(--rk), .12); color: rgb(var(--rk));
+    font: 500 10.5px "IBM Plex Mono", monospace; cursor: pointer; vertical-align: middle; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; }
+  .range-chip:hover { background: rgba(var(--rk), .25); }
+  .range-bar { padding: 10px 24px 10px; }
+  .range-bar .rb-title { font: 500 11px "IBM Plex Mono", monospace; letter-spacing: .08em; text-transform: uppercase; color: var(--text-dim); margin-bottom: 4px; }
+  .range-bar .rb-title span { text-transform: none; letter-spacing: 0; margin-left: 6px; }
+  .rb-bar { display: flex; height: 22px; border-radius: 5px; overflow: hidden; border: 1px solid var(--line); background: var(--panel); }
+  .rb-seg { position: relative; min-width: 2px; overflow: hidden; white-space: nowrap; font: 500 11px "IBM Plex Mono", monospace; color: var(--text); line-height: 20px; padding: 0 6px;
+    background: rgba(var(--rk, 150, 160, 170), .22); border-right: 1px solid var(--bg, #000); }
+  .rb-seg.gap { background: repeating-linear-gradient(135deg, transparent 0 4px, rgba(150, 160, 170, .12) 4px 8px); }
+  .rb-seg > i { position: absolute; left: 0; bottom: 0; height: 3px; background: rgb(var(--rk)); }
+  .rb-legend { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .rb-chip { padding: 2px 9px; border: 1px solid rgba(var(--rk), .5); border-radius: 10px; background: rgba(var(--rk), .1); color: var(--text); font: 12px "IBM Plex Mono", monospace; cursor: pointer; }
+  .rb-chip:hover { background: rgba(var(--rk), .22); }
+  .range-edit .chk-row select[data-f=kind] { min-width: 150px; }
   .chk-cut { margin: 10px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 13px; }
   .chk-cut summary { cursor: pointer; margin: 6px 0; }
   .chk-cut .item { color: var(--text-dim); font-size: 12px; padding: 1px 0 1px 12px; }

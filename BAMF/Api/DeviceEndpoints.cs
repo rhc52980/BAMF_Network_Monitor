@@ -31,7 +31,7 @@ internal static class DeviceEndpoints
     public static void Map(WebApplication app, string version, string buildDate)
     {
 
-        app.MapGet("/api/hosts", (HttpContext ctx, HostStore store, ScannerService scanner, UpdateChecker updates, PortBlinker blinker, RemoteService remotesSvc, MeasuredTraffic measured) =>
+        app.MapGet("/api/hosts", (HttpContext ctx, HostStore store, ScannerService scanner, UpdateChecker updates, PortBlinker blinker, RemoteService remotesSvc, MeasuredTraffic measured, AddressRanges addressRanges, PoolWatch poolWatch) =>
         {
             var linkTemplate = app.Configuration["Bamf:DeviceLinkTemplate"];
             var placements = store.GetPlacements();
@@ -44,6 +44,7 @@ internal static class DeviceEndpoints
             var tags = store.GetTags();
             var detailsOn = store.DeviceDetailsEnabled;
             var details = detailsOn ? store.GetAllDetails() : new Dictionary<long, HostStore.DeviceDetails>();
+            var (rangesOn, rangeList) = RangeEndpoints.ForList(addressRanges, poolWatch);
             // A device with extra network cards combined into it counts all of them.
             // What a switch or the router counts replaces what the capture saw.
             var fresh = measured.Fresh();
@@ -111,6 +112,8 @@ internal static class DeviceEndpoints
                 tags = tags.TryGetValue(h.Id, out var tg) ? tg : new List<string>(),
                 // What you recorded about it (make, serial, dates, rows of your own), only while Device details is on; null when there is nothing.
                 details = details.TryGetValue(h.Id, out var dd) ? DetailsEndpoints.Shape(dd) : null,
+                // The address range it is in (Address ranges, off by default): its name and kind; null when it is in none.
+                range = rangesOn && AddressRanges.Find(rangeList, h.Subnet, h.Ip) is { } er ? new { id = er.Range.Id, name = er.Range.Name, kind = er.Range.Kind, start = er.Range.Start, end = er.Range.End } : null,
                 // Bytes per second in and out over the last ten seconds, and totals since the
                 // traffic monitor started, as seen from this machine. Null when it isn't running.
                 // Source is "switch" or "router" when one of them counted it, with where: "Office switch, port 5".
@@ -181,6 +184,8 @@ internal static class DeviceEndpoints
                 pauseEnabled = scanner.PauseEnabled,
                 // Whether the Details section on a device is offered (off by default).
                 deviceDetailsEnabled = store.DeviceDetailsEnabled,
+                // Whether devices say which address range they are in (off by default).
+                rangesEnabled = addressRanges.Enabled,
                 // Whether BAMF says so when it starts again after stopping unexpectedly.
                 restartAlertEnabled = store.GetSetting("restartAlert") != "false",
                 alertsPausedUntil = scanner.PausedUntil?.ToString("o"),

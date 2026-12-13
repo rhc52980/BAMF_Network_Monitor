@@ -23,14 +23,15 @@ public sealed class PoolWatch : BackgroundService
     private readonly HostStore _store;
     private readonly ScannerService _scanner;
     private readonly NetworkGear _gear;
+    private readonly AddressRanges _ranges;
     private readonly ILogger<PoolWatch> _log;
     private readonly SemaphoreSlim _busy = new(1, 1);
     private List<Pool> _fromController = new();
     private string? _controllerError, _controllerAt;
 
-    public PoolWatch(HostStore store, ScannerService scanner, NetworkGear gear, ILogger<PoolWatch> log)
+    public PoolWatch(HostStore store, ScannerService scanner, NetworkGear gear, AddressRanges ranges, ILogger<PoolWatch> log)
     {
-        _store = store; _scanner = scanner; _gear = gear; _log = log;
+        _store = store; _scanner = scanner; _gear = gear; _ranges = ranges; _log = log;
     }
 
     public bool Enabled => _store.GetSetting("poolOn") == "true";
@@ -63,11 +64,13 @@ public sealed class PoolWatch : BackgroundService
 
     private static uint Number(IPAddress ip) { var b = ip.GetAddressBytes(); return (uint)(b[0] << 24 | b[1] << 16 | b[2] << 8 | b[3]); }
 
-    /// <summary>Every pool: the controller's, with yours replacing its entry for the same network.</summary>
+    /// <summary>Every pool: a DHCP-pool address range you made (while Address ranges is on) first, then the ones you entered here, then the controller's, each replacing the next for the same network.</summary>
     public List<Pool> All()
     {
-        var manual = Manual;
-        return manual.Concat(_fromController.Where(c => manual.All(m => m.Network != c.Network))).OrderBy(p => p.Network, StringComparer.Ordinal).ToList();
+        var fromRanges = _ranges.DhcpPools();
+        var manual = Manual.Where(m => fromRanges.All(r => r.Network != m.Network)).ToList();
+        return fromRanges.Concat(manual).Concat(_fromController.Where(c => fromRanges.All(r => r.Network != c.Network) && manual.All(m => m.Network != c.Network)))
+            .OrderBy(p => p.Network, StringComparer.Ordinal).ToList();
     }
 
     /// <summary>How full each pool is: devices seen in its range in the last day, over the size of the range. Pure, for the tests.</summary>

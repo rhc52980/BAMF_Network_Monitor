@@ -359,7 +359,7 @@ function renderUnseenChip() {
 function matchesQuery(h, query) {
   if (!query) return true;
   const fields = [h.customName, h.hostname, h.mdnsName, h.routerName, h.mdnsServices, h.ip, h.mac, h.vendor, h.note, h.osGuess, ...(h.tags || []),
-    networkLabels[h.subnet], h.typeName, ...(h.addresses || []).map(a => a.ip), ...(h.ipv6 || []), ...detailsFields(h)].filter(Boolean);
+    networkLabels[h.subnet], h.typeName, ...(h.addresses || []).map(a => a.ip), ...(h.ipv6 || []), ...detailsFields(h), ...rangeFields(h)].filter(Boolean);
   if (/[*?]/.test(query)) {
     let rx;
     try {
@@ -625,6 +625,7 @@ function render() {
   const openMenuGroup = document.querySelector(".row-menu.show:not(.addr-menu) .rm-g[aria-expanded=true]")?.dataset.g ?? null;
   const openAddrRow = document.querySelector(".addr-menu.show")?.closest("tr")?.dataset.id ?? null;
   renderNetTabs();
+  renderRangeBar();
   renderBulk();
   renderUnseenChip();
   const showTable = view === "devices" || view === "forgotten";
@@ -750,7 +751,7 @@ function render() {
       </td>
       <td class="ip" data-label="IP"><a href="${esc(h.linkUrl || ("http://" + h.ip))}" target="_blank" rel="noopener" title="Open ${esc(h.linkUrl || ("http://" + h.ip))}${h.link ? " (custom link)" : ""}">${esc(h.ip)}${h.link ? '<span class="link-flag" title="Custom link">⇗</span>' : ""}</a>${alsoAt(h).length
         ? `<span class="more-wrap"><button class="ip-more" title="Also answers on ${esc(alsoAt(h).map(a => a.ip).join(", "))}">+${alsoAt(h).length}</button><div class="row-menu addr-menu">${addrMenuHtml(h)}</div></span>` : ""}${(h.ipv6 || []).length
-        ? `<span class="v6-chip" title="IPv6: ${esc(h.ipv6.join(", "))}">v6</span>` : ""}</td>
+        ? `<span class="v6-chip" title="IPv6: ${esc(h.ipv6.join(", "))}">v6</span>` : ""}${rangeChipHtml(h)}</td>
       <td class="mac" data-label="MAC"><span class="mac-text">${esc(h.mac)}</span></td>
       <td class="vendor" data-label="Vendor">${esc(h.vendor)}${h.typeName
         ? `<span class="os-guess type-set" title="Device type you set${h.osGuess ? " — BAMF guessed " + esc(h.osGuess) : ""}. Click to change.">${esc(h.typeName)} · your type</span>`
@@ -764,6 +765,7 @@ function render() {
       <td class="status-cell"><span class="badge ${h.known ? "known" : "unknown"}">${h.known ? "known" : "unknown"}</span>${h.ignored && query ? ` <span class="badge ignored" title="Ignored: hidden from alerts, history and summaries. It shows here because you searched.">ignored</span>` : ""}</td>
       <td class="actions-cell"></td>`;
 
+    wireRangeChip(tr);
     const typeLine = tr.querySelector(".type-set");
     if (typeLine && !h.remote && role !== "viewer") typeLine.onclick = () => openKindDialog(h);
     const nameCell = tr.querySelector(".hostname");

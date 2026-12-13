@@ -2107,6 +2107,8 @@ scan, or delete a thing.
 | POST | `/api/settings/segmentation` | Body, any of `{"enabled": true, "alert": true, "rules": [{"label": "Cameras", "words": ["cam"], "tag": "", "type": "", "where": "on", "network": "192.168.20.0/24"}]}`. `rules` replaces them all; `where` is `on` (belong on) or `off` (never on) |
 | GET | `/api/pools` | `enabled`, `alert`, `percent`, the `pools` with `size`, `used` and `percent`, the ones you entered as `manual`, and whether the `controller` could be read |
 | POST | `/api/settings/pools` | Body, any of `{"enabled": true, "alert": true, "percent": 85, "pools": [{"network": "192.168.1.0/24", "name": "Main", "start": "192.168.1.100", "end": "192.168.1.250"}]}`. `pools` replaces the ones you entered |
+| GET | `/api/ranges` | The address ranges: `enabled`, `check`, `alert`, the ones you made as `stored`, and while it is on the `ranges` in use with `size`, `used`, `online`, `percent` and `nextFree`, a `bars` entry for each network (the span its bar covers), and the `findings` (devices not where their range says) while the check is on |
+| POST | `/api/settings/ranges` | Body, any of `{"enabled": true, "check": true, "alert": true, "ranges": [{"network": "192.168.1.0/24", "name": "Servers", "kind": "static", "start": "201", "end": "240"}]}`. `kind` is `infrastructure`, `dhcp`, `static`, `unreserved` or `custom`; `start` and `end` are either the last part of the address or the whole of it. Overlaps, a second DHCP pool for a network, and addresses outside the network are refused with `{"error": ...}`. Replies like `GET /api/ranges` |
 | GET | `/api/gear` | Network gear: `features` (`map`, `wifi`, `health`), `unifi` (`configured`, `fromRouterImport`, `url`, `user`, `hasSecret`, `site`, `verify`; never the password), `sources` (what each last said), `drawn`, `gear` (each piece with `issues`), `wifi` (each Wi-Fi device, weakest first) |
 | POST | `/api/settings/gear` | Body, any of `{"map": true, "wifi": true, "health": true, "unifiUrl": "https://192.168.1.1", "unifiUser": "…", "unifiSecret": "…", "unifiSite": "", "unifiVerify": false}`. Switching one on reads at once; switching it off takes back what it made. An empty `unifiUrl` forgets the controller and what it gave |
 | POST | `/api/settings/gear` (more) | Also `{"vlans": true, "vlanNetworks": ["192.168.10.0/24"], "events": true, "eventWan": true, "eventThreats": true}`. `vlanNetworks` replaces the list; one taken off has its devices hidden |
@@ -4642,6 +4644,39 @@ The API is `GET /api/cutover`, `POST /api/cutover`, `GET /api/cutover/{id}/compa
 `DELETE /api/cutover/{id}`; `GET /api/segmentation` and `POST /api/settings/segmentation`
 (`enabled`, `alert`, `rules`); and `GET /api/pools` and `POST /api/settings/pools` (`enabled`,
 `alert`, `percent`, `pools`).
+
+### Address ranges
+
+Under **Settings → Your network → Checks on your network → Address ranges** (off until you switch it on; nothing is
+changed on any device or router). Name the stretches of a network's addresses the way you lay them out on paper. In
+192.168.1.0/24, say, 1 to 9 is infrastructure, 10 to 200 the DHCP pool, 201 to 240 static hosts and 241 to 254 unreserved. A range
+has a name, a network, a kind (infrastructure, DHCP pool, static hosts, unreserved or custom), and a first and last address,
+typed as just the last part (`10` and `200`) or in full. Ranges in one network can't overlap, and a network has one DHCP pool.
+
+What it gives you while it is on:
+
+- **On each device**, a small chip next to its address with the range's name, in the colour of its kind. Click it to search for
+  the devices in that range; search finds a device by its range's name or kind too.
+- **On a network's tab** (not on All networks), a bar of the network's addresses split into its ranges, with the gaps between
+  them shown hatched, a legend with how many addresses of each range are in use, and, for every kind but the DHCP pool, the
+  **next free address**. A device holds an address while BAMF knows of it, offline or not, except in a DHCP pool, where it
+  holds one for a day after it was last seen (a lease outlasts the device). The network's own address and its broadcast
+  address are never counted. BAMF only knows of devices it has seen answer, so check before you give a "free" address to a
+  device.
+- **The DHCP pool, entered once.** A range of the DHCP pool kind is what **Address pool pressure** reads for that network, in
+  place of a pool entered there or the one a UniFi controller reports. Switching address ranges on turns the pools you entered
+  under Address pool pressure into DHCP-pool ranges (where they fit among the ranges you've made), and a pool a controller
+  reports shows in the list until you press **Keep as my range**. Switching it off hands the pool check its own entry back.
+- **A check of its own** (a second switch, off by default) that lists the devices that aren't where their range says: an
+  unknown device in an infrastructure or static range, a device in a range you set aside as unreserved, and, when
+  **HW specs** are on, a device recorded as having a static address that sits inside the DHCP pool, or one recorded as
+  getting its address from DHCP that sits in a fixed range. A reserved address in the pool is normal and not listed.
+- **An alert for it** (a third switch, off by default): one alert for each device that newly turns up out of place (an unknown
+  device in a fixed range as a security alert, the rest as rule alerts), or one summary when several do. What is already out
+  of place when you switch the alert on is only listed, and what has been put right alerts again if it comes back.
+
+The API is `GET /api/ranges` and `POST /api/settings/ranges`; `/api/hosts` carries each device's `range` (null when it is in
+none, and always null while this is off) and `rangesEnabled`.
 
 ### Traffic from your switches
 
