@@ -26,6 +26,7 @@ const ctx = vm.createContext({ Date, isNaN, Math, RegExp });
 vm.runInContext(`
   const DETAIL_ADDRESS = { static: "Static address", reserved: "Reserved address", dynamic: "Dynamic address" };
   let networkLabels = {};
+  function rangeFields() { return []; }
   ${take(details, "function detailsFields(")}
   ${take(details, "function detailsSummary(")}
   ${take(details, "function warrantyNote(")}

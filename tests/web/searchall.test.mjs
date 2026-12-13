@@ -38,6 +38,7 @@ function page({ view = "devices", filter = "all", query = "" } = {}) {
     const NO_GUESS = "\u0000none";
     function inNetwork() { return true; }
     function detailsFields() { return []; }
+    function rangeFields() { return []; }
     function tagOk() { return true; }
     function typeFamily() { return null; }
     function isNew() { return false; }

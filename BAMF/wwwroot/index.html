@@ -104,6 +104,7 @@
   <span class="lbl">Network</span>
   <div class="nettabs" id="nettabs" role="tablist"></div>
 </div>
+<div class="range-bar" id="rangeBar" hidden></div>
 
 <div class="portstrip-wrap">
   <div class="portstrip-label">
@@ -1226,6 +1227,24 @@
           <div id="poolManual"></div>
           <div class="set-field gear-add"><button type="button" class="toggle" id="poolAdd">Add a pool</button> <button type="button" class="export-btn" id="poolSave">Save pools</button></div>
         </div>
+
+        <label class="set-row">
+          <span class="set-label">Address ranges
+            <span class="set-hint">Name the stretches of a network's addresses the way you lay them out: 1 to 9 infrastructure, 10 to 200 the DHCP pool, 201 to 240 static hosts, 241 to 254 unreserved. Each device then says which range it is in (and you can search by it), a network's tab shows its ranges as a bar with how full each is and the next free address, and a range that is the DHCP pool is what the address pool check reads, so it is entered once. Off by default; nothing is changed on any device or router.</span>
+            <span class="set-hint" id="setRangesStatus"></span>
+          </span>
+          <span class="set-field"><button type="button" class="arp-toggle" id="setRanges" aria-label="Use address ranges" aria-pressed="false"><span class="pill"></span><span class="tstate"></span></button></span>
+        </label>
+        <div id="rangesBox" hidden>
+          <label class="inline-check gear-kind"><input type="checkbox" id="setRangesCheck"> List the devices that aren't where their range says: an unknown device among the static hosts, a device recorded as static inside the DHCP pool, or anything in addresses you set aside</label>
+          <label class="inline-check gear-kind"><input type="checkbox" id="setRangesAlert"> Alert me when a device newly turns up out of place (an unknown one in a fixed range as a security alert; what is already out of place is only listed)</label>
+          <div id="rangesUsage"></div>
+          <div class="set-sub">Your ranges</div>
+          <div class="why">Give the first and last address as just the last part (10 and 200 on a 192.168.1.0/24) or in full. Ranges in one network can't overlap, and a network has one DHCP pool.</div>
+          <div id="rangesEdit" class="range-edit"></div>
+          <div class="set-field gear-add"><button type="button" class="toggle" id="rangesAdd">Add a range</button> <button type="button" class="export-btn" id="rangesSave">Save ranges</button></div>
+          <div id="rangesFindings"></div>
+        </div>
       </div>
       <div class="set-card" id="typeIconCard">
         <div class="set-card-title">Map icons</div>
@@ -2334,6 +2353,7 @@
 <script src="js/maplayouts.js"></script>
 <script src="js/dialogs.js"></script>
 <script src="js/details.js"></script>
+<script src="js/ranges.js"></script>
 <script src="js/tools.js"></script>
 <script src="js/views.js"></script>
 <script src="js/bulk.js"></script>

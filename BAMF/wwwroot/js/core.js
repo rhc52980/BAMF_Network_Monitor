@@ -80,6 +80,7 @@ let webhookConfigured = false;
 let alertsConfigured = false;   // any destination, the main webhook or another, takes any alerts
 let restartAlertEnabled = true;  // BAMF says so when it starts again after stopping unexpectedly
 let pauseEnabled = true;       // the Pause alerts control is offered
+let rangesEnabled = false; // devices say which address range they are in, and a network has a bar of its ranges
 let deviceDetailsEnabled = false; // devices have an HW specs button (make, model, serial, dates, rows of your own)
 let alertsPausedUntil = null;  // when a pause on every alert ends, or null
 let traceAnywhereEnabled = false;  // the Tools tab takes an address that was typed (off by default)
@@ -199,6 +200,7 @@ async function refresh() {
     bulkEnabled = data.bulkEnabled !== false;
     pauseEnabled = data.pauseEnabled !== false;
     deviceDetailsEnabled = !!data.deviceDetailsEnabled;
+    if (rangesEnabled !== !!data.rangesEnabled) { rangesEnabled = !!data.rangesEnabled; rangesData = null; }
     renderDeviceDetailsSetting();
     restartAlertEnabled = data.restartAlertEnabled !== false;
     { const rb = $("restartAlertEnabled"); if (rb) rb.checked = restartAlertEnabled; }

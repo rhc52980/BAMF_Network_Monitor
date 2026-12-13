@@ -2949,7 +2949,7 @@ $("setGearVlanNet").onkeydown = e => { if (e.key === "Enter") $("setGearVlanAdd"
 
 // ---- Settings → Your network → Checks on your network ----
 // The cutover snapshot (a button), the segmentation rules and the DHCP pools (each off until switched on).
-let cutCache = null, segCache = null, poolCache = null, segDraft = null, poolDraft = null;
+let cutCache = null, segCache = null, poolCache = null, segDraft = null, poolDraft = null, rangeCache = null, rangeDraft = null;
 const SEG_PRESETS = [
   ["Cameras", ["camera", "cam", "doorbell", "nvr"]],
   ["TVs and streamers", ["tv", "roku", "chromecast", "firetv", "apple tv"]],
@@ -2963,12 +2963,13 @@ async function loadChecks() {
   try { const r = await fetch("/api/cutover"); if (r.ok) cutCache = await r.json(); } catch { /* keep */ }
   try { const r = await fetch("/api/segmentation"); if (r.ok) segCache = await r.json(); } catch { /* keep */ }
   try { const r = await fetch("/api/pools"); if (r.ok) poolCache = await r.json(); } catch { /* keep */ }
-  segDraft = null; poolDraft = null;
+  try { const r = await fetch("/api/ranges"); if (r.ok) rangeCache = await r.json(); } catch { /* keep */ }
+  segDraft = null; poolDraft = null; rangeDraft = null;
   renderChecks();
 }
 function renderChecks() {
   if (!$("checksCard")) return;
-  renderCutover(); renderSeg(); renderPools();
+  renderCutover(); renderSeg(); renderPools(); renderRangesSettings();
 }
 async function postChecks(path, body, ok) {
   try {
@@ -3071,7 +3072,7 @@ function renderPools() {
   $("setPoolStatus").textContent = !p.enabled ? "Off." : !p.pools.length ? (p.controller.error ? `On. The controller said: ${p.controller.error}` : "On. No pool yet: connect a UniFi controller above, or add one below.") : hot ? `On. ${hot} pool${hot === 1 ? " is" : "s are"} over ${p.percent}%.` : `On. ${p.pools.length} pool${p.pools.length === 1 ? "" : "s"}, none over ${p.percent}%.`;
   $("setPoolAlert").checked = !!p.alert;
   if (document.activeElement !== $("setPoolPercent")) $("setPoolPercent").value = p.percent;
-  $("poolUsage").innerHTML = p.pools.map(x => `<div class="chk-pool"><strong>${esc(x.name || x.network)}</strong> <span class="why">${esc(x.network)} · ${esc(x.start)} to ${esc(x.end)} · from ${x.source === "unifi" ? "your UniFi controller" : "you"}</span><div class="chk-bar ${x.percent >= 95 ? "full" : x.percent >= p.percent ? "warn" : ""}"><i style="width:${Math.min(100, x.percent)}%"></i></div><span class="why">${x.used} of ${x.size} addresses held · ${x.percent}%</span></div>`).join("");
+  $("poolUsage").innerHTML = p.pools.map(x => `<div class="chk-pool"><strong>${esc(x.name || x.network)}</strong> <span class="why">${esc(x.network)} · ${esc(x.start)} to ${esc(x.end)} · from ${x.source === "unifi" ? "your UniFi controller" : x.source === "range" ? "your address ranges" : "you"}</span><div class="chk-bar ${x.percent >= 95 ? "full" : x.percent >= p.percent ? "warn" : ""}"><i style="width:${Math.min(100, x.percent)}%"></i></div><span class="why">${x.used} of ${x.size} addresses held · ${x.percent}%</span></div>`).join("");
   const nets = (segCache && segCache.networks) || [];
   const rows = poolDraft || p.manual.map(m => ({ ...m }));
   $("poolManual").innerHTML = rows.length ? rows.map((r, i) => `<div class="chk-row" data-i="${i}">
@@ -3095,3 +3096,52 @@ $("setPoolAlert").onchange = () => postPools({ alert: $("setPoolAlert").checked 
 $("setPoolPercent").onchange = () => postPools({ percent: +$("setPoolPercent").value }, "Saved");
 $("poolAdd").onclick = () => { poolDraft = readPools(); poolDraft.push({ name: "", network: (segCache && segCache.networks[0]) || "", start: "", end: "" }); renderPools(); };
 $("poolSave").onclick = () => postPools({ pools: readPools() }, "Pools saved");
+
+// -- address ranges
+function renderRangesSettings() {
+  const d = rangeCache;
+  if (!d) return;
+  setToggleState($("setRanges"), d.enabled);
+  $("rangesBox").hidden = !d.enabled && !d.stored.length;
+  const own = d.ranges.filter(r => !r.derived).length;
+  $("setRangesStatus").textContent = !d.enabled ? (d.stored.length ? `Off. ${d.stored.length} range${d.stored.length === 1 ? " is" : "s are"} kept.` : "Off.")
+    : !d.ranges.length ? "On. No range yet: add one below." : `On. ${own} range${own === 1 ? "" : "s"} of yours${d.ranges.length > own ? `, and ${d.ranges.length - own} DHCP pool${d.ranges.length - own === 1 ? "" : "s"} taken from the address pool check` : ""}.`;
+  $("setRangesCheck").checked = !!d.check;
+  $("setRangesAlert").checked = !!d.alert;
+  $("setRangesAlert").disabled = !d.check;
+  $("rangesUsage").innerHTML = d.enabled ? d.ranges.map((r, i) => `<div class="chk-pool"><strong>${esc(r.name)}</strong> <span class="why">${esc(RANGE_KIND[r.kind] || r.kind)} · ${esc(r.network)} · ${esc(r.start)} to ${esc(r.end)}${r.derived ? ` · from ${r.source === "unifi" ? "your UniFi controller" : "the address pool check"}` : ""}</span>${r.derived ? ` <button type="button" class="toggle" data-keep="${i}" title="Make it one of your own ranges, so you can rename or change it">Keep as my range</button>` : ""}
+    <div class="chk-bar ${r.percent >= 95 && r.kind === "dhcp" ? "full" : ""}"><i style="width:${Math.min(100, r.percent)}%"></i></div><span class="why">${r.used} of ${r.size} in use (${r.online} online)${r.nextFree ? ` · next free address ${esc(r.nextFree)}` : ""}</span></div>`).join("") : "";
+  $("rangesUsage").querySelectorAll("[data-keep]").forEach(b => b.onclick = () => {
+    const r = d.ranges[+b.dataset.keep];
+    rangeDraft = readRanges(); rangeDraft.push({ id: "", name: r.name, network: r.network, start: r.start, end: r.end, kind: r.kind });
+    renderRangesSettings();
+    $("rangesSave").focus();
+  });
+  const nets = d.networks || [];
+  const rows = rangeDraft || d.stored.map(m => ({ ...m }));
+  $("rangesEdit").innerHTML = rows.length ? rows.map((r, i) => `<div class="chk-row" data-i="${i}" data-id="${esc(r.id || "")}">
+    <input class="modal-input" data-f="name" value="${esc(r.name)}" placeholder="Name" size="14" aria-label="Range name">
+    <select class="modal-input" data-f="network" aria-label="Network">${[...new Set([...(r.network ? [r.network] : []), ...nets])].map(n => `<option${n === r.network ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>
+    <select class="modal-input" data-f="kind" aria-label="What the range is">${d.kinds.map(k => `<option value="${esc(k.id)}"${k.id === r.kind ? " selected" : ""}>${esc(k.label)}</option>`).join("")}</select>
+    <input class="modal-input" data-f="start" value="${esc(r.start)}" placeholder="first, e.g. 10" size="13" aria-label="First address">
+    <input class="modal-input" data-f="end" value="${esc(r.end)}" placeholder="last, e.g. 200" size="13" aria-label="Last address">
+    <button type="button" class="rm" data-rm="${i}" title="Remove this range" aria-label="Remove range">×</button></div>`).join("") : `<div class="why">None yet.</div>`;
+  $("rangesEdit").querySelectorAll("[data-rm]").forEach(b => b.onclick = () => { rangeDraft = readRanges(); rangeDraft.splice(+b.dataset.rm, 1); renderRangesSettings(); });
+  const f = d.findings || [];
+  $("rangesFindings").innerHTML = d.enabled && d.check && f.length ? `<div class="set-sub">Devices that aren't where their range says</div>` + f.map(x => `<div class="chk-find" data-host="${x.hostId}" title="Show this device"><span><strong>${esc(x.name)}</strong> ${esc(x.ip)}</span><span class="why">${esc(x.why)}</span></div>`).join("")
+    : d.enabled && d.check ? `<div class="why">Every device is where its range says.</div>` : "";
+  $("rangesFindings").querySelectorAll("[data-host]").forEach(r => r.onclick = () => jumpToHost(+r.dataset.host));
+}
+function readRanges() {
+  return [...$("rangesEdit").querySelectorAll(".chk-row")].map(row => { const v = f => row.querySelector(`[data-f=${f}]`).value.trim(); return { id: row.dataset.id || "", name: v("name"), network: v("network"), kind: v("kind"), start: v("start"), end: v("end") }; });
+}
+async function postRanges(body, ok) {
+  const d = await postChecks("/api/settings/ranges", body, ok);
+  if (d) { rangeCache = d; rangeDraft = null; renderRangesSettings(); try { const r = await fetch("/api/pools"); if (r.ok) { poolCache = await r.json(); renderPools(); } } catch { /* keep */ } await refresh(); rangesData = null; loadRanges(true); }
+  return d;
+}
+$("setRanges").onclick = () => postRanges({ enabled: !(rangeCache && rangeCache.enabled) }, rangeCache && rangeCache.enabled ? "Address ranges are off. What you made is kept" : "Address ranges are on");
+$("setRangesCheck").onchange = () => postRanges({ check: $("setRangesCheck").checked }, $("setRangesCheck").checked ? "Checking devices against their range" : "No longer checking devices against their range");
+$("setRangesAlert").onchange = () => postRanges({ alert: $("setRangesAlert").checked }, $("setRangesAlert").checked ? "You'll hear when a device turns up out of place" : "No alerts for ranges");
+$("rangesAdd").onclick = () => { rangeDraft = readRanges(); rangeDraft.push({ id: "", name: "", network: (rangeCache && rangeCache.networks[0]) || "", kind: "static", start: "", end: "" }); renderRangesSettings(); };
+$("rangesSave").onclick = () => postRanges({ ranges: readRanges() }, "Ranges saved");
