@@ -1857,6 +1857,7 @@ async function loadSettings() {
   }
 
   renderNetworkSource(e.networks);
+  renderOtherNetworks(nets);
   renderIntegrations(e, ro);
   renderBackup(e.backup);
   loadUnusualSetting();
@@ -2832,9 +2833,52 @@ $("setDnsFilterForget").onclick = async () => {
 
 // ---- Settings → Your network → Network gear ----
 // Three features, each its own switch and all off by default: draw the Map from the gear, Wi-Fi quality, gear health.
+// Networks BAMF lists devices on without scanning them (read from the gateway, or seen before): there is nothing to switch or time for
+// them, but each can still be given a name.
+let scannedNets = [];
+// The networks to offer a name for: those the gateway lists and those devices were seen on, minus the ones being scanned. A forgotten
+// device or another BAMF's network doesn't count.
+function unscannedNetworks(scanned, gearNets, hostList) {
+  const scanning = new Set(scanned);
+  return [...new Set([...gearNets, ...hostList.filter(h => !h.remote && !h.forgotten && h.subnet).map(h => h.subnet)])].filter(n => !scanning.has(n)).sort();
+}
+function renderOtherNetworks(scanned) {
+  if (scanned) scannedNets = scanned;
+  const box = $("setNetOther");
+  if (!box) return;
+  const others = unscannedNetworks(scannedNets, ((gearCache && gearCache.vlans && gearCache.vlans.networks) || []).map(x => x.network), hosts);
+  box.hidden = !others.length;
+  const tbl = $("setNetOtherTable");
+  if (tbl.dataset.sig === others.join("|") && tbl.contains(document.activeElement)) return;   // leave a box being typed in
+  tbl.dataset.sig = others.join("|");
+  tbl.innerHTML = "";
+  for (const net of others) {
+    const count = hosts.filter(h => !h.forgotten && !h.remote && onNet(h, net)).length;
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+    td.className = "set-net";
+    td.textContent = net;
+    const lab = document.createElement("input");
+    lab.className = "modal-input set-net-label";
+    lab.type = "text"; lab.maxLength = 40; lab.placeholder = "Name, e.g. IoT";
+    lab.value = networkLabels[net] || "";
+    lab.setAttribute("aria-label", `A name for ${net}`);
+    lab.title = "Shown with the range on the tabs and in the list. Leave it empty for the range alone.";
+    lab.onchange = () => saveNetworkLabel(net, lab);
+    lab.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); lab.blur(); } };
+    td.appendChild(lab);
+    const tdN = document.createElement("td");
+    tdN.className = "set-eff";
+    tdN.textContent = `${count} device${count === 1 ? "" : "s"} · not scanned`;
+    tr.append(td, tdN);
+    tbl.appendChild(tr);
+  }
+}
+
 let gearCache = null;
 async function loadGear() {
   try { const r = await fetch("/api/gear"); if (r.ok) gearCache = await r.json(); } catch { /* keep what it had */ }
+  renderOtherNetworks();
   renderGear();
 }
 function fmtUptime(sec) {
@@ -2895,7 +2939,7 @@ async function postGear(path, body, busy, ok) {
     const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) { toast(d.error || "Couldn't do that"); renderGear(); return false; }
-    gearCache = d; renderGear(); if (typeof refresh === "function") refresh();
+    gearCache = d; renderGear(); renderOtherNetworks(); if (typeof refresh === "function") refresh();
     if (ok) toast(ok);
     return true;
   } catch (e) { console.error(e); toast("Couldn't do that - see the server log"); renderGear(); return false; }
