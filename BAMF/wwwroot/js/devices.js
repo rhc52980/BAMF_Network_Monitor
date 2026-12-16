@@ -259,16 +259,36 @@ function onNetView(h, net) {
 // More than a handful of addresses on one MAC is rarely a real device; it's
 // usually a router answering for others (proxy ARP).
 const PROXY_ARP_HINT = 6;
+// The lines of a device's address list: the addresses it answers on now, and, for a device with several network cards, the latest address
+// of any card that isn't answering at the moment, so every card is named.
+function cardRows(h) {
+  const rows = curAddrs(h).slice();
+  if (!h.interfaces) return rows;
+  const macOf = a => a.mac || h.mac;
+  for (const mac of macsOf(h)) {
+    if (rows.some(r => macOf(r) === mac)) continue;
+    const latest = (h.addresses || []).filter(a => macOf(a) === mac).sort((a, b) => (b.lastSeen || "").localeCompare(a.lastSeen || ""))[0];
+    if (latest) rows.push(latest);
+  }
+  return rows;
+}
 function addrMenuHtml(h) {
-  const list = curAddrs(h);
+  const list = cardRows(h);
   const rows = list.map(a => `<div class="addr-row">
       <a class="mono" href="${esc(a.linkUrl || ("http://" + a.ip))}" target="_blank" rel="noopener" title="Open ${esc(a.linkUrl || ("http://" + a.ip))}">${esc(a.ip)}</a>
-      <span class="addr-net">${esc(a.subnet ? netName(a.subnet) : "—")}${a.mac ? `<br><span class="mono" title="On a network card you combined into this device">${esc(a.mac)}</span>` : ""}</span>
+      <span class="addr-net">${esc(a.subnet ? netName(a.subnet) : "—")}${a.mac ? `<br><span class="mono" title="On a network card you combined into this device">${esc(a.mac)}</span>` : h.interfaces && h.mac ? `<br><span class="mono" title="This device's own network card">${esc(h.mac)}</span>` : ""}</span>
       <span class="addr-seen">${a.ip === h.ip ? "main" : "seen " + fmtAgo(a.lastSeen)}${declaredGws.some(g => g.hostId === h.id && g.ip === a.ip) ? " · gateway" : ""}</span>
     </div>`).join("");
   return `<div class="addr-head">Answers on ${list.length} addresses${h.interfaces ? ` · ${h.interfaces.length + 1} network cards` : ""}</div>${rows}` +
     (list.length >= PROXY_ARP_HINT
       ? `<div class="addr-note">That many usually means proxy ARP: a router answering on behalf of other devices.</div>` : "");
+}
+
+// The "+N" beside a combined device's MAC: its other network cards. It opens the same list as the one beside the address, a line for each
+// card with its MAC, its address and its network.
+function macChipHtml(h) {
+  if (!h.interfaces || !h.interfaces.length) return "";
+  return `<span class="more-wrap"><button class="ip-more mac-more" title="Network cards: ${esc(macsOf(h).join(", "))}">+${h.interfaces.length}</button><div class="row-menu addr-menu" data-kind="mac">${addrMenuHtml(h)}</div></span>`;
 }
 
 function dispName(h) {
@@ -359,7 +379,7 @@ function renderUnseenChip() {
 function matchesQuery(h, query) {
   if (!query) return true;
   const fields = [h.customName, h.hostname, h.mdnsName, h.routerName, h.mdnsServices, h.ip, h.mac, h.vendor, h.note, h.osGuess, ...(h.tags || []),
-    networkLabels[h.subnet], h.typeName, ...(h.addresses || []).map(a => a.ip), ...(h.ipv6 || []), ...detailsFields(h), ...rangeFields(h)].filter(Boolean);
+    networkLabels[h.subnet], h.typeName, ...(h.addresses || []).map(a => a.ip), ...(h.macs || []), ...(h.ipv6 || []), ...detailsFields(h), ...rangeFields(h)].filter(Boolean);
   if (/[*?]/.test(query)) {
     let rx;
     try {
@@ -624,6 +644,7 @@ function render() {
   const openMenuRow = document.querySelector(".row-menu.show:not(.addr-menu)")?.closest("tr")?.dataset.id ?? null;
   const openMenuGroup = document.querySelector(".row-menu.show:not(.addr-menu) .rm-g[aria-expanded=true]")?.dataset.g ?? null;
   const openAddrRow = document.querySelector(".addr-menu.show")?.closest("tr")?.dataset.id ?? null;
+  const openAddrKind = document.querySelector(".addr-menu.show")?.dataset.kind ?? null;
   renderNetTabs();
   renderRangeBar();
   renderBulk();
@@ -750,9 +771,9 @@ function render() {
         ${(h.tags || []).length ? `<span class="tag-row">${h.tags.map(t => `<span class="tag-chip">${esc(t)}</span>`).join("")}</span>` : ""}
       </td>
       <td class="ip" data-label="IP"><a href="${esc(h.linkUrl || ("http://" + h.ip))}" target="_blank" rel="noopener" title="Open ${esc(h.linkUrl || ("http://" + h.ip))}${h.link ? " (custom link)" : ""}">${esc(h.ip)}${h.link ? '<span class="link-flag" title="Custom link">⇗</span>' : ""}</a>${alsoAt(h).length
-        ? `<span class="more-wrap"><button class="ip-more" title="Also answers on ${esc(alsoAt(h).map(a => a.ip).join(", "))}">+${alsoAt(h).length}</button><div class="row-menu addr-menu">${addrMenuHtml(h)}</div></span>` : ""}${(h.ipv6 || []).length
+        ? `<span class="more-wrap"><button class="ip-more" title="Also answers on ${esc(alsoAt(h).map(a => a.ip).join(", "))}">+${alsoAt(h).length}</button><div class="row-menu addr-menu" data-kind="ip">${addrMenuHtml(h)}</div></span>` : ""}${(h.ipv6 || []).length
         ? `<span class="v6-chip" title="IPv6: ${esc(h.ipv6.join(", "))}">v6</span>` : ""}${rangeChipHtml(h)}</td>
-      <td class="mac" data-label="MAC"><span class="mac-text">${esc(h.mac)}</span></td>
+      <td class="mac" data-label="MAC"><span class="mac-text">${esc(h.mac)}</span>${macChipHtml(h)}</td>
       <td class="vendor" data-label="Vendor">${esc(h.vendor)}${h.typeName
         ? `<span class="os-guess type-set" title="Device type you set${h.osGuess ? " — BAMF guessed " + esc(h.osGuess) : ""}. Click to change.">${esc(h.typeName)} · your type</span>`
         : h.osGuess ? `<span class="os-guess type-set" title="BAMF's guess, from ${esc(h.osGuess)}. Click to set the device type yourself.">${esc(h.osGuess)}</span>` : ""}</td>
@@ -1038,19 +1059,18 @@ function render() {
       if (g) { g.setAttribute("aria-expanded", "true"); g.nextElementSibling.hidden = false; }
       requestAnimationFrame(() => placeRowMenu(menu, more));
     }
-    const ipMore = tr.querySelector(".ip-more");
-    if (ipMore) {
+    tr.querySelectorAll(".ip-more").forEach(ipMore => {
       const addrMenu = ipMore.nextElementSibling;
       ipMore.onclick = (e) => {
         e.stopPropagation();
         document.querySelectorAll(".row-menu.show").forEach(m => { if (m !== addrMenu) m.classList.remove("show"); });
         if (addrMenu.classList.toggle("show")) placeRowMenu(addrMenu, ipMore);
       };
-      if (openAddrRow !== null && String(h.id) === openAddrRow) {
+      if (openAddrRow !== null && String(h.id) === openAddrRow && addrMenu.dataset.kind === openAddrKind) {
         addrMenu.classList.add("show");
         requestAnimationFrame(() => placeRowMenu(addrMenu, ipMore));
       }
-    }
+    });
     // 24h sparkline built from the network-wide feed we already fetch
     const sparkCell = tr.querySelector(".spark-cell");
     if (sparkCell) sparkCell.appendChild(buildSpark(h));
