@@ -487,6 +487,33 @@ A 📝 appears next to the name when a note exists (hover to preview), and notes
 are included in search. Like custom names, notes are bound to the MAC and
 survive IP changes.
 
+### The device panel
+
+Everything about a device in one place, beside the list instead of in the ⋯ menu and a dozen separate dialogs. Under **Settings →
+Appearance → Device panel** (off by default, kept in this browser like the row density; off, the rows are exactly as they were).
+
+With it on, click a device row anywhere that isn't already a control (the name, the address link, a chip, the ⋯ menu and the
+tick box keep doing what they did) and a panel opens on the right; on a phone it fills the screen. The ‹ › buttons step
+through the devices in the list, the selected row is marked, **Esc** closes it, and it follows the ten-second refresh without
+disturbing a box you are typing in. It opens from the Devices list; other views hide it.
+
+- **At the top:** the name (click it to rename; Enter or leaving the box saves, Esc puts it back), whether it is up and where,
+  known, range and network, and the everyday buttons: **Known**, **Ignore**, **Snooze**, **Watch** and, for a device that is
+  down, **Wake**.
+- **Overview:** every address and MAC (a device with combined network cards lists each card), vendor, type, range, first and
+  last seen, uptime and latency.
+- **About it:** **tags** (× removes one, type in the box and press Enter to add one) and the **note** (saved when you leave the
+  box) are edited right there; **HW specs** show their summary when that is on.
+- **Network:** where it is plugged in, whether it is a gateway, its network cards, Wi-Fi, open ports and traffic.
+- **Alerts and schedule:** its snooze and its off hours.
+- **History:** the 24-hour strip and the timeline, with **Open the full history** for the rest.
+- **Tools:** identify, ping, trace route, HTTP check and Show in 3D.
+
+Name, tags and note save as you leave them. The rest, such as type, wiring, gateway, network cards, snooze, off hours and HW
+specs, open the dialog they always did, from the section they belong to. A view-only login sees all of it and can change none of
+it, and a device on another BAMF is shown but not changed. Nothing here adds an endpoint; it uses the ones the list and the
+dialogs already do.
+
 ### Device HW specs
 
 BAMF can also be the place you keep what you know about a device that the network can't tell it.

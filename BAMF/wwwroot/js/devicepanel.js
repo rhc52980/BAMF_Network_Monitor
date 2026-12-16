@@ -1,10 +1,10 @@
 // Device panel (a mockup): click a device and everything about it, and every control for it, sits in one panel beside the list instead of
 // in the ⋯ menu and a dozen separate dialogs. Name, note and tags are edited right there and save as you leave them; the rest opens the
 // dialog it always did, from the section it belongs to. It reads the device from the same list the table draws, so it needs no new data.
-// On by default in this mockup; a browser setting (Settings > Appearance) turns it off and the rows go back to how they were.
+// Off until switched on in Settings > Appearance (a browser setting, like the row density); off, the rows are exactly as they were.
 
 const DEVPANEL_KEY = "bamf-device-panel";
-const devicePanelOn = () => { try { return localStorage.getItem(DEVPANEL_KEY) !== "off"; } catch { return true; } };
+const devicePanelOn = () => { try { return localStorage.getItem(DEVPANEL_KEY) === "on"; } catch { return false; } };
 let devPanelId = null;
 let dpSavedNote = 0;            // the device whose note was just saved, so the redraw that follows can say so
 const devPanelExtra = {};      // id -> { ports, timeline }, fetched when the panel opens for a device
@@ -91,7 +91,7 @@ function devicePanelHtml(h) {
     dpRow("Off hours", h.offHours ? esc(h.offHours.text || `${h.offHours.from}–${h.offHours.to}`) : `<span class="dp-dim">none</span>`, dpBtn("offhours", h.offHours ? "Change" : "Set")),
   ].join("")) : "";
 
-  const history = dpSection("History", "", `<div class="dp-spark" id="dpSpark"></div>` + (tl.length
+  const history = dpSection("History", "", `<div class="dp-spark" id="dpSpark"></div>` + dpBtn("history", "Open the full history", `style="margin-bottom:8px"`) + (tl.length
     ? `<div class="tl">${tl.map(t => `<div class="tl-item k-${esc(t.kind.startsWith("alert") ? "alert" : t.kind)}"><span class="when">${esc(fmtExact(t.at))}</span><span class="ico"></span><span>${esc(t.text)}</span></div>`).join("")}</div>`
     : `<div class="dp-dim">${x.timeline ? "Nothing recorded yet." : "…"}</div>`), false);
 
@@ -133,7 +133,7 @@ function stepDevicePanel(dir) {
 function renderDevicePanel(force) {
   const box = $("devPanel");
   if (!box) return;
-  const h = devPanelId !== null && devicePanelOn() ? hosts.find(x => x.id === devPanelId && !x.forgotten) : null;
+  const h = devPanelId !== null && devicePanelOn() && view === "devices" ? hosts.find(x => x.id === devPanelId && !x.forgotten) : null;
   if (!h) { box.hidden = true; box.textContent = ""; document.body.classList.remove("dp-open"); if (devPanelId !== null && !devicePanelOn()) devPanelId = null; return; }
   document.body.classList.add("dp-open");
   document.querySelectorAll("tbody tr").forEach(r => r.classList.toggle("dp-sel", +r.dataset.id === devPanelId));
@@ -160,6 +160,7 @@ function wireDevicePanel(box, h) {
     snooze: () => openSnoozeDialog(h), offhours: () => openOffHoursDialog(h), type: () => openKindDialog(h), specs: () => openDetailsDialog(h),
     plug: () => openPlugDialog(h), gateway: () => openGatewayDialog(h), cards: () => openCardsDialog(h),
     scan: () => scanPorts(h, null, null), identify: () => identifyHost(h),
+    history: async () => { closeDevicePanel(); await openHistory(h); const row = document.querySelector(`tbody tr[data-id="${h.id}"]`); if (row) row.scrollIntoView({ block: "center" }); },
     ping: () => openTools(h, "ping"), trace: () => openTools(h, "trace"), http: () => openTools(h, "http"), "3d": () => showView("3d/" + h.id),
   };
   box.querySelectorAll("[data-act]").forEach(b => b.onclick = () => act[b.dataset.act] && act[b.dataset.act]());
@@ -213,7 +214,7 @@ function wireDevicePanel(box, h) {
 
 // Click a row anywhere that isn't already a control, to open the panel. The name, the links, the chips and the ⋯ menu keep doing what they did.
 function wireRowForPanel(tr, h) {
-  if (!devicePanelOn()) return;
+  if (!devicePanelOn() || view !== "devices") return;
   tr.classList.add("has-panel");
   tr.onclick = e => {
     if (e.target.closest("a, button, input, select, textarea, label, .hostname, .actions-cell, .row-menu, .range-chip, .sel-box, .led-cell")) return;
