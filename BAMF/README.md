@@ -5135,6 +5135,10 @@ cards…** in a device's ⋯ menu combines them into one device:
 - The combined device answers on every card's addresses, with the card's MAC
   shown beside each address that isn't its own. It's online if any card is. It
   has one row in the device list.
+- **The row says how many cards it has.** A **+N** beside its MAC (like the one beside its
+  address) opens a list with a line for each card: its MAC, its address and its network. A
+  card that isn't answering at the moment is still named, at the address it last had, and
+  the search box finds the device by any card's MAC.
 - Its **traffic is every card's added together**: in the Traffic column, in
   **Top talkers** on Activity (one line, marked "2 cards"), in the History
   panel's week of traffic, and in the scheduled report's top talkers. The
