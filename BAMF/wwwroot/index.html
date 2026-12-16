@@ -105,6 +105,7 @@
   <div class="nettabs" id="nettabs" role="tablist"></div>
 </div>
 <div class="range-bar" id="rangeBar" hidden></div>
+<aside class="dev-panel" id="devPanel" aria-label="Device" hidden></aside>
 
 <div class="portstrip-wrap">
   <div class="portstrip-label">
@@ -1333,6 +1334,12 @@
           </span>
         </div>
         <label class="set-row">
+          <span class="set-label">Device panel (preview)
+            <span class="set-hint">Click a device row to open everything about it, and every control for it, in one panel beside the list: rename it, tag it, write its note, mark it known, snooze it, see its history. Off puts the rows back as they were. Kept in this browser.</span>
+          </span>
+          <span class="set-field"><button type="button" class="arp-toggle" id="setDevicePanel" aria-pressed="false"><span class="pill"></span><span class="tstate"></span></button></span>
+        </label>
+        <label class="set-row">
           <span class="set-label">Compact rows
             <span class="set-hint">Tighter device rows, about half the height, so a busy network fits on one screen. Nothing is hidden.</span>
           </span>
@@ -2359,6 +2366,7 @@
 <script src="js/dialogs.js"></script>
 <script src="js/details.js"></script>
 <script src="js/ranges.js"></script>
+<script src="js/devicepanel.js"></script>
 <script src="js/tools.js"></script>
 <script src="js/views.js"></script>
 <script src="js/bulk.js"></script>

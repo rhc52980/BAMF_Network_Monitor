@@ -647,6 +647,7 @@ function render() {
   const openAddrKind = document.querySelector(".addr-menu.show")?.dataset.kind ?? null;
   renderNetTabs();
   renderRangeBar();
+  renderDevicePanel();
   renderBulk();
   renderUnseenChip();
   const showTable = view === "devices" || view === "forgotten";
@@ -787,6 +788,7 @@ function render() {
       <td class="actions-cell"></td>`;
 
     wireRangeChip(tr);
+    wireRowForPanel(tr, h);
     const typeLine = tr.querySelector(".type-set");
     if (typeLine && !h.remote && role !== "viewer") typeLine.onclick = () => openKindDialog(h);
     const nameCell = tr.querySelector(".hostname");
