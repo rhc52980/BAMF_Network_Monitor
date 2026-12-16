@@ -2,6 +2,14 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.49.0",
+      "date": "2026-12-17",
+      "items": [
+        "A device panel: click a device and everything about it, and the controls for it, open in one panel beside the list. Rename it, add tags and write its note right there; mark it known, ignore, snooze or watch it from the buttons at the top; see its addresses, wiring, open ports, uptime and history in sections below, and use ping, trace route and the rest from Tools. The arrows step through the list and Esc closes it. On a phone it fills the screen.",
+        "It is off by default. Switch it on in Settings > Appearance > Device panel (a setting for this browser); off, the rows are exactly as they were."
+      ]
+    },
+    {
       "version": "2.48.3",
       "date": "2026-12-16",
       "items": [
