@@ -320,7 +320,9 @@ document.getElementById("floorFile").onchange = async e => {
 // the few seconds it takes to type a name into a prompt were long enough to lose that, so the picker never opened when a name was typed.
 document.getElementById("floorAdd").onclick = () => {
   pickFloorImage(async (file, w, h) => {
-    const name = prompt("Name this floor (e.g. Ground floor, Upstairs, Garage):", floorData && floorData.floors.length ? "" : "Ground floor");
+    // The first floor is offered as Ground floor, the others as the image's own file name; either can be changed here, and Rename floor changes it later.
+    const fromFile = file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim().slice(0, 40);
+    const name = prompt("Name this floor (e.g. Ground floor, Upstairs, Garage):", floorData && floorData.floors.length ? fromFile : "Ground floor");
     if (name === null) return;
     const r = await fetch(`/api/floors?name=${encodeURIComponent(name)}&width=${w}&height=${h}`, { method: "POST", headers: { "Content-Type": file.type || "application/octet-stream" }, body: file });
     const d = await r.json().catch(() => ({}));
