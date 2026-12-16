@@ -1451,6 +1451,10 @@ alone. It is only how the network is shown: devices stay filed under the range, 
 is kept on the server so every browser sees it. Change a network's range and the name goes with it; remove the network and
 the name goes too. MQTT, the webhook's data fields and the API keep using the range.
 
+A network BAMF doesn't scan can be named too. One it lists devices on, read from your UniFi gateway or seen on before, appears
+under **Networks BAMF isn't scanning**, just below the table, with the same Name box and how many devices it has. There is
+nothing to switch or time for it, and nothing is scanned or changed.
+
 **Names in alerts.** Under the Networks list, **Use the names in alerts** (off by default) makes the alerts that say where use
 the name too: `IoT · 192.168.30.0/24` instead of `192.168.30.0/24`. It covers the new-device alert, a watched device going
 offline or coming back (its Network field), a DHCP server answering again or going quiet, DHCP naming a different gateway,

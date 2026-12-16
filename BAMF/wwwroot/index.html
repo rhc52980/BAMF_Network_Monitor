@@ -477,6 +477,11 @@
         </p>
         <table class="set-table" id="setNetTable"></table>
         <div class="modal-note" id="setNetNote"></div>
+        <div id="setNetOther" hidden>
+          <div class="set-sub">Networks BAMF isn't scanning</div>
+          <p class="modal-help">BAMF can still list devices on these, from your UniFi gateway or from what it saw before, so you can give them a name too. It shows with the range on the tabs and in the list, like the names above. Nothing is scanned, paused or changed.</p>
+          <table class="set-table" id="setNetOtherTable"></table>
+        </div>
         <div class="set-net-add">
           <input class="modal-input" id="setNetNew" placeholder="192.168.1.0/24" aria-label="A network to add, like 192.168.1.0/24" autocomplete="off" spellcheck="false">
           <button type="button" class="export-btn" id="setNetAdd">Add a network</button>
