@@ -2,6 +2,14 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.50.0",
+      "date": "2026-12-17",
+      "items": [
+        "Christmas Day: on December 25th the Christmas theme does more. A Merry Christmas greeting at midnight, a North Pole report with the day's new gadgets, who is nice and who is naughty, and a stocking for each network, a string of lights along the bottom with a bulb for every device, a sleigh trailing a banner, and heavier snow.",
+        "Settings > Appearance has a Christmas Day switch (on by default, for each browser), a switch for bells (off by default) and Preview Christmas Day, which shows it on any day without changing your theme."
+      ]
+    },
+    {
       "version": "2.49.6",
       "date": "2026-12-17",
       "items": [
