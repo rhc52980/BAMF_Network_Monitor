@@ -1,0 +1,126 @@
+// Christmas Day: when it is on, what the report says, and the string of lights. The code is read from the dashboard (js/themes.js) and the
+// Christmas theme (themes/christmas/theme.js) and run; the rest is read as text.
+// Run from the repo root:
+//
+//   node --test tests/web/*.test.mjs
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+
+const core = readFileSync("BAMF/wwwroot/js/themes.js", "utf8");
+const theme = readFileSync("themes/christmas/theme.js", "utf8");
+const html = readFileSync("BAMF/wwwroot/index.html", "utf8");
+
+function take(src, start) {
+  const i = src.indexOf(start);
+  assert.notEqual(i, -1, `no "${start}"`);
+  let depth = 0;
+  for (let j = src.indexOf("{", i); j < src.length; j++) {
+    if (src[j] === "{") depth++;
+    else if (src[j] === "}" && --depth === 0) return src.slice(i, j + 1);
+  }
+  throw new Error(`"${start}" never closes`);
+}
+const line = (src, start) => { const i = src.indexOf(start); assert.notEqual(i, -1, start); return src.slice(i, src.indexOf("\n", i)); };
+
+// ---- when it is the day ----
+function dayMode({ local = {}, session = {} } = {}) {
+  const ctx = vm.createContext({
+    localStorage: { getItem: k => local[k] ?? null, setItem: (k, v) => { local[k] = v; }, removeItem: k => { delete local[k]; } },
+    sessionStorage: { getItem: k => session[k] ?? null },
+  });
+  vm.runInContext(`${line(core, "const XMAS =")}\n${line(core, "const xmasGet =")}\n${line(core, "const xmasPreviewOn =")}\n${take(core, "function christmasDayMode")}`, ctx);
+  return d => vm.runInContext("christmasDayMode", ctx)(d);
+}
+const on = (y, m, d, h = 12) => new Date(y, m, d, h);
+
+test("it is the day on December 25th and no other day", () => {
+  const mode = dayMode();
+  assert.equal(mode(on(2026, 11, 25, 0)), "day");
+  assert.equal(mode(on(2026, 11, 25, 23)), "day");
+  assert.equal(mode(on(2027, 11, 25)), "day");           // every year
+  assert.equal(mode(on(2026, 11, 24, 23)), false);
+  assert.equal(mode(on(2026, 11, 26, 0)), false);
+  assert.equal(mode(on(2026, 10, 25)), false);            // November 25th
+  assert.equal(mode(on(2026, 0, 1)), false);
+});
+
+test("a browser can switch it off, and a preview shows it on any day, even when it is switched off", () => {
+  assert.equal(dayMode({ local: { "bamf-xmas-day": "off" } })(on(2026, 11, 25)), false);
+  assert.equal(dayMode({ session: { "bamf-xmas-preview": "1" } })(on(2026, 6, 4)), "preview");
+  assert.equal(dayMode({ local: { "bamf-xmas-day": "off" }, session: { "bamf-xmas-preview": "1" } })(on(2026, 6, 4)), "preview");
+});
+
+// ---- what the report says and the lights ----
+const tctx = vm.createContext({ BULB_COLORS: ["#ff2e2e", "#ffae1a", "#2fd65a", "#2f8bff", "#e04cff"] });
+vm.runInContext([take(theme, "const sameDay ="), take(theme, "function xdTally"), line(theme, "const ipNumber ="), take(theme, "function xdLightString")].join(";\n"), tctx);
+const plain = x => JSON.parse(JSON.stringify(x));   // values made inside the sandbox compare by shape, not by identity
+const tally = (h, now) => vm.runInContext("xdTally", tctx)(h, now);
+const string = (h, w) => plain(vm.runInContext("xdLightString", tctx)(h, w));
+const noon = new Date(2026, 11, 25, 12);
+const dev = (o = {}) => ({ id: 1, ip: "192.168.30.5", subnet: "192.168.30.0/24", known: true, online: true, firstSeen: "2026-01-01T10:00:00", ...o });
+
+test("nice is known, naughty is not, and ignored, forgotten and remote devices are on neither list", () => {
+  const t = tally([dev({ id: 1 }), dev({ id: 2, online: false }), dev({ id: 3, known: false }), dev({ id: 4, known: false, ignored: true }),
+    dev({ id: 5, forgotten: true }), dev({ id: 6, remote: true })], noon);
+  assert.equal(t.nice.length, 2);
+  assert.equal(t.niceOnline, 1);
+  assert.deepEqual(plain(t.naughty.map(h => h.id)), [3]);
+  assert.equal(t.total, 4);               // the lights still count the ignored one; not the forgotten or the remote
+  assert.equal(t.online, 3);
+});
+
+test("new gadgets are the devices first seen today, by the browser's date", () => {
+  const t = tally([dev({ id: 1, firstSeen: "2026-12-25T00:00:30" }), dev({ id: 2, firstSeen: new Date(2026, 11, 25, 23, 59).toISOString() }),
+    dev({ id: 3, firstSeen: "2026-12-24T23:59:00" }), dev({ id: 4, firstSeen: null })], noon);
+  assert.deepEqual(plain(t.gadgets.map(h => h.id)), [1, 2]);
+});
+
+test("a stocking per network, the biggest first, and no network is not an error", () => {
+  const t = tally([dev({ id: 1, subnet: "10.0.0.0/24" }), dev({ id: 2, subnet: "192.168.30.0/24" }), dev({ id: 3, subnet: "192.168.30.0/24", online: false }), dev({ id: 4, subnet: undefined })], noon);
+  assert.deepEqual(plain(t.networks.map(n => [n.net, n.total, n.online])), [["192.168.30.0/24", 2, 1], ["", 1, 1], ["10.0.0.0/24", 1, 1]]);
+  const none = tally([], noon);
+  assert.equal(none.total, 0); assert.deepEqual(plain(none.networks), []); assert.deepEqual(plain(none.gadgets), []);
+});
+
+test("the string has a bulb per device: lit online, dark offline, a red flasher for one nobody has marked known", () => {
+  const s = string([dev({ id: 1 }), dev({ id: 2, online: false }), dev({ id: 3, known: false }), dev({ id: 4, known: false, ignored: true })], 400);
+  assert.deepEqual(s.states, ["on", "off", "warn", "on"]);
+  assert.equal(s.lit, 3);
+  assert.equal((s.svg.match(/class="xd /g) || []).length, 4);
+  assert.match(s.svg, /class="xd warn"[^>]*--c:#ff2e2e/);
+});
+
+test("the string is in network and address order, and stops at 240 bulbs", () => {
+  const s = string([dev({ id: 1, ip: "192.168.30.10" }), dev({ id: 2, ip: "192.168.30.9", online: false })], 300);
+  assert.deepEqual(s.states, ["off", "on"]);   // .9 comes before .10, not after it as text
+  const many = Array.from({ length: 400 }, (_, i) => dev({ id: i, ip: "10.0.0." + (i % 250) }));
+  assert.equal(string(many, 1000).bulbCount, 240);
+});
+
+test("with no devices, or no room, the string is empty", () => {
+  assert.equal(string([], 400).svg, "");
+  assert.equal(string([dev()], 20).svg, "");
+});
+
+// ---- wiring ----
+test("the theme only does any of it when the dashboard says it is the day, so an older dashboard leaves the theme as it was", () => {
+  assert.match(theme, /const day = \(ctx && ctx\.christmasDay && ctx\.christmasDay\(\)\) \|\| false;/);
+  assert.match(theme, /if \(day\) \{\s*const special = christmasDaySpecial\(/);
+  assert.match(theme, /day \? true : Math\.random\(\) < \.5/);        // the sleigh: always a present on the day, half the time otherwise
+  assert.match(theme, /day \? rnd\(25000, 45000\) : rnd\(100000, 160000\)/);
+});
+
+test("the dashboard hands the theme the day, the bells and a small memory, and Settings has the three controls", () => {
+  assert.match(core, /christmasDay: \(\) => christmasDayMode\(\)/);
+  assert.match(core, /xmasBells: \(\) => xmasGet\(XMAS\.bells\) === "on"/);
+  for (const id of ["setXmasDay", "setXmasBells", "xmasPreview", "setXmasStatus"]) assert.match(html, new RegExp(`id="${id}"`));
+  // the bells are off until asked for
+  assert.match(html, /id="setXmasBells" aria-pressed="false"/);
+});
+
+test("a reload carries on a preview and choosing another theme ends it", () => {
+  assert.match(core, /if \(xmasPreviewOn\(\) && themeThere\("christmas"\)\) applyTheme\("christmas", \{ holiday: true \}\);/);
+  assert.match(core, /if \(id !== "christmas" && xmasPreviewOn\(\)\)/);
+});

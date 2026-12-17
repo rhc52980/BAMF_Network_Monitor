@@ -314,3 +314,62 @@
 [data-theme="christmas"] .badge.known::after { content: "nice"; font-size: 11px; }
 
 [data-theme="christmas"] .badge.unknown::after { content: "naughty"; font-size: 11px; }
+
+/* ------------------------------------------------------------------------ Christmas Day ---- */
+/* Only on December 25th (or in the preview): the sleigh's banner, the string of lights, the North Pole report and the greeting. */
+
+.sleigh .xd-banner { position: absolute; right: 100%; top: 10px; display: flex; align-items: center; white-space: nowrap; }
+.sleigh .xd-banner span { padding: 3px 14px 3px 16px; background: #c8102e; color: #fff6d0; font: 700 13px "Space Grotesk", sans-serif;
+  letter-spacing: .02em; clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 10px 50%); }
+.sleigh .xd-banner i { width: 34px; height: 1px; background: #e8c15a; }
+
+.xd-lights { position: absolute; left: 76px; right: 94px; bottom: 4px; height: 28px; pointer-events: none; }
+.xd-lights svg { display: block; overflow: visible; }
+.xd-cap { fill: #3a3a2e; }
+.xd .xd-glass { fill: var(--c); filter: drop-shadow(0 0 3px var(--c)) drop-shadow(0 0 7px var(--c)); }
+.xd.on { animation: xd-twinkle 2.4s ease-in-out infinite; }
+.xd.warn { animation: xd-blink .7s steps(1) infinite; }
+.xd.off .xd-glass { fill: #35493e; opacity: .55; filter: none; }
+@keyframes xd-twinkle { 0%, 100% { opacity: 1; } 50% { opacity: .7; } }
+@keyframes xd-blink { 50% { opacity: .3; } }
+
+.xd-card { position: absolute; right: 12px; width: 300px; max-width: calc(100vw - 24px); max-height: calc(100vh - 150px); overflow-y: auto; pointer-events: auto;
+  background: rgba(12, 30, 21, .96); color: #f6f1e4; border: 1px solid #25483a; border-top: 4px solid #d42426; border-radius: 10px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .5); font: 400 13px/1.45 "Space Grotesk", sans-serif; }
+.xd-card.min { width: auto; overflow: visible; }
+.xd-short { display: none; }
+.xd-card.min .xd-long { display: none; }
+.xd-card.min .xd-short { display: inline; }
+.xd-card.xd-low { bottom: 52px; max-height: 60vh; }
+.xd-card.min .xd-body { display: none; }
+.xd-head { cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 4px 4px 14px; }
+.xd-head b { font-size: 14px; color: #ffd27a; }
+.xd-fold { width: 32px; height: 32px; flex: none; border: 0; border-radius: 6px; background: transparent; color: #f6f1e4; font-size: 16px; cursor: pointer; }
+.xd-fold::before { content: "\25BE"; }
+.xd-card.min .xd-fold::before { content: "\25B8"; }
+.xd-fold:hover { background: rgba(255, 255, 255, .1); }
+.xd-fold:focus-visible, .xd-btn:focus-visible, .xd-x:focus-visible { outline: 2px solid #ff8a8a; outline-offset: 2px; }
+.xd-body { padding: 0 14px 12px; }
+.xd-body h3 { margin: 10px 0 4px; font: 700 12px "Space Grotesk", sans-serif; letter-spacing: .1em; text-transform: uppercase; color: #ffd27a; }
+.xd-body p, .xd-body ul { margin: 0 0 4px; }
+.xd-body ul { list-style: none; padding: 0; }
+.xd-ip { font: 400 12px "IBM Plex Mono", monospace; color: #a8c3b0; }
+.xd-bad li { color: #ff9a9a; }
+.xd-good { color: #9be8b0; }
+.xd-more { color: #a8c3b0; font-size: 12px; }
+.xd-btn { min-height: 32px; margin-top: 6px; padding: 0 12px; border: 0; border-radius: 6px; background: #c8102e; color: #fff; font: 600 13px "Space Grotesk", sans-serif; cursor: pointer; }
+.xd-btn:hover { background: #e0203f; }
+.xd-socks { display: flex; flex-wrap: wrap; gap: 8px 12px; padding-top: 6px; border-top: 4px solid #6b4632; }
+.xd-socks li { display: flex; flex-direction: column; align-items: center; width: 64px; text-align: center; }
+.xd-socks li b { font-size: 13px; }
+.xd-socks li span { max-width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: #a8c3b0; }
+.xd-foot { margin-top: 8px; font-size: 12px; color: #a8c3b0; }
+
+.xd-reveal { position: absolute; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 24px); pointer-events: auto; text-align: center;
+  padding: 14px 44px 14px 32px; background: linear-gradient(#b0121e, #8c0e18); color: #fff6d0; border: 2px solid #ffd27a; border-radius: 12px;
+  box-shadow: 0 0 34px rgba(255, 210, 122, .45), 0 12px 30px rgba(0, 0, 0, .5); animation: xd-pop .7s cubic-bezier(.3, 1.4, .5, 1); }
+.xd-reveal b { display: block; font: 700 28px "Space Grotesk", sans-serif; letter-spacing: .02em; text-shadow: 0 2px 8px rgba(0, 0, 0, .4); }
+.xd-reveal span { display: block; margin-top: 2px; font-size: 14px; }
+.xd-x { position: absolute; top: 4px; right: 4px; width: 32px; height: 32px; border: 0; border-radius: 6px; background: transparent; color: #fff6d0; font-size: 20px; line-height: 1; cursor: pointer; }
+.xd-x:hover { background: rgba(255, 255, 255, .15); }
+@keyframes xd-pop { from { transform: translateX(-50%) scale(.6); opacity: 0; } to { transform: translateX(-50%) scale(1); opacity: 1; } }
