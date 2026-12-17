@@ -2,6 +2,14 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.49.3",
+      "date": "2026-12-17",
+      "items": [
+        "Small controls are easier to hit. The status lights, the fold arrow, History, ⋯, the watch star and the filter chips now have a clickable area of at least 32 pixels (bigger on a phone), with no change to how they look.",
+        "Three settings fields now have names for screen readers: the slow-answer limit, the mDNS switch and the scan interval for each network."
+      ]
+    },
+    {
       "version": "2.49.2",
       "date": "2026-12-17",
       "items": [
