@@ -136,7 +136,7 @@ async function tlOneShot(kind, t) {
     const r = await fetch("/api/tools/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(tlBody(kind, t)) });
     const d = await r.json().catch(() => ({}));
     if (token !== tlToken) return;
-    if (!r.ok) { $("tlResult").innerHTML = `<div class="tl-bad">${esc(d.error || `It didn't run (HTTP ${r.status}).`)}</div>`; return; }
+    if (!r.ok) { $("tlResult").innerHTML = `<div class="tl-bad">${esc(d.error || `It didn't run: ${plainStatus(r.status)}`)}</div>`; return; }
     $("tlResult").innerHTML = TL_DRAW[kind](d) + tlActions();
     tlWireActions(() => tlRun(kind));
     const mem = tlRecent().filter(x => !(x.tool === kind && x.text === t.text));
@@ -189,7 +189,7 @@ async function tlTick(p, token) {
     const d = await r.json().catch(() => ({}));
     if (token !== tlToken || p.stopped) return;
     if (r.status === 429) { p.error = ""; }
-    else if (!r.ok) { p.stopped = true; p.error = d.error || `It didn't run (HTTP ${r.status}).`; if ($("tlPause")) $("tlPause").textContent = "Resume"; paintPing(p); return; }
+    else if (!r.ok) { p.stopped = true; p.error = d.error || `It didn't run: ${plainStatus(r.status)}`; if ($("tlPause")) $("tlPause").textContent = "Resume"; paintPing(p); return; }
     else {
       p.error = ""; p.address = d.address || p.address; p.sent++;
       const ms = d.ok ? d.ms : null;
@@ -310,7 +310,7 @@ async function tlWhy() {
     const r = await fetch("/api/tools/diagnose", { method: "POST" });
     const d = await r.json().catch(() => ({}));
     if (token !== tlToken) return;
-    if (!r.ok) { $("tlResult").innerHTML = `<div class="tl-bad">${esc(d.error || `It didn't run (HTTP ${r.status}).`)}</div>`; return; }
+    if (!r.ok) { $("tlResult").innerHTML = `<div class="tl-bad">${esc(d.error || `It didn't run: ${plainStatus(r.status)}`)}</div>`; return; }
     const steps = d.steps.map(s => `<div class="tl-step tl-copy"><span class="tl-g ${s.status}">${TL_GLYPH[s.status] || ""}</span><span class="tl-step-l">${esc(s.label)}</span><span class="mono tl-step-t">${esc(s.target)}</span><span class="tl-step-d">${esc(s.detail)}</span></div>`).join("");
     $("tlResult").innerHTML = steps + `<div class="tl-verdict ${d.level} tl-copy">${esc(d.verdict)}</div>` + tlActions();
     tlWireActions(tlWhy);

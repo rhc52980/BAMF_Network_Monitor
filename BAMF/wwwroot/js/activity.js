@@ -393,7 +393,7 @@ $("sameBody").addEventListener("click", async ev => {
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error || "HTTP " + r.status);
     toast(combine ? `Combined ${d.combined} ${d.combined === 1 ? "record" : "records"} into one device` + (d.error ? ". " + d.error : "") : "Not offered again unless another record joins");
-  } catch (e) { toast(e.message || "Couldn't do that"); }
+  } catch (e) { toast(esc(plainError(e))); }
   loadSameDevice(true);
   if (typeof loadHosts === "function") loadHosts();
 });
@@ -431,7 +431,7 @@ async function saveNotes(keepalive) {
     notesStamp = d.updatedAt || "";
     if (ta.value === sent) { notesDirty = false; notesSay("Saved. " + notesCount()); }
     else notesTimer = setTimeout(() => saveNotes(), 300);    // typed more while it was saving
-  } catch (e) { notesSay((e.message || "Couldn't save") + ". Will try again.", true); notesTimer = setTimeout(() => saveNotes(), 5000); }
+  } catch (e) { notesSay("Couldn't save: " + plainError(e) + " Will try again.", true); notesTimer = setTimeout(() => saveNotes(), 5000); }
   finally { notesSending = false; }
 }
 function notesResolved() { notesConflict = null; $("notesConflict").hidden = true; }

@@ -120,7 +120,7 @@ async function renderThemeLib() {
     const r = await fetch("/api/themes/library", { cache: "no-store" });
     if (!r.ok) throw new Error("HTTP " + r.status);
     data = await r.json();
-  } catch (e) { box.innerHTML = `<p class="modal-help">Couldn't read the themes: ${esc(e.message)}</p>`; return; }
+  } catch (e) { box.innerHTML = `<p class="modal-help">Couldn't read the themes: ${esc(plainError(e))}</p>`; return; }
   $("themesDir").textContent = data.folder || "the themes folder";
   const unlocked = secretUnlocked();
   const list = data.themes.filter(t => !t.secret || unlocked || t.installed && !t.library);
@@ -167,7 +167,7 @@ async function themeLibAct(steps) {
     if (!builtInTheme(currentTheme()) && !THEMES.some(t => t.id === currentTheme())) applyTheme("dark");
     renderNightRow();
     await renderThemeLib();
-  } catch (e) { toast("Couldn't change the themes: " + e.message); }
+  } catch (e) { toast("Couldn't change the themes: " + esc(plainError(e))); }
   finally { themeLibBusy = false; }
 }
 $("themeUploadBtn").onclick = () => $("themeUpload").click();
@@ -182,7 +182,7 @@ $("themeUpload").onchange = async e => {
     await loadDropInList(true);
     await renderThemeLib();
     toast(`Added ${j.ids.length === 1 ? "a theme" : j.ids.length + " themes"}: pick it from the theme menu.`);
-  } catch (err) { toast(err.message); }
+  } catch (err) { toast(esc(plainError(err))); }
 };
 
 let themeAnchor = null;
@@ -421,7 +421,7 @@ async function saveNight(patch) {
     try { localStorage.setItem("bamf-night", JSON.stringify(nightMode)); localStorage.removeItem("bamf-night-kept"); } catch {}
     applyNightMode();
     return true;
-  } catch (e) { console.error(e); toast("Couldn't save Night mode: " + e.message); renderNightRow(); return false; }
+  } catch (e) { console.error(e); toast("Couldn't save Night mode: " + esc(plainError(e))); renderNightRow(); return false; }
 }
 
 // Map decorations are drawn with the map, so a theme change redraws it.

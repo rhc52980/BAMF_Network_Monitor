@@ -90,7 +90,7 @@ async function saveDetailsDialog(clear) {
   try {
     const r = await fetch(`/api/hosts/${h.id}/details`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(clear ? {} : detailsBody()) });
     const d = await r.json().catch(() => ({}));
-    if (!r.ok) { showErr("detailsErr", d.error || `Couldn't save it (HTTP ${r.status})`); return; }
+    if (!r.ok) { showErr("detailsErr", d.error || `Couldn't save it: ${plainStatus(r.status)}`); return; }
     toast(clear ? `HW specs cleared for ${esc(dispName(h))}` : `HW specs saved for ${esc(dispName(h))}`);
     closeDetailsDialog();
     await refresh();

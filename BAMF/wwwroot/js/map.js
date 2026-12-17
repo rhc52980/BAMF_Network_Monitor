@@ -1174,7 +1174,7 @@ async function saveMapPositions(subnet, positions) {
     });
     if (!r.ok) {
       const d = await r.json().catch(() => ({}));
-      toast("Couldn't save the map: " + esc(d.error || "HTTP " + r.status));
+      toast("Couldn't save the map: " + esc(d.error || plainStatus(r.status)));
     }
   } catch { toast("Couldn't reach BAMF to save the map."); }
 }

@@ -438,7 +438,7 @@ async function loadFreeIps() {
     body.querySelectorAll(".free-copy").forEach(b => b.onclick = async () => {
       toast(await copyText(b.dataset.ip) ? `Copied ${b.dataset.ip}` : b.dataset.ip);
     });
-  } catch (e) { body.innerHTML = `<div class="modal-note">Couldn't work it out: ${esc(e.message)}</div>`; }
+  } catch (e) { body.innerHTML = `<div class="modal-note">Couldn't work it out: ${esc(plainError(e))}</div>`; }
 }
 $("freeOpen").onclick = () => {
   toolsOpen = false; $("toolsMenu").classList.remove("show");
