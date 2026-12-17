@@ -41,3 +41,17 @@ test("the chips and badges use those colours, and other themes keep theirs", () 
   // Only the light theme defines the inks, so every other theme falls back to the colour it always had.
   assert.equal([...css.matchAll(/--ok-ink:/g)].length, 1);
 });
+
+test("the dim grey, the blue, the red and the green and amber inks read at 4.5:1 as text on every row colour", () => {
+  for (const name of ["text-dim", "focus", "danger", "ok-ink", "warn-ink"])
+    for (const [g, bg] of Object.entries(grounds)) assert.ok(ratio(hex(varOf(name)), bg) >= 4.5, `--${name} on the ${g} row`);
+});
+
+test("text in the status colours uses the inks, so the lights can keep the bright ones", () => {
+  // `color:` only: borders, backgrounds and fills still use --led-on and --led-warn.
+  assert.doesNotMatch(css, /(?<![-\w])color:\s*var\(--led-on\)/, "green text must go through --ok-ink");
+  assert.doesNotMatch(css, /(?<![-\w])color:\s*var\(--led-warn\)/, "amber text must go through --warn-ink");
+  assert.match(css, /--led-on:\s*#1ba85a/, "the light theme's green light keeps its colour");
+  // The two small grey tags lose their 85% opacity on the light page, which would cost them the contrast.
+  assert.match(css, /\[data-theme="light"\] \.os-guess, \[data-theme="light"\] \.nettab \.noif-tag \{ opacity: 1; \}/);
+});
