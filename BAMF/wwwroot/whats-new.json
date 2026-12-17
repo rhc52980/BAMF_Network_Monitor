@@ -2,6 +2,14 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.49.5",
+      "date": "2026-12-17",
+      "items": [
+        "In the Light theme, the grey labels, dates and column headings, the blue counts and links, the red, and the green and amber text are darker, so they read clearly on a light page. The status lights keep their bright colours, and other themes look the same as before.",
+        "Fixed a harmless compiler warning in the connection tracking code. Nothing changes in how BAMF works."
+      ]
+    },
+    {
       "version": "2.49.4",
       "date": "2026-12-17",
       "items": [
