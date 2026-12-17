@@ -2,6 +2,13 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.49.2",
+      "date": "2026-12-17",
+      "items": [
+        "In the Light theme, the address-range chips (Pool, Gear, Spare and the rest) and the known and unknown badges now use darker text, so they are readable on a light page. Other themes look the same as before."
+      ]
+    },
+    {
       "version": "2.49.1",
       "date": "2026-12-17",
       "items": [
