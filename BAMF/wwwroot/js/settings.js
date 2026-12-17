@@ -1812,6 +1812,7 @@ async function loadSettings() {
       input.min = settingsData.minIntervalSeconds;
       input.step = "1";
       input.placeholder = "default";
+      input.setAttribute("aria-label", `Scan interval in seconds for ${net}`);
       input.dataset.net = net;
       input.disabled = !isOn;
       if (override !== undefined) input.value = override;
