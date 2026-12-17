@@ -25,6 +25,14 @@
     --danger: #d63b39;
     --focus: #2b7fb0;
     --radius: 8px;
+    /* Text colours for the pale chips and badges: the bright green, amber and blue that suit a dark page fall under 4.5:1 here. */
+    --ok-ink: #0f6f3a;
+    --warn-ink: #8f5000;
+    --rk-ink-infrastructure: 20, 90, 165;
+    --rk-ink-dhcp: 15, 111, 58;
+    --rk-ink-static: 143, 80, 0;
+    --rk-ink-unreserved: 84, 94, 106;
+    --rk-ink-custom: 112, 50, 170;
   }
 
   [data-theme="contrast"] {
@@ -430,8 +438,8 @@
     padding: 3px 8px; border-radius: 4px;
     white-space: nowrap;   /* a theme's icon before the word stays on the same line */
   }
-  .badge.known { color: var(--led-on); background: rgba(63,219,127,.1); }
-  .badge.unknown { color: var(--led-warn); background: rgba(255,180,84,.12); }
+  .badge.known { color: var(--ok-ink, var(--led-on)); background: rgba(63,219,127,.1); }
+  .badge.unknown { color: var(--warn-ink, var(--led-warn)); background: rgba(255,180,84,.12); }
   .badge.ignored { color: var(--text-dim); background: var(--panel-2); }
   .toggle {
     background: none; border: 1px solid var(--line); border-radius: var(--radius);
@@ -1058,12 +1066,12 @@
   .chk-bar.full > i { background: var(--danger); }
   .chk-pool { margin: 8px 0; font-size: 13px; }
   /* Address ranges: one colour for each kind, on a device's row, in the bar over the list and in Settings. */
-  .kind-infrastructure { --rk: 79, 163, 255; }
-  .kind-dhcp { --rk: 63, 219, 127; }
-  .kind-static { --rk: 255, 180, 84; }
-  .kind-unreserved { --rk: 150, 160, 170; }
-  .kind-custom { --rk: 200, 130, 255; }
-  .range-chip { margin-left: 6px; padding: 1px 7px; border: 1px solid rgba(var(--rk), .55); border-radius: 9px; background: rgba(var(--rk), .12); color: rgb(var(--rk));
+  .kind-infrastructure { --rk: 79, 163, 255; --rkt: var(--rk-ink-infrastructure, 79, 163, 255); }
+  .kind-dhcp { --rk: 63, 219, 127; --rkt: var(--rk-ink-dhcp, 63, 219, 127); }
+  .kind-static { --rk: 255, 180, 84; --rkt: var(--rk-ink-static, 255, 180, 84); }
+  .kind-unreserved { --rk: 150, 160, 170; --rkt: var(--rk-ink-unreserved, 150, 160, 170); }
+  .kind-custom { --rk: 200, 130, 255; --rkt: var(--rk-ink-custom, 200, 130, 255); }
+  .range-chip { margin-left: 6px; padding: 1px 7px; border: 1px solid rgba(var(--rk), .55); border-radius: 9px; background: rgba(var(--rk), .12); color: rgb(var(--rkt, var(--rk)));
     font: 500 10.5px "IBM Plex Mono", monospace; cursor: pointer; vertical-align: middle; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; }
   .range-chip:hover { background: rgba(var(--rk), .25); }
   .range-bar { padding: 10px 24px 10px; }
