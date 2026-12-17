@@ -114,7 +114,7 @@ async function bulkUndo() {
   try {
     const r = await fetch("/api/hosts/bulk/restore", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ states: u.states }) });
     const d = await r.json().catch(() => ({}));
-    if (!r.ok) { toast(esc(d.error || `Couldn't undo that (HTTP ${r.status})`)); return; }
+    if (!r.ok) { toast(esc(d.error || `Couldn't undo that: ${plainStatus(r.status)}`)); return; }
     const bad = (d.failed || []).length + (d.missing || 0);
     toast(`Put ${d.done} device${d.done === 1 ? "" : "s"} back` + (bad ? `. ${bad} couldn't be changed.` : "."));
     await refresh();
@@ -129,7 +129,7 @@ async function bulkDo(action, extra = {}) {
   try {
     const r = await fetch("/api/hosts/bulk", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids, action, ...extra }) });
     const d = await r.json().catch(() => ({}));
-    if (!r.ok) { toast(esc(d.error || `Couldn't do that (HTTP ${r.status})`)); return; }
+    if (!r.ok) { toast(esc(d.error || `Couldn't do that: ${plainStatus(r.status)}`)); return; }
     const bad = (d.failed || []).length + (d.missing || 0);
     if (!d.done) toast(`Nothing changed` + (bad ? `. ${bad} couldn't be changed${d.failed && d.failed[0] ? ": " + esc(d.failed[0].error) : ""}.` : "."));
     selected.clear(); lastTicked = null;

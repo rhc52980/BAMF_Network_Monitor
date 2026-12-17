@@ -208,7 +208,7 @@ async function saveOffHours(clear) {
   try {
     const r = await fetch(`/api/hosts/${h.id}/off-hours`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const d = await r.json().catch(() => ({}));
-    if (!r.ok) { showErr("ohErr", d.error || "Couldn't save that (HTTP " + r.status + ")."); return; }
+    if (!r.ok) { showErr("ohErr", d.error || "Couldn't save that: " + plainStatus(r.status)); return; }
     toast(clear ? `${dispName(h)} has no off hours now` : `${dispName(h)} should be off ${$("ohFrom").value} to ${$("ohTo").value}`);
     closeOffHoursDialog();
     await refresh();
@@ -324,7 +324,7 @@ async function savePlugDialog() {
     });
     if (!r.ok) {
       const d = await r.json().catch(() => ({}));
-      showErr("plugErr", d.error || "Couldn't save (HTTP " + r.status + ").");
+      showErr("plugErr", d.error || "Couldn't save: " + plainStatus(r.status));
       return;
     }
     const sw = switches.find(s => s.id === switchId);
@@ -500,7 +500,7 @@ async function saveSwitchDialog() {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
     });
     const d = await r.json().catch(() => ({}));
-    if (!r.ok) { showErr("swErr", d.error || "Couldn't save (HTTP " + r.status + ")."); return; }
+    if (!r.ok) { showErr("swErr", d.error || "Couldn't save: " + plainStatus(r.status)); return; }
     toast(`${kindNoun(d.kind || kind)[0].toUpperCase() + kindNoun(d.kind || kind).slice(1)} ${esc(d.name)} saved`);
     const wasNew = !swEditing;
     const back = closeSwitchDialog();
@@ -527,7 +527,7 @@ async function deleteSwitchDialog() {
   if (!sw) return;
   if (!confirm(`Delete the switch "${sw.name}"? Anything recorded as plugged into it goes back to unrecorded. The devices themselves aren't affected.`)) return;
   const r = await fetch(`/api/switches/${sw.id}`, { method: "DELETE" });
-  if (!r.ok) { showErr("swErr", "Couldn't delete (HTTP " + r.status + ")."); return; }
+  if (!r.ok) { showErr("swErr", "Couldn't delete: " + plainStatus(r.status)); return; }
   toast(`Switch ${esc(sw.name)} deleted`);
   closeSwitchDialog();
   await refresh();
@@ -578,7 +578,7 @@ async function saveTagsDialog() {
     });
     if (!r.ok) {
       const d = await r.json().catch(() => ({}));
-      showErr("tagsErr", d.error || "Couldn't save (HTTP " + r.status + ").");
+      showErr("tagsErr", d.error || "Couldn't save: " + plainStatus(r.status));
       return;
     }
     closeTagsDialog();
@@ -651,7 +651,7 @@ async function combineCard(cardId, parentId) {
     });
     if (!r.ok) {
       const d = await r.json().catch(() => ({}));
-      showErr("cardsErr", d.error || "Couldn't save (HTTP " + r.status + ").");
+      showErr("cardsErr", d.error || "Couldn't save: " + plainStatus(r.status));
       return;
     }
     await refresh();
@@ -723,7 +723,7 @@ async function saveGatewayDialog() {
       });
       if (!r.ok) {
         const d = await r.json().catch(() => ({}));
-        showErr("gwErr", d.error || "Couldn't save (HTTP " + r.status + ").");
+        showErr("gwErr", d.error || "Couldn't save: " + plainStatus(r.status));
         await refresh();
         return;
       }
@@ -768,7 +768,7 @@ async function saveKind(text) {
   if (!h) return;
   try {
     const r = await fetch(`/api/hosts/${h.id}/typename`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: text }) });
-    if (!r.ok) { const d = await r.json().catch(() => ({})); showErr("kindErr", d.error || "Couldn't save (HTTP " + r.status + ")."); return; }
+    if (!r.ok) { const d = await r.json().catch(() => ({})); showErr("kindErr", d.error || "Couldn't save: " + plainStatus(r.status)); return; }
     toast(text.trim() ? `${esc(nameOrIp(h))} is now "${esc(text.trim())}"` : `${esc(nameOrIp(h))} is back to BAMF's guess`);
     closeKindDialog();
     await refresh();
@@ -829,13 +829,13 @@ async function saveType(key) {
       const r = await fetch("/api/settings/type-icons", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ icons: { [fam]: key } }),
       });
-      if (!r.ok) { const d = await r.json().catch(() => ({})); showErr("typeErr", d.error || "Couldn't save (HTTP " + r.status + ")."); return; }
+      if (!r.ok) { const d = await r.json().catch(() => ({})); showErr("typeErr", d.error || "Couldn't save: " + plainStatus(r.status)); return; }
     }
     if (h && (!everyOfType || h.deviceType)) {
       const r = await fetch(`/api/hosts/${h.id}/type`, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: everyOfType ? "" : key }),
       });
-      if (!r.ok) { const d = await r.json().catch(() => ({})); showErr("typeErr", d.error || "Couldn't save (HTTP " + r.status + ")."); return; }
+      if (!r.ok) { const d = await r.json().catch(() => ({})); showErr("typeErr", d.error || "Couldn't save: " + plainStatus(r.status)); return; }
     }
     toast(everyOfType
       ? (key ? `Every "${esc(fam)}" device now shows as ${esc(typeLabel(key))}` : `"${esc(fam)}" devices are back to their usual icon`)
@@ -1002,7 +1002,7 @@ async function startBlink(host, boxId) {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ seconds: 30 }),
     });
     const d = await r.json().catch(() => ({}));
-    if (!r.ok) { fail(d.error || "Couldn't start (HTTP " + r.status + ")."); return; }
+    if (!r.ok) { fail(d.error || "Couldn't start: " + plainStatus(r.status)); return; }
     setBlink({ hostId: d.hostId, started: d.started, until: d.until }, d.serverTime);
   } catch {
     fail("Couldn't reach BAMF.");
@@ -1158,7 +1158,7 @@ async function savePortsDialog() {
     });
     if (!r.ok) {
       const d = await r.json().catch(() => ({}));
-      showErr("portsErr", d.error || "Couldn't save (HTTP " + r.status + ").");
+      showErr("portsErr", d.error || "Couldn't save: " + plainStatus(r.status));
       return;
     }
     const n = [...chosen.values()].length;
@@ -1277,7 +1277,7 @@ async function saveVmDialog(sw) {
     });
     if (!r.ok) {
       const d = await r.json().catch(() => ({}));
-      showErr("portsErr", d.error || "Couldn't save (HTTP " + r.status + ").");
+      showErr("portsErr", d.error || "Couldn't save: " + plainStatus(r.status));
       return;
     }
     toast(sw.kind === "ssid" ? `${esc(sw.name)}: ${ids.length} device${ids.length === 1 ? "" : "s"} on this SSID`
@@ -1346,7 +1346,7 @@ async function saveSnmp() {
     const r = await fetch(`/api/switches/${sw.id}/snmp`, { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ enabled: $("snmpOn").checked, address: $("snmpAddr").value.trim(), community: comm || null }) });
     const d = await r.json().catch(() => ({}));
-    if (!r.ok) { $("snmpResult").className = "snmp-result bad"; $("snmpResult").textContent = d.error || "Couldn't save (HTTP " + r.status + ")."; return; }
+    if (!r.ok) { $("snmpResult").className = "snmp-result bad"; $("snmpResult").textContent = d.error || "Couldn't save: " + plainStatus(r.status); return; }
     $("snmpComm").value = "";
     if (d.hasCommunity) $("snmpComm").placeholder = "saved (leave blank to keep)";
     renderSnmpResult(d);

@@ -715,7 +715,7 @@ $("destSave").onclick = async () => {
     closeDestForm();
     const mine = d.id ? saved.find(x => x.id === d.id) : saved.find(x => !before.has(x.id));
     if (mine) await testDestination(mine.id, mine.name);
-  } catch (e) { destSay(e.message, true); }
+  } catch (e) { destSay(plainError(e), true); }
 };
 // ---- Alert rules, quiet hours, port watch ----
 function ruleTargets() {
@@ -938,7 +938,7 @@ $("backupDownload").onclick = async () => {
     const r = await fetch("/api/backup");
     if (!r.ok) {
       const d = await r.json().catch(() => ({}));
-      out.textContent = d.error || `Couldn't take a backup (HTTP ${r.status}).`;
+      out.textContent = d.error || `Couldn't take a backup: ${plainStatus(r.status)}`;
       return;
     }
     const name = ((r.headers.get("Content-Disposition") || "").match(/filename="?([^";]+)"?/) || [])[1] || "bamf-backup.db";
@@ -979,7 +979,7 @@ async function saveTidy(patch) {
     const r = await fetch("/api/settings/tidy", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ enabled: d.enabled, days: Number($("tidyDays").value) || d.days, ...patch }) });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) { out.textContent = j.error || `Couldn't save (HTTP ${r.status}).`; out.className = "set-result err"; return false; }
+    if (!r.ok) { out.textContent = j.error || `Couldn't save: ${plainStatus(r.status)}`; out.className = "set-result err"; return false; }
     tidyCache = j; renderTidy(); out.textContent = ""; out.className = "set-result";
     return true;
   } catch { out.textContent = "Couldn't reach BAMF."; out.className = "set-result err"; return false; }
@@ -1004,7 +1004,7 @@ $("tidyRun").onclick = async () => {
   try {
     const r = await fetch("/api/tidy/run", { method: "POST" });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) { const out = $("tidyResult"); out.textContent = j.error || `Couldn't tidy up (HTTP ${r.status}).`; out.className = "set-result err"; return; }
+    if (!r.ok) { const out = $("tidyResult"); out.textContent = j.error || `Couldn't tidy up: ${plainStatus(r.status)}`; out.className = "set-result err"; return; }
     tidySay(`Done: ${j.count} device${j.count === 1 ? "" : "s"} forgotten. They are on the Forgotten tab.`);
     await refresh();
     loadTidy();
@@ -1025,7 +1025,7 @@ They replace the same settings here, and the alert rules and other BAMF servers 
   try {
     const r = await fetch("/api/settings/import", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const d = await r.json().catch(() => ({}));
-    if (!r.ok) { toast(esc(d.error || `Couldn't import (HTTP ${r.status})`)); return; }
+    if (!r.ok) { toast(esc(d.error || `Couldn't import: ${plainStatus(r.status)}`)); return; }
     const parts = [`${d.applied} setting${d.applied === 1 ? "" : "s"}`];
     if (d.rules) parts.push(`${d.rules} alert rule${d.rules === 1 ? "" : "s"}`);
     if (d.remotes) parts.push(`${d.remotes} other server${d.remotes === 1 ? "" : "s"}`);
@@ -1085,7 +1085,7 @@ async function saveBackup(body, done) {
     if (!r.ok) throw new Error(d.error || "HTTP " + r.status);
     renderBackup(d);
     out.textContent = done; out.className = "set-result ok";
-  } catch (err) { out.textContent = err.message; out.className = "set-result err"; }
+  } catch (err) { out.textContent = plainError(err); out.className = "set-result err"; }
 }
 $("backupNightly").onclick = () => {
   const on = !$("backupNightly").classList.contains("on");
@@ -1136,7 +1136,7 @@ async function restoreSaved(b, when) {
   try {
     const r = await fetch("/api/backup/saved/restore", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: b.name }) });
     const d = await r.json().catch(() => ({}));
-    if (!r.ok) { out.textContent = d.error || `Couldn't restore it (HTTP ${r.status}).`; return; }
+    if (!r.ok) { out.textContent = d.error || `Couldn't restore it: ${plainStatus(r.status)}`; return; }
     out.textContent = `Restored. The database it replaced is kept as ${d.kept}. Reloading\u2026`;
     setTimeout(() => location.reload(), 1500);
   } catch { out.textContent = "Couldn't reach BAMF."; }
@@ -1152,7 +1152,7 @@ $("backupNow").onclick = async () => {
     renderBackup(d);
     if ($("backupSavedBox").open) loadSavedBackups();
     out.textContent = "Done."; out.className = "set-result ok";
-  } catch (err) { out.textContent = err.message; out.className = "set-result err"; }
+  } catch (err) { out.textContent = plainError(err); out.className = "set-result err"; }
   finally { b.disabled = false; }
 };
 $("backupFile").onchange = async () => {
@@ -1165,7 +1165,7 @@ $("backupFile").onchange = async () => {
   try {
     const r = await fetch("/api/backup/restore", { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: f });
     const d = await r.json().catch(() => ({}));
-    if (!r.ok) { out.textContent = d.error || `Couldn't restore it (HTTP ${r.status}).`; return; }
+    if (!r.ok) { out.textContent = d.error || `Couldn't restore it: ${plainStatus(r.status)}`; return; }
     out.textContent = `Restored. The database it replaced is kept as ${d.kept}. Reloading\u2026`;
     setTimeout(() => location.reload(), 1500);
   } catch { out.textContent = "Couldn't reach BAMF."; }
@@ -1654,7 +1654,7 @@ async function loadSettings() {
     if (!r.ok) throw new Error("HTTP " + r.status);
     settingsData = await r.json();
   } catch (e) {
-    setMsg("Couldn't load settings: " + e.message, "err");
+    setMsg("Couldn't load settings: " + plainError(e), "err");
     return;
   }
   const e = settingsData.editable, ro = settingsData.readOnly;
@@ -1915,13 +1915,13 @@ async function saveSettings() {
     });
     if (!r.ok) {
       const d = await r.json().catch(() => ({}));
-      setMsg(d.error || ("Save failed (HTTP " + r.status + ")"), "err");
+      setMsg(d.error || ("Save failed: " + plainStatus(r.status)), "err");
       return;
     }
     await loadSettings();
     setMsg("Saved — applies on the next scan.", "ok");
   } catch (e) {
-    setMsg("Save failed: " + e.message, "err");
+    setMsg("Save failed: " + plainError(e), "err");
   }
 }
 
@@ -1934,7 +1934,7 @@ async function saveNetworkLabel(net, input) {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ network: net, label: input.value }),
     });
     const d = await r.json().catch(() => ({}));
-    if (!r.ok) { res.className = "set-result err"; res.textContent = d.error || "HTTP " + r.status; return; }
+    if (!r.ok) { res.className = "set-result err"; res.textContent = d.error || plainStatus(r.status); return; }
     networkLabels = d;
     input.value = networkLabels[net] || "";
     res.className = "set-result ok"; res.textContent = input.value ? `${net} is now ${input.value}.` : `${net} has no name now.`;
@@ -2028,9 +2028,9 @@ async function finishSetup(skip) {
       body: JSON.stringify(body),
     });
     const d = await r.json().catch(() => ({}));
-    if (!r.ok && r.status !== 409) { setupMsg(d.error || "Couldn't save (HTTP " + r.status + ")", "err"); return; }
+    if (!r.ok && r.status !== 409) { setupMsg(d.error || "Couldn't save: " + plainStatus(r.status), "err"); return; }
   } catch (e) {
-    setupMsg("Couldn't save: " + e.message, "err");
+    setupMsg("Couldn't save: " + plainError(e), "err");
     return;
   }
   $("setupModal").hidden = true;
@@ -2095,12 +2095,12 @@ async function saveNetworks(list, done) {
       body: JSON.stringify({ networks: list }),
     });
     const d = await r.json().catch(() => ({}));
-    if (!r.ok) { netMsg(d.error || "Couldn't save (HTTP " + r.status + ")", "err"); return false; }
+    if (!r.ok) { netMsg(d.error || "Couldn't save: " + plainStatus(r.status), "err"); return false; }
     await loadSettings();
     netMsg(done + " Scanning now.", "ok");
     return true;
   } catch (e) {
-    netMsg("Couldn't save: " + e.message, "err");
+    netMsg("Couldn't save: " + plainError(e), "err");
     return false;
   }
 }
@@ -2119,8 +2119,8 @@ async function netUsage(net, to) {
   try {
     const r = await fetch("/api/settings/networks/usage?network=" + encodeURIComponent(net) + (to ? "&to=" + encodeURIComponent(to) : ""));
     const d = await r.json().catch(() => ({}));
-    return r.ok ? d : { error: d.error || "Couldn't check (HTTP " + r.status + ")" };
-  } catch (e) { return { error: "Couldn't check: " + e.message }; }
+    return r.ok ? d : { error: d.error || "Couldn't check: " + plainStatus(r.status) };
+  } catch (e) { return { error: "Couldn't check: " + plainError(e) }; }
 }
 const devs = n => n + " device" + (n === 1 ? "" : "s");
 async function postNetAction(url, body, note) {
@@ -2128,9 +2128,9 @@ async function postNetAction(url, body, note) {
   try {
     const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const d = await r.json().catch(() => ({}));
-    if (!r.ok) { note.className = "sna-note err"; note.textContent = d.error || "Couldn't save (HTTP " + r.status + ")"; return null; }
+    if (!r.ok) { note.className = "sna-note err"; note.textContent = d.error || "Couldn't save: " + plainStatus(r.status); return null; }
     return d;
-  } catch (e) { note.className = "sna-note err"; note.textContent = "Couldn't save: " + e.message; return null; }
+  } catch (e) { note.className = "sna-note err"; note.textContent = "Couldn't save: " + plainError(e); return null; }
 }
 function doneNetAction(text) {
   closeNetAction();
@@ -2245,7 +2245,7 @@ async function httpsAction(action, done) {
     if (!r.ok) throw new Error(d.error || "HTTP " + r.status);
     renderHttps(d);
     intMsgHttps(done, "ok");
-  } catch (err) { intMsgHttps(err.message, "err"); }
+  } catch (err) { intMsgHttps(plainError(err), "err"); }
 }
 function intMsgHttps(text, kind) {
   const el = $("httpsResult");
@@ -2376,7 +2376,7 @@ async function saveHeartbeat(patch) {
   try {
     const r = await fetch("/api/settings/heartbeat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) { out.textContent = j.error || `Couldn't save (HTTP ${r.status}).`; out.className = "set-result err"; return false; }
+    if (!r.ok) { out.textContent = j.error || `Couldn't save: ${plainStatus(r.status)}`; out.className = "set-result err"; return false; }
     heartbeatCache = j; renderHeartbeat();
     out.textContent = ""; out.className = "set-result";
     loadConnections().then(renderServices);
@@ -2399,7 +2399,7 @@ $("hbTest").onclick = async () => {
   try {
     const r = await fetch("/api/heartbeat/test", { method: "POST" });
     const j = await r.json().catch(() => ({}));
-    out.textContent = !r.ok ? (j.error || `HTTP ${r.status}`) : j.ok ? "It answered. Check that the service shows the visit." : (j.error || "It didn't answer.");
+    out.textContent = !r.ok ? (j.error || plainStatus(r.status)) : j.ok ? "It answered. Check that the service shows the visit." : (j.error || "It didn't answer.");
     out.className = "set-result" + (r.ok && j.ok ? " ok" : " err");
     loadHeartbeat();
   } catch { out.textContent = "Couldn't reach BAMF."; }
@@ -2421,11 +2421,11 @@ $("mqttSave").onclick = async () => {
     await loadSettings();
     intMsg("mqttResult", "Saved.", "ok");
     refreshIntegrationsSoon();
-  } catch (err) { intMsg("mqttResult", err.message, "err"); }
+  } catch (err) { intMsg("mqttResult", plainError(err), "err"); }
 };
 $("mqttReset").onclick = async () => {
   try { await postSetting("/api/settings/mqtt/reset"); await loadSettings(); intMsg("mqttResult", "Back to appsettings.json's.", "ok"); }
-  catch (err) { intMsg("mqttResult", err.message, "err"); }
+  catch (err) { intMsg("mqttResult", plainError(err), "err"); }
 };
 async function saveRemotes(list, done) {
   intMsg("remotesResult", "Saving…");
@@ -2435,7 +2435,7 @@ async function saveRemotes(list, done) {
     intMsg("remotesResult", done, "ok");
     refreshIntegrationsSoon();
     return true;
-  } catch (err) { intMsg("remotesResult", err.message, "err"); return false; }
+  } catch (err) { intMsg("remotesResult", plainError(err), "err"); return false; }
 }
 $("remoteAdd").onclick = async () => {
   const name = $("remoteName").value.trim(), url = $("remoteUrl").value.trim(), pass = $("remotePass").value;
@@ -2447,7 +2447,7 @@ $("remoteAdd").onclick = async () => {
 };
 $("remotesReset").onclick = async () => {
   try { await postSetting("/api/settings/remotes/reset"); await loadSettings(); intMsg("remotesResult", "Back to appsettings.json's.", "ok"); }
-  catch (err) { intMsg("remotesResult", err.message, "err"); }
+  catch (err) { intMsg("remotesResult", plainError(err), "err"); }
 };
 $("hookNew").onclick = async () => {
   if (settingsData?.editable?.hookToken?.source && !confirm("Make a new token? Anything using the current one stops working until it's given the new one.")) return;
@@ -2457,11 +2457,11 @@ $("hookNew").onclick = async () => {
     $("hookShow").hidden = false;
     await loadSettings();
     intMsg("hookResult", "Saved.", "ok");
-  } catch (err) { intMsg("hookResult", err.message, "err"); }
+  } catch (err) { intMsg("hookResult", plainError(err), "err"); }
 };
 $("hookReset").onclick = async () => {
   try { await postSetting("/api/settings/hooktoken", { action: "reset" }); $("hookShow").hidden = true; await loadSettings(); intMsg("hookResult", "Back to appsettings.json's.", "ok"); }
-  catch (err) { intMsg("hookResult", err.message, "err"); }
+  catch (err) { intMsg("hookResult", plainError(err), "err"); }
 };
 
 // ---- Settings → Security → Sign-in ----
@@ -2507,13 +2507,13 @@ async function savePassword(role, remove) {
       body: JSON.stringify({ role, current: $("authCurrent").value, password: remove ? "" : box.value }),
     });
     const d = await r.json().catch(() => ({}));
-    if (!r.ok) { authMsg(d.error || "Couldn't save (HTTP " + r.status + ")", "err"); return; }
+    if (!r.ok) { authMsg(d.error || "Couldn't save: " + plainStatus(r.status), "err"); return; }
     box.value = "";
     $("authCurrent").value = "";
     await loadAuth();
     authMsg(remove ? "Removed." : role === "viewer" ? "View-only password saved." : "Saved. This browser is signed in with it.", "ok");
   } catch (e) {
-    authMsg("Couldn't save: " + e.message, "err");
+    authMsg("Couldn't save: " + plainError(e), "err");
   }
 }
 $("authMainSave").onclick = () => savePassword("admin", false);
@@ -2546,7 +2546,7 @@ $("setReset").onclick = async () => {
     await loadSettings();
     setMsg("Reset — appsettings.json is authoritative again.", "ok");
   } catch (e) {
-    setMsg("Reset failed: " + e.message, "err");
+    setMsg("Reset failed: " + plainError(e), "err");
   }
 };
 

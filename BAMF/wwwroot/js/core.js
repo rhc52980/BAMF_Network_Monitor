@@ -139,6 +139,33 @@ function esc(s) {
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
+// What to tell a person when a request fails: what happened and what to do next. The browser's own wording ("Failed to fetch") and the
+// status code ("HTTP 500") say neither, so those are replaced. Text the server wrote itself (its `error` field) is already plain and
+// is passed through as it is.
+function plainStatus(code) {
+  code = Number(code);
+  if (code === 401 || code === 403) return "BAMF didn't allow that with this login. Sign in with one that can make changes, then try again.";
+  if (code === 404) return "BAMF couldn't find that. It may have been removed. Reload the page and try again.";
+  if (code === 429) return "That was too many requests at once. Wait a moment and try again.";
+  if (code >= 500) return "BAMF ran into a problem on the server. Try again, and if it keeps happening, check BAMF's log.";
+  if (code >= 400) return "BAMF couldn't accept that. Check what you entered and try again.";
+  return "Something went wrong. Try again.";
+}
+function plainError(e) {
+  if (e) console.error("request failed:", e);
+  const raw = String((e && e.message) || "").trim();
+  const name = (e && e.name) || "";
+  const http = raw.match(/^HTTP (\d{3})$/);
+  let text;
+  if (name === "AbortError" || name === "TimeoutError") text = "BAMF took too long to answer. Try again in a moment.";
+  else if (name === "TypeError" && /failed to fetch|networkerror|load failed|network request failed/i.test(raw))
+    text = "BAMF can't be reached. Check that it's running and that you're on the network, then try again.";
+  else if (name === "SyntaxError" && /json/i.test(raw)) text = "BAMF sent back something this page couldn't read. Reload the page and try again.";
+  else if (http) text = plainStatus(http[1]);
+  else text = raw || "Something went wrong. Try again.";
+  return /[.!?]$/.test(text) ? text : text + ".";
+}
+
 function toast(msg) {
   const t = $("toast");
   t.innerHTML = msg;

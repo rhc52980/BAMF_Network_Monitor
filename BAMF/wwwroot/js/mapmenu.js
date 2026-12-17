@@ -135,7 +135,7 @@ function mapMenuOpen(spec, x, y, from) {
     b.onclick = async e => {
       e.stopPropagation();
       mapMenuClose();
-      try { await it.fn(); } catch (err) { console.error("map menu action failed", err); toast("That didn't work: " + esc(err && err.message || err)); }
+      try { await it.fn(); } catch (err) { console.error("map menu action failed", err); toast("That didn't work: " + esc(plainError(err))); }
     };
     menu.appendChild(b);
     buttons.push(b);

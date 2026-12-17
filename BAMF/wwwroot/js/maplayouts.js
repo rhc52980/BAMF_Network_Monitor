@@ -39,7 +39,7 @@ async function layoutSave(subnet, existing) {
   try {
     const r = await fetch("/api/map/layouts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ subnet, name, positions: placed }) });
     const d = await r.json().catch(() => ({}));
-    if (!r.ok) { toast(esc(d.error || `Couldn't save it (HTTP ${r.status})`)); return false; }
+    if (!r.ok) { toast(esc(d.error || `Couldn't save it: ${plainStatus(r.status)}`)); return false; }
     toast(`Saved the layout “${esc(name)}”`);
     return true;
   } catch { toast("Couldn't reach BAMF to save the layout."); return false; }

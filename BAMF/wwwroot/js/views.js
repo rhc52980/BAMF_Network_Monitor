@@ -98,7 +98,7 @@ async function saveCurrentView() {
   try {
     const r = await fetch("/api/views", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, ...state }) });
     const d = await r.json().catch(() => ({}));
-    if (!r.ok) { toast(esc(d.error || `Couldn't save it (HTTP ${r.status})`)); return; }
+    if (!r.ok) { toast(esc(d.error || `Couldn't save it: ${plainStatus(r.status)}`)); return; }
     savedViews = d.views || [];
     renderViewsMenu();
     toast(`Saved the view “${esc(name)}”`);
