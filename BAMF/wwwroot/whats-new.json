@@ -2,6 +2,13 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.49.6",
+      "date": "2026-12-17",
+      "items": [
+        "When a save or an action fails, the message now says what happened and what to do next, such as \"BAMF can't be reached. Check that it's running and that you're on the network, then try again.\" It used to show the browser's own wording or a bare code like \"HTTP 500\". Messages the server writes itself are shown as before."
+      ]
+    },
+    {
       "version": "2.49.5",
       "date": "2026-12-17",
       "items": [
