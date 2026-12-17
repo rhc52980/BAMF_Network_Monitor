@@ -1191,6 +1191,28 @@ the cards with holly in their corners, a candy-cane scrollbar, and a title that
 shifts between the colours of the lights. Santa's sleigh, a gingerbread man and
 shooting stars cross now and then. With reduced motion it all holds still, lit.
 
+On **December 25th** the Christmas theme does more, by the browser's date:
+
+- a **Merry Christmas** greeting at midnight (once per browser, on a dashboard
+  left open too), with a few seconds of blizzard;
+- a **North Pole report** card: the gadgets that joined your network today,
+  who is nice (known) and who is naughty (not marked known), and a stocking for
+  each network with its device count. It folds to one button, and starts folded
+  on a small screen;
+- a **string of lights along the bottom** with a bulb for every device: lit
+  while it is online, dark while it is offline, and a red flasher for one
+  nobody has marked known;
+- Santa's sleigh every half minute or so, always dropping a present and
+  trailing a Merry Christmas banner, and heavier snow with a few glints.
+
+Under **Settings → Appearance** there is a **Christmas Day** switch (per
+browser, on by default), a **Christmas Day bells** switch for a short chime when
+the day starts and when the sleigh passes (off by default, and silent until the
+page has been clicked, as browsers require), and **Preview Christmas Day**, which
+shows it on any day on the Christmas theme without changing the theme that
+browser has picked. Ending the preview, or choosing another theme, puts that
+theme back. Only the dashboard shows it: the wall page doesn't use themes.
+
 The **Halloween** theme sets a haunted night behind the page: a big moon with
 clouds crossing it, a haunted house on a hill with flickering windows, a
 graveyard and dead trees. Lanterns light the corners and throw embers, slime

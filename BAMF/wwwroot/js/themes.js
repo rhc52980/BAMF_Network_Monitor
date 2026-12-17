@@ -295,6 +295,8 @@ function applyHolidaySpirit() {
   renderHolidayToggle();
 }
 function pickThemeFromMenu(id) {
+  // Choosing another theme ends a Christmas Day preview.
+  if (id !== "christmas" && xmasPreviewOn()) { try { sessionStorage.removeItem(XMAS.preview); } catch {} renderXmasRows(); }
   const season = holidaySpirit ? holidaySeason() : null;
   if (season && id === season) {
     // Back to the season's theme: Holiday Spirit takes over again.
@@ -336,6 +338,7 @@ function renderHolidayToggle() {
       : `It's ${name}, but this browser picked its own theme for the season.`)
     : "Next up: " + nextHoliday();
   t.title = holidaySpirit ? "Holiday Spirit is on - click to turn off" : "Click to turn on Holiday Spirit";
+  renderXmasRows();
 }
 // Whichever season comes round next, by this browser's date.
 function nextHoliday(d = new Date()) {
@@ -348,6 +351,64 @@ function nextHoliday(d = new Date()) {
   ].find(([, start]) => start > d);
   return when ? `${when[0]} on ${when[2]}.` : `Halloween on October 1st, ${y + 1}.`;
 }
+
+// ---- Christmas Day ----
+// On December 25th, by this browser's date, the Christmas theme does a little more: a greeting at midnight, the North Pole report
+// (new gadgets, the nice and naughty lists, a stocking for each network), a string of lights with a bulb for every device, a sleigh
+// that trails a banner and heavier snow. It is part of the theme, so it only shows where the Christmas theme is on. Each browser can
+// switch it off, and its bells stay off until they are asked for. "Preview Christmas Day" shows it on any day without changing the
+// theme this browser has picked.
+const XMAS = { off: "bamf-xmas-day", bells: "bamf-xmas-bells", preview: "bamf-xmas-preview", keep: "bamf-xmas-" };
+const xmasGet = k => { try { return localStorage.getItem(k); } catch { return null; } };
+const xmasSet = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} };
+const xmasPreviewOn = () => { try { return sessionStorage.getItem(XMAS.preview) === "1"; } catch { return false; } };
+// "day" on the 25th, "preview" while it is being previewed, otherwise false.
+function christmasDayMode(d = new Date()) {
+  if (xmasPreviewOn()) return "preview";
+  return xmasGet(XMAS.off) !== "off" && d.getMonth() === 11 && d.getDate() === 25 ? "day" : false;
+}
+function renderXmasRows() {
+  const day = $("setXmasDay"), bells = $("setXmasBells"), btn = $("xmasPreview");
+  if (!day) return;
+  setToggleState(day, xmasGet(XMAS.off) !== "off");
+  setToggleState(bells, xmasGet(XMAS.bells) === "on");
+  const previewing = xmasPreviewOn();
+  btn.textContent = previewing ? "End the preview" : "Preview Christmas Day";
+  $("setXmasStatus").textContent = previewing ? "Previewing Christmas Day on the Christmas theme. This browser's own theme comes back when you end it."
+    : christmasDayMode() ? "It's Christmas Day: it's on, on the Christmas theme."
+    : xmasGet(XMAS.off) === "off" ? "Switched off in this browser." : "Waiting for December 25th.";
+}
+// A change to the switches or the preview rebuilds the theme so it takes effect now.
+const xmasRebuild = () => { renderXmasRows(); if (festiveTheme === "christmas") festive("christmas"); };
+$("setXmasDay").onclick = () => {
+  const next = xmasGet(XMAS.off) === "off";
+  xmasSet(XMAS.off, next ? null : "off");
+  xmasRebuild();
+  toast(next ? "Christmas Day is on: the Christmas theme does more on December 25th" : "Christmas Day is off in this browser");
+};
+$("setXmasBells").onclick = () => {
+  const next = xmasGet(XMAS.bells) !== "on";
+  xmasSet(XMAS.bells, next ? "on" : null);
+  renderXmasRows();
+  toast(next ? "Bells are on: a short chime when Christmas Day starts and when the sleigh passes" : "Bells are off");
+};
+$("xmasPreview").onclick = () => {
+  if (xmasPreviewOn()) {
+    try { sessionStorage.removeItem(XMAS.preview); } catch {}
+    let own = null;
+    try { own = localStorage.getItem("bamf-theme"); } catch {}
+    applyTheme(own || "dark", { holiday: true });
+    applyHolidaySpirit();
+    renderXmasRows();
+    return;
+  }
+  if (!themeThere("christmas")) { toast("The Christmas theme isn't installed. Add it back under Themes below."); return; }
+  try { sessionStorage.setItem(XMAS.preview, "1"); } catch {}
+  xmasSet(XMAS.keep + "reveal", null);
+  applyTheme("christmas", { holiday: true });
+  renderXmasRows();
+  toast("Previewing Christmas Day. Close Settings to see it.");
+};
 
 // ---- Night mode ----
 // Between two clock times, by this browser's clock, the dashboard wears the
@@ -717,6 +778,9 @@ function themeContext(root, switched) {
     // changed since it last looked, and the tag to hang on one.
     intruders, intruderWatch, intruderTag, intruderTagEl,
     hosts: () => hosts, view: () => view,
+    // Christmas Day: "day", "preview" or false; whether the bells are on; and a small memory per browser for it ("reveal", "card").
+    christmasDay: () => christmasDayMode(), xmasBells: () => xmasGet(XMAS.bells) === "on",
+    keep: (name, value) => value === undefined ? xmasGet(XMAS.keep + name) : xmasSet(XMAS.keep + name, value),
     headerBottom: () => document.querySelector("header")?.getBoundingClientRect().bottom || 60,
     // Devices that went offline since the last time this was asked.
     wentOffline() { const ids = wentOffIds; wentOffIds = []; return ids; },
@@ -957,6 +1021,8 @@ renderNetnameToggle();
   applyTheme(saved || "dark");
   applyHolidaySpirit();
   applyNightMode();
+  // A reload in the middle of a Christmas Day preview carries on with it.
+  if (xmasPreviewOn() && themeThere("christmas")) applyTheme("christmas", { holiday: true });
   // The clock moves on its own, so look once a minute even between polls.
   setInterval(applyNightMode, 60e3);
 })();

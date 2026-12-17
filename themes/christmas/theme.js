@@ -5,6 +5,9 @@
 // three depths, and a house strung with lights that has smoke from its chimney and now and then Santa in it.
 // In front: strings of bulbs, a snowman, presents, Santa's sleigh, a gingerbread man and a shooting star. A new
 // device nobody has marked known is a green grump in a Santa hat, stealing presents, on the naughty list.
+//
+// On December 25th (by the browser's date) it does a little more: see "Christmas Day" below. The dashboard says whether it is
+// the day (ctx.christmasDay()); a dashboard too old to know leaves the theme as it was.
 (() => {
 // Classic multicolour strings repeat their colours in a fixed order.
 const BULB_COLORS = ["#ff2e2e", "#ffae1a", "#2fd65a", "#2f8bff", "#e04cff"];
@@ -98,7 +101,7 @@ function xsSky(W, H) {
 
 // Snow falling behind the page in three depths: small and slow far away, big and quick up close, all
 // leaning together on a wind that comes and goes.
-function xsSnowfall(canvas, calm) {
+function xsSnowfall(canvas, calm, heavy = false) {
   const ctx2 = canvas.getContext("2d");
   let W = 0, H = 0, flakes = [], raf = 0, t0 = performance.now();
   const size = () => {
@@ -106,18 +109,26 @@ function xsSnowfall(canvas, calm) {
     W = canvas.clientWidth; H = canvas.clientHeight;
     canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
     ctx2.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const n = Math.round(Math.min(170, Math.max(50, W * H / 9000)));
-    flakes = Array.from({ length: n }, () => { const z = Math.random(); return { x: Math.random() * W, y: Math.random() * H, z, r: .8 + z * 2.6, v: 14 + z * 46, ph: Math.random() * 6.28 }; });
+    // Christmas Day: nearly twice the snow, and a few flakes that glint.
+    const n = Math.round(Math.min(heavy ? 300 : 170, Math.max(50, W * H / 9000) * (heavy ? 1.8 : 1)));
+    flakes = Array.from({ length: n }, (_, i) => { const z = Math.random(); return { x: Math.random() * W, y: Math.random() * H, z, r: .8 + z * 2.6, v: 14 + z * 46, ph: Math.random() * 6.28, glint: heavy && z > .55 && i % 5 === 0 }; });
   };
   const draw = (dt, now) => {
     const wind = Math.sin(now / 9000) * 18 + Math.sin(now / 3100) * 8;
     ctx2.clearRect(0, 0, W, H);
+    const rush = now < (canvas._burstUntil || 0) ? 3.2 : 1;   // the midnight greeting: a few seconds of blizzard
     for (const f of flakes) {
-      f.y += f.v * dt; f.x += (wind * (.4 + f.z) + Math.sin(now / 1300 + f.ph) * 9) * dt;
+      f.y += f.v * rush * dt; f.x += (wind * (.4 + f.z) + Math.sin(now / 1300 + f.ph) * 9) * dt;
       if (f.y > H + 6) { f.y = -6; f.x = Math.random() * W; }
       if (f.x > W + 8) f.x = -8; else if (f.x < -8) f.x = W + 8;
       ctx2.globalAlpha = .35 + f.z * .5;
       ctx2.fillStyle = "#fff";
+      if (f.glint) {
+        // a four-point glint that swells and fades
+        const g = .5 + .5 * Math.sin(now / 380 + f.ph), L = f.r * (1.6 + g * 2.4);
+        ctx2.globalAlpha = .45 + g * .5; ctx2.strokeStyle = "#fff"; ctx2.lineWidth = 1;
+        ctx2.beginPath(); ctx2.moveTo(f.x - L, f.y); ctx2.lineTo(f.x + L, f.y); ctx2.moveTo(f.x, f.y - L); ctx2.lineTo(f.x, f.y + L); ctx2.stroke();
+      }
       ctx2.beginPath(); ctx2.arc(f.x, f.y, f.r, 0, 6.2832); ctx2.fill();
     }
   };
@@ -337,8 +348,9 @@ function christmasMapDeco(g, n) {
   over(gift);
 }
 
-function buildChristmas(root) {
+function buildChristmas(root, switched, ctx) {
   festiveHooks.decorateNode = christmasMapDeco;
+  const day = (ctx && ctx.christmasDay && ctx.christmasDay()) || false;   // "day", "preview" or false
   const W = window.innerWidth, H = window.innerHeight, NS = "http://www.w3.org/2000/svg";
   bulbIndex = 0;
   // Northern lights, very faint, behind the top string.
@@ -363,7 +375,7 @@ function buildChristmas(root) {
   siren.className = "xs-alarm";
   bg.appendChild(siren);
   document.body.prepend(bg);
-  festiveStops.push(xsSnowfall(snowCanvas, calmMotion()));
+  festiveStops.push(xsSnowfall(snowCanvas, calmMotion(), !!day));
   // Snow that settles along the bottom, a snowman in one corner and presents in the other.
   const drift = document.createElement("div");
   drift.className = "drift";
@@ -504,6 +516,15 @@ function buildChristmas(root) {
   festiveHooks.rendered = syncIntruders;
   syncIntruders();
 
+  // Christmas Day: the greeting, the report, the string of lights. The page's own hooks run first.
+  if (day) {
+    const special = christmasDaySpecial(root, snowCanvas, ctx, day, calm);
+    festiveHooks.rendered = () => { syncIntruders(); special.update(); };
+    festiveTimers.push(setInterval(special.update, 60000));
+  }
+  // The day starting or ending while the page is open: rebuild so the extras come or go.
+  festiveTimers.push(setInterval(() => { if (!!(ctx && ctx.christmasDay && ctx.christmasDay()) !== !!day && typeof festive === "function") festive("christmas"); }, 30000));
+
   if (calm) return;
   // Every bulb twinkles on its own clock, like the old twinkle bulbs: lit most
   // of the time, dark for a moment at uneven intervals, now and then a quick
@@ -560,13 +581,15 @@ function buildChristmas(root) {
     if (!shown()) return;
     const el = document.createElement("div");
     el.className = "sleigh";
-    el.innerHTML = SLEIGH;
+    el.innerHTML = SLEIGH + (day ? `<div class="xd-banner" aria-hidden="true"><span>Merry Christmas</span><i></i></div>` : "");
+    if (day && ctx.xmasBells && ctx.xmasBells()) xdChime(XD_JINGLE, .09, .035);
     el.addEventListener("animationend", e => { if (e.target === el) el.remove(); });
     root.appendChild(el);
     if (withGift) { const at = rnd(.3, .7); later(() => dropGift(W * at + 30), 11000 * at); }
   };
-  const sleighRound = () => { sleigh(Math.random() < .5); later(sleighRound, rnd(100000, 160000)); };
-  later(sleighRound, rnd(15000, 25000));
+  // On Christmas Day he comes round every half minute or so, and always drops a present.
+  const sleighRound = () => { sleigh(day ? true : Math.random() < .5); later(sleighRound, day ? rnd(25000, 45000) : rnd(100000, 160000)); };
+  later(sleighRound, day ? rnd(4000, 8000) : rnd(15000, 25000));
 
   // Santa looks out of the chimney, waves, and goes back down.
   const santa = house.querySelector(".xh-santa");
@@ -634,5 +657,189 @@ function buildChristmas(root) {
   };
 }
 
-BAMF.registerTheme("christmas", ctx => buildChristmas(ctx.root, ctx.switched));
+// ---- Christmas Day: what the 25th adds ----
+// Everything here is drawn only when the dashboard says it is the day (or a preview), and goes away with the day.
+
+const sameDay = (iso, now) => {
+  if (!iso) return false;
+  const d = new Date(iso);
+  return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+};
+
+// What the report says, worked out from the devices the dashboard holds. Naughty is what the list's badge already calls it: a device
+// nobody has marked known (one you chose to ignore is left off both lists). New gadgets are the devices first seen today.
+function xdTally(hosts, now = new Date()) {
+  const mine = hosts.filter(h => !h.remote && !h.forgotten);
+  const listed = mine.filter(h => !h.ignored);
+  const nice = listed.filter(h => h.known);
+  const nets = new Map();
+  for (const h of mine) {
+    const k = h.subnet || "";
+    const n = nets.get(k) || { net: k, total: 0, online: 0 };
+    n.total++; if (h.online) n.online++;
+    nets.set(k, n);
+  }
+  return {
+    all: mine, total: mine.length, online: mine.filter(h => h.online).length,
+    nice, niceOnline: nice.filter(h => h.online).length,
+    naughty: listed.filter(h => !h.known),
+    gadgets: listed.filter(h => sameDay(h.firstSeen, now)),
+    networks: [...nets.values()].sort((a, b) => b.total - a.total || String(a.net).localeCompare(String(b.net))),
+  };
+}
+
+const ipNumber = ip => String(ip || "").split(".").reduce((n, p) => n * 256 + (Number(p) || 0), 0);
+
+// A string of lights across the bottom with a bulb for every device (up to 240): lit while it is online, dark while it is offline,
+// and a red flasher for one nobody has marked known. Devices sit by network, then address. Returns the svg and what it drew.
+function xdLightString(devices, width) {
+  const list = [...devices].sort((a, b) => String(a.subnet).localeCompare(String(b.subnet)) || ipNumber(a.ip) - ipNumber(b.ip)).slice(0, 240);
+  const n = list.length;
+  if (!n || width < 60) return { svg: "", states: [] };
+  const sag = 8, gap = width / n, scale = Math.max(.5, Math.min(.85, gap / 9));
+  let bulbs = "", lit = 0;
+  const states = list.map((h, i) => {
+    const t = (i + .5) / n, x = t * width, y = 3 + 4 * sag * t * (1 - t);
+    const state = !h.online ? "off" : h.known || h.ignored ? "on" : "warn";
+    if (state !== "off") lit++;
+    const c = state === "warn" ? "#ff2e2e" : BULB_COLORS[i % BULB_COLORS.length];
+    bulbs += `<g class="xd ${state}" style="--c:${c};animation-delay:-${((i * .23) % 2).toFixed(2)}s" transform="translate(${x.toFixed(1)},${y.toFixed(1)}) scale(${scale.toFixed(2)})">` +
+      `<rect class="xd-cap" x="-2.6" y="-1" width="5.2" height="4" rx="1"/><ellipse class="xd-glass" cx="0" cy="8.5" rx="3.7" ry="5.8"/></g>`;
+    return state;
+  });
+  const wire = `M0 3 Q${width / 2} ${3 + 2 * sag} ${width} 3`;
+  return { svg: `<svg width="${width}" height="${sag + 20}" viewBox="0 0 ${width} ${sag + 20}"><path class="xl-wire" d="${wire}"/>${bulbs}</svg>`, states, lit, bulbCount: n };
+}
+
+// Bells: a few sine partials with a long decay, made on the spot so there is no sound file to ship. Browsers keep a page silent until
+// it has been clicked, so the first chime may wait for that.
+let xdAudio = null;
+const XD_JINGLE = [1568, 2093, 1760, 2349, 1976, 2637];                 // a quick shake of sleigh bells
+const XD_GREETING = [659, 659, 659, 659, 659, 659, 659, 784, 523, 587, 659];   // the first bars of the old sleigh song, in bell tones
+function xdChime(notes, gap = .22, vol = .05) {
+  try {
+    xdAudio = xdAudio || new (window.AudioContext || window.webkitAudioContext)();
+    const a = xdAudio;
+    const go = () => notes.forEach((f, i) => {
+      const t = a.currentTime + .05 + i * gap;
+      for (const [mult, amp, life] of [[1, 1, 1.4], [2.76, .35, .7], [5.4, .12, .35]]) {
+        const o = a.createOscillator(), g = a.createGain();
+        o.type = "sine"; o.frequency.value = f * mult;
+        g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol * amp, t + .01); g.gain.exponentialRampToValueAtTime(.0001, t + life);
+        o.connect(g); g.connect(a.destination); o.start(t); o.stop(t + life + .05);
+      }
+    });
+    if (a.state === "suspended") {
+      a.resume().then(go).catch(() => {});
+      // no click yet on this page: wait for one
+      const wake = () => { a.resume().catch(() => {}); };
+      window.addEventListener("pointerdown", wake, { once: true });
+      window.addEventListener("keydown", wake, { once: true });
+    } else go();
+  } catch { /* no audio here: nothing to do */ }
+}
+
+const stockingSvg = c => `<svg viewBox="0 0 30 40" width="30" height="40" aria-hidden="true"><path d="M9 3h13v19l7 7c2 3 1 8-4 9-5 1-8-1-11-4-3-3-5-6-5-10z" fill="${c}"/>` +
+  `<rect x="7" y="1" width="17" height="7" rx="2.5" fill="#f6f1e4"/><path d="M9 28c3 0 5 1 8 4" stroke="#f6f1e4" stroke-opacity=".5" stroke-width="2" fill="none"/></svg>`;
+
+// The greeting, the North Pole report and the string of lights. Returns update(), called when the devices change.
+function christmasDaySpecial(root, snowCanvas, ctx, mode, calm) {
+  const W = window.innerWidth;
+  const bells = () => !!(ctx.xmasBells && ctx.xmasBells());
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  const hostList = () => (ctx.hosts && ctx.hosts()) || [];
+
+  // The string of lights, along the bottom between the snowman and the presents.
+  const strand = document.createElement("div");
+  strand.className = "xd-lights";
+  strand.setAttribute("aria-hidden", "true");
+  root.appendChild(strand);
+  // The last row of the page stops above the lights instead of sliding under them.
+  const room = document.createElement("div");
+  room.setAttribute("aria-hidden", "true");
+  room.style.height = "30px";
+  document.body.appendChild(room);
+  festiveStops.push(() => room.remove());
+  let strandKey = "";
+
+  // The report: a card that sits under the header and folds down to one button.
+  const card = document.createElement("section");
+  card.className = "xd-card";
+  card.setAttribute("aria-label", "Christmas Day report");
+  const startMin = ctx.keep("card") ? ctx.keep("card") === "min" : W < 1100;   // open by default only where there is room beside the page
+  card.innerHTML = `<div class="xd-head"><b><span class="xd-long">Christmas Day at the North Pole</span><span class="xd-short">Christmas report</span></b>` +
+    `<button type="button" class="xd-fold" aria-expanded="${!startMin}" aria-label="Show or hide the Christmas Day report"></button></div><div class="xd-body"></div>`;
+  if (startMin) card.classList.add("min");
+  root.appendChild(card);
+  const body = card.querySelector(".xd-body"), fold = card.querySelector(".xd-fold");
+  const top = () => Math.round((ctx.headerBottom ? ctx.headerBottom() : 60) + 14);
+  // On a phone it sits in the bottom corner, over the lights' end, so it never covers the tabs under the header.
+  const low = W < 700;
+  if (low) card.classList.add("xd-low"); else card.style.top = top() + "px";
+  fold.onclick = () => {
+    const min = card.classList.toggle("min");
+    fold.setAttribute("aria-expanded", String(!min));
+    ctx.keep("card", min ? "min" : "open");
+  };
+  // The whole title row folds it, not just the arrow; the arrow is the button for keyboards and screen readers.
+  card.querySelector(".xd-head").onclick = e => { if (!e.target.closest(".xd-fold")) fold.click(); };
+
+  const update = () => {
+    const t = xdTally(hostList());
+    // the lights, redrawn only when a bulb changes
+    const w = Math.max(0, W - 170);
+    const lights = xdLightString(t.all, w);
+    const key = w + ":" + lights.states.join("");
+    if (key !== strandKey) { strandKey = key; strand.innerHTML = lights.svg; }
+    if (!low) card.style.top = top() + "px";
+    if (body.contains(document.activeElement)) return;   // don't pull a button out from under a keyboard
+    const name = h => { const n = nameOrIp(h); return n === h.ip ? `<span class="xd-ip">${esc(h.ip)}</span>` : `${esc(n)} <span class="xd-ip">${esc(h.ip)}</span>`; };
+    const more = (list, shown) => list.length > shown ? `<li class="xd-more">and ${list.length - shown} more</li>` : "";
+    const gadgets = t.gadgets.length
+      ? `<p>${plural(t.gadgets.length, "new gadget joined", "new gadgets joined")} your network today.</p><ul>${t.gadgets.slice(0, 5).map(h => `<li>${name(h)}</li>`).join("")}${more(t.gadgets, 5)}</ul>` +
+        `<button type="button" class="xd-btn" data-see>See them on the New tab</button>`
+      : `<p>No new gadgets yet today. Santa may still be on his way.</p>`;
+    const naughty = t.naughty.length
+      ? `<ul class="xd-bad">${t.naughty.slice(0, 4).map(h => `<li>${name(h)}</li>`).join("")}${more(t.naughty, 4)}</ul>`
+      : `<p class="xd-good">Nobody. Not one unknown device.</p>`;
+    const nets = t.networks.slice(0, 6);
+    const socks = nets.map((n, i) => {
+      const label = (typeof networkLabels === "object" && networkLabels && networkLabels[n.net]) || n.net || "No network";
+      const full = typeof netName === "function" ? netName(n.net) : n.net;
+      return `<li title="${esc(full)}: ${n.online} of ${n.total} online">${stockingSvg(i % 2 ? "#2fa84f" : "#d42426")}<b>${n.total}</b><span>${esc(label)}</span></li>`;
+    }).join("") + (t.networks.length > 6 ? `<li class="xd-more">+${t.networks.length - 6} more</li>` : "");
+    body.innerHTML = `<h3>Santa's gadgets</h3>${gadgets}` +
+      `<h3>Nice and naughty</h3><p>Nice: ${plural(t.nice.length, "known device", "known devices")}, ${t.niceOnline} online.</p><p>Naughty:</p>${naughty}` +
+      `<h3>Stockings</h3><ul class="xd-socks">${socks || `<li class="xd-more">No networks yet</li>`}</ul>` +
+      `<p class="xd-foot">${lights.lit || 0} of ${t.total} lights are lit: one for each device that is online.</p>`;
+    const see = body.querySelector("[data-see]");
+    if (see) see.onclick = () => { document.querySelector('[data-view="devices"]')?.click(); document.querySelector('[data-filter="new"]')?.click(); };
+  };
+  update();
+
+  // The greeting at midnight, once per browser per year (and once per preview): snow rushes down and a banner says Merry Christmas.
+  const year = mode === "preview" ? "preview" : String(new Date().getFullYear());
+  if (ctx.keep("reveal") !== year) {
+    ctx.keep("reveal", year);
+    const t = xdTally(hostList());
+    const el = document.createElement("div");
+    el.className = "xd-reveal";
+    el.setAttribute("role", "status");
+    el.innerHTML = `<button type="button" class="xd-x" aria-label="Close the Christmas greeting">\u00d7</button><b>Merry Christmas</b>` +
+      `<span>${t.total ? `${t.online} of your ${plural(t.total, "device", "devices")} ${t.online === 1 ? "is" : "are"} lit and keeping watch.` : "BAMF is keeping watch."}</span>`;
+    root.appendChild(el);
+    el.style.top = top() + "px";
+    const close = () => { el.remove(); document.removeEventListener("keydown", onKey); };
+    const onKey = e => { if (e.key === "Escape") close(); };
+    el.querySelector(".xd-x").onclick = close;
+    document.addEventListener("keydown", onKey);
+    festiveStops.push(() => document.removeEventListener("keydown", onKey));
+    festiveTimers.push(setTimeout(close, 12000));
+    if (!calm) snowCanvas._burstUntil = performance.now() + 6000;
+    if (bells()) xdChime(XD_GREETING, .26, .06);
+  }
+  return { update };
+}
+
+BAMF.registerTheme("christmas", ctx => buildChristmas(ctx.root, ctx.switched, ctx));
 })();
