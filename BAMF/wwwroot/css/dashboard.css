@@ -1887,6 +1887,8 @@
 
   .more-wrap { position: relative; display: inline-block; }
   .more-btn { min-width: 30px; font-weight: 700; }
+  .dp-open { min-width: 32px; min-height: 32px; font-weight: 700; }
+  .dp-open[aria-expanded=true] { background: var(--panel-2); border-color: var(--focus); }
   /* Fixed, not absolute: .table-wrap scrolls sideways, which also clips it
      vertically, so an absolute menu under a lone filtered row got squeezed
      into a tiny scroll box. placeRowMenu() sets top/left from the button. */
@@ -2036,7 +2038,7 @@
     .modal-actions button { flex: 1 1 auto; padding: 10px 12px; }
 
     /* Finger-sized targets in the card actions and the map tools. */
-    .actions button, .more-btn { padding: 8px 12px; min-height: 36px; }
+    .actions button, .more-btn, .dp-open { padding: 8px 12px; min-height: 36px; }
     .map-tools { flex-wrap: wrap; margin-left: 0; }
     .toast { left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); max-width: none; }
 

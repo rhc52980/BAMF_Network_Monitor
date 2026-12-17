@@ -1055,6 +1055,23 @@ function render() {
     moreWrap.appendChild(more);
     moreWrap.appendChild(menu);
     cell.appendChild(moreWrap);
+
+    // Device panel: a visible way in, and the only one the keyboard can reach (the row click is for the mouse).
+    if (devicePanelOn()) {
+      const open = document.createElement("button");
+      open.type = "button";
+      open.className = "toggle dp-open";
+      open.textContent = "›";
+      const isOpen = devPanelId === h.id;
+      open.title = isOpen ? "Close the device panel" : "Open the device panel";
+      open.setAttribute("aria-label", (isOpen ? "Close" : "Open") + " the device panel for " + dispName(h));
+      open.setAttribute("aria-expanded", String(isOpen));
+      open.onclick = e => {
+        e.stopPropagation();
+        if (devPanelId === h.id) closeDevicePanel(); else openDevicePanel(h.id);
+      };
+      cell.appendChild(open);
+    }
     if (openMenuRow !== null && String(h.id) === openMenuRow) {
       menu.classList.add("show");
       const g = openMenuGroup !== null ? menu.querySelector(`.rm-g[data-g="${openMenuGroup}"]`) : null;

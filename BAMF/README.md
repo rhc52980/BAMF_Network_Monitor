@@ -493,7 +493,7 @@ Everything about a device in one place, beside the list instead of in the ⋯ me
 Appearance → Device panel** (off by default, kept in this browser like the row density; off, the rows are exactly as they were).
 
 With it on, click a device row anywhere that isn't already a control (the name, the address link, a chip, the ⋯ menu and the
-tick box keep doing what they did) and a panel opens on the right; on a phone it fills the screen. The ‹ › buttons step
+tick box keep doing what they did), or press the **›** button at the end of the row (the one way in the keyboard can reach: Tab to it, then Enter; pressed again it closes the panel), and a panel opens on the right; on a phone it fills the screen. The ‹ › buttons step
 through the devices in the list, the selected row is marked, **Esc** closes it, and it follows the ten-second refresh without
 disturbing a box you are typing in. It opens from the Devices list; other views hide it.
 
