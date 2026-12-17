@@ -14,8 +14,13 @@ const BULB_COLORS = ["#ff2e2e", "#ffae1a", "#2fd65a", "#2f8bff", "#e04cff"];
 
 let bulbIndex = 0;
 
+// On Christmas Day every fourth bulb on the page's strings is a glossy bauble instead.
+let xmasOrnaments = false;
+
 function bulbSvg(x, y, angle) {
-  const c = BULB_COLORS[bulbIndex++ % BULB_COLORS.length];
+  const n = bulbIndex++;
+  if (xmasOrnaments && n % 4 === 2) return `<g class="xo">${xdBauble(x, y - 1, 7, n)}</g>`;
+  const c = BULB_COLORS[n % BULB_COLORS.length];
   return `<g class="xl" style="--c:${c}" transform="translate(${x.toFixed(1)},${y.toFixed(1)}) rotate(${angle})">
     <rect class="xl-cap" x="-2.6" y="-1" width="5.2" height="4" rx="1"/>
     <ellipse class="glass" cx="0" cy="8.5" rx="3.7" ry="5.8"/></g>`;
@@ -110,11 +115,11 @@ function xsSnowfall(canvas, calm, heavy = false) {
     canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
     ctx2.setTransform(dpr, 0, 0, dpr, 0, 0);
     // Christmas Day: nearly twice the snow, and a few flakes that glint.
-    const n = Math.round(Math.min(heavy ? 300 : 170, Math.max(50, W * H / 9000) * (heavy ? 1.8 : 1)));
-    flakes = Array.from({ length: n }, (_, i) => { const z = Math.random(); return { x: Math.random() * W, y: Math.random() * H, z, r: .8 + z * 2.6, v: 14 + z * 46, ph: Math.random() * 6.28, glint: heavy && z > .55 && i % 5 === 0 }; });
+    const n = Math.round(Math.min(heavy ? 700 : 170, Math.max(50, W * H / 9000) * (heavy ? 4.5 : 1)));
+    flakes = Array.from({ length: n }, (_, i) => { const z = Math.random(); return { x: Math.random() * W, y: Math.random() * H, z, r: (.8 + z * 2.6) * (heavy ? 1.2 : 1), v: (14 + z * 46) * (heavy ? 1.7 : 1), ph: Math.random() * 6.28, glint: heavy && z > .55 && i % 7 === 0 }; });
   };
   const draw = (dt, now) => {
-    const wind = Math.sin(now / 9000) * 18 + Math.sin(now / 3100) * 8;
+    const wind = (Math.sin(now / 9000) * 18 + Math.sin(now / 3100) * 8) * (heavy ? 2.2 : 1);   // a blizzard leans harder
     ctx2.clearRect(0, 0, W, H);
     const rush = now < (canvas._burstUntil || 0) ? 3.2 : 1;   // the midnight greeting: a few seconds of blizzard
     for (const f of flakes) {
@@ -353,6 +358,8 @@ function buildChristmas(root, switched, ctx) {
   const day = (ctx && ctx.christmasDay && ctx.christmasDay()) || false;   // "day", "preview" or false
   const W = window.innerWidth, H = window.innerHeight, NS = "http://www.w3.org/2000/svg";
   bulbIndex = 0;
+  xmasOrnaments = !!day;
+  if (day) root.insertAdjacentHTML("beforeend", xdBaubleDefs());
   // Northern lights, very faint, behind the top string.
   // The house, behind the page; the lights and snow above it are unchanged.
   const bg = document.createElement("div");
@@ -382,7 +389,7 @@ function buildChristmas(root, switched, ctx) {
   let bumps = "M0 16V9";
   for (let x = 0; x < W; x += 60) bumps += ` Q${x + 30} ${(rnd(0, 5)).toFixed(1)} ${x + 60} ${rnd(7, 10).toFixed(1)}`;
   drift.innerHTML = `<svg viewBox="0 0 ${W} 16" preserveAspectRatio="none"><path d="${bumps} V16Z" fill="#eef6f0" opacity=".85"/></svg>`;
-  drift.style.transform = calmMotion() ? "scaleY(1)" : "scaleY(.2)";
+  drift.style.transform = calmMotion() ? "scaleY(1)" : day ? "scaleY(.6)" : "scaleY(.2)";
   root.appendChild(drift);
   const snowman = document.createElement("div");
   snowman.className = "xcorner snowman";
@@ -549,20 +556,21 @@ function buildChristmas(root, switched, ctx) {
       }
     }
   }, 50));
-  // A little snow.
-  for (let i = 0; i < 26; i++) {
+  // A little snow; on Christmas Day, a lot, falling faster and farther over the page.
+  for (let i = 0; i < (day ? 130 : 26); i++) {
     const f = document.createElement("div");
-    const size = rnd(2, 5);
+    const size = day ? rnd(2, 7) : rnd(2, 5);
     f.className = "snow";
-    f.style.cssText = `left:${rnd(0, 100).toFixed(1)}vw;width:${size}px;height:${size}px;--d:${rnd(9, 20).toFixed(1)}s;--o:-${rnd(0, 20).toFixed(1)}s;--x:${rnd(-40, 40).toFixed(0)}px`;
+    f.style.cssText = `left:${rnd(0, 100).toFixed(1)}vw;width:${size}px;height:${size}px;--d:${(day ? rnd(4, 10) : rnd(9, 20)).toFixed(1)}s;--o:-${rnd(0, 20).toFixed(1)}s;--x:${(day ? rnd(-120, 40) : rnd(-40, 40)).toFixed(0)}px`;
     root.appendChild(f);
   }
 
   const later = (fn, ms) => festiveTimers.push(setTimeout(fn, ms));
   const shown = () => !document.hidden;   // a hidden tab runs no animations; don't spawn into it
   // The drift builds up over a few minutes, then stays.
-  let depth = .2;
-  festiveTimers.push(setInterval(() => { if (depth < 1) { depth = Math.min(1, depth + .08); drift.style.transform = `scaleY(${depth})`; } }, 18000));
+  // On Christmas Day it starts deeper and builds three times as fast.
+  let depth = day ? .6 : .2;
+  festiveTimers.push(setInterval(() => { if (depth < 1) { depth = Math.min(1, depth + .08); drift.style.transform = `scaleY(${depth})`; } }, day ? 6000 : 18000));
 
   // Santa's sleigh across the top; about half the time he drops a present,
   // which tumbles down and lands in the snow (only the last three stay).
@@ -742,6 +750,71 @@ function xdChime(notes, gap = .22, vol = .05) {
 const stockingSvg = c => `<svg viewBox="0 0 30 40" width="30" height="40" aria-hidden="true"><path d="M9 3h13v19l7 7c2 3 1 8-4 9-5 1-8-1-11-4-3-3-5-6-5-10z" fill="${c}"/>` +
   `<rect x="7" y="1" width="17" height="7" rx="2.5" fill="#f6f1e4"/><path d="M9 28c3 0 5 1 8 4" stroke="#f6f1e4" stroke-opacity=".5" stroke-width="2" fill="none"/></svg>`;
 
+// The greeting: one big banner across the whole width. The letters are traced in coloured bulbs that take turns to glow, lights are
+// draped across the top in swags with glossy baubles hanging from them, and a wreath sits at each end. On a narrow screen the words
+// go on two lines so they stay big. Drawn here, so there is nothing to load.
+const XD_LIGHTS = ["#ff2e2e", "#ffae1a", "#2fd65a", "#2f8bff", "#e04cff"];
+const XD_BAUBLES = [["#d42426", "#ff8f8f", "#6e0d10"], ["#e8b030", "#fff2b0", "#855a06"], ["#1f9d4a", "#86e8a3", "#0b4a22"],
+  ["#2f6fd4", "#a6c9ff", "#15397a"], ["#c3ccd9", "#ffffff", "#667489"], ["#b02fd0", "#efb0ff", "#561170"]];
+
+// The gradients the baubles use, in a zero-size svg so every other svg on the page can refer to them.
+const xdBaubleDefs = () => `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>${XD_BAUBLES.map(([base, hi, dark], i) =>
+  `<radialGradient id="xdO${i}" cx=".35" cy=".3" r=".85"><stop offset="0" stop-color="${hi}"/><stop offset=".5" stop-color="${base}"/><stop offset="1" stop-color="${dark}"/></radialGradient>`).join("")}</defs></svg>`;
+
+// A glossy bauble, on a string if `len` is given.
+function xdBauble(x, y, r, i, len = 0) {
+  const by = y + len + r, f = n => n.toFixed(1);
+  const string = len ? `<line x1="${f(x)}" y1="${f(y)}" x2="${f(x)}" y2="${f(by - r)}" stroke="#e8c15a" stroke-width="1.3"/><rect x="${f(x - r * .3)}" y="${f(by - r - r * .32)}" width="${f(r * .6)}" height="${f(r * .38)}" rx="1" fill="#e8c15a"/>` : "";
+  return `${string}<circle cx="${f(x)}" cy="${f(by)}" r="${r}" fill="url(#xdO${i % 6})"/><circle cx="${f(x - r * .35)}" cy="${f(by - r * .38)}" r="${f(r * .24)}" fill="#fff" fill-opacity=".85"/>`;
+}
+
+// A wreath of pine with baubles and berries on it, and a red bow.
+function xdWreath(cx, cy) {
+  const R = 44, rad = d => d * Math.PI / 180, at = (deg, r) => [cx + r * Math.cos(rad(deg)), cy + r * Math.sin(rad(deg))];
+  const greens = ["#16502a", "#1f6b34", "#2a8a45", "#1b5e30"];
+  let out = "";
+  for (let i = 0; i < 44; i++) {
+    const deg = i * (360 / 44), [x, y] = at(deg, R + (i % 3 - 1) * 5);
+    out += `<ellipse cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" rx="15" ry="6" fill="${greens[i % 4]}" transform="rotate(${(deg + 90 + (i % 2 ? 28 : -28)).toFixed(0)} ${x.toFixed(1)} ${y.toFixed(1)})"/>`;
+  }
+  for (let i = 0; i < 6; i++) { const [x, y] = at(i * 60 + 38, R + (i % 2 ? 5 : -5)); out += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.8" fill="#d42426"/>`; }
+  for (let i = 0; i < 10; i++) { const [x, y] = at(i * 36 + 8, R + 1); out += xdBauble(x, y, i % 3 === 0 ? 7 : 5.5, i * 5); }
+  const bx = cx, by = cy + R + 2;
+  out += `<path d="M${bx} ${by}C${bx - 24} ${by - 20} ${bx - 30} ${by + 8} ${bx - 4} ${by + 2}ZM${bx} ${by}C${bx + 24} ${by - 20} ${bx + 30} ${by + 8} ${bx + 4} ${by + 2}Z" fill="#c8102e"/>` +
+    `<path d="M${bx - 2} ${by + 3}l-9 17 7-3 3 6zM${bx + 2} ${by + 3}l9 17-7-3-3 6z" fill="#a50d25"/><circle cx="${bx}" cy="${by + 1}" r="4.2" fill="#e0203f"/>`;
+  return `<g transform="translate(${cx} ${cy}) scale(.78) translate(${-cx} ${-cy})">${out}</g>`;
+}
+
+function xdBannerSvg(narrow = false) {
+  const g = narrow
+    ? { W: 800, H: 300, swags: 2, bulbs: 28, font: 104, lines: [["Merry", 132], ["Christmas", 236]], wreaths: [[70, 190], [730, 190]], clear: [150, 650] }
+    : { W: 1600, H: 230, swags: 4, bulbs: 56, font: 140, lines: [["Merry Christmas", 182]], wreaths: [[130, 140], [1470, 140]], clear: [240, 1360] };
+  const segW = g.W / g.swags, y0 = 12, sag = 100, yAt = t => y0 + sag * t * (1 - t);
+  let path = `M0 ${y0}`;
+  for (let k = 0; k < g.swags; k++) path += `Q${(k + .5) * segW} ${y0 + sag} ${(k + 1) * segW} ${y0}`;
+  let bulbs = "", hung = "";
+  for (let i = 0; i < g.bulbs; i++) {
+    const u = (i + .5) / g.bulbs * g.swags, k = Math.floor(u), t = u - k;
+    bulbs += `<circle class="xd-wb" cx="${((k + t) * segW).toFixed(1)}" cy="${yAt(t).toFixed(1)}" r="5" style="--c:${XD_LIGHTS[i % 5]};animation-delay:-${((i * .31) % 2.3).toFixed(2)}s"/>`;
+  }
+  // baubles on strings from each swag: five to a swag, short where the words are, so they never cover a letter
+  for (let k = 0, i = 0; k < g.swags; k++) for (const t of [.1, .3, .5, .7, .9]) {
+    const x = (k + t) * segW, y = yAt(t), over = x > g.clear[0] && x < g.clear[1];
+    const r = [12, 9.5, 10.5, 8.5, 11][i % 5], len = over ? 4 : [26, 18, 22, 14, 24][i % 5];
+    hung += `<g class="xd-o" style="transform-origin:${x.toFixed(1)}px ${y.toFixed(1)}px;animation-delay:-${((i * .53) % 3).toFixed(2)}s">${xdBauble(x, y, r, i, len)}</g>`;
+    i++;
+  }
+  // the letters: a dark core, then five layers of bulbs along the outline, a colour each, spaced so the colours alternate
+  const spacing = g.font * .107, text = (cls, style, [txt, y]) => `<text class="${cls}" x="${g.W / 2}" y="${y}" text-anchor="middle" style="font-size:${g.font}px;${style}">${txt}</text>`;
+  let words = g.lines.map(l => text("xd-lit-core", "", l)).join("");
+  XD_LIGHTS.forEach((c, k) => {
+    const style = `--c:${c};stroke-width:${(g.font * .071).toFixed(1)};stroke-dasharray:.1 ${(spacing * 5).toFixed(1)};stroke-dashoffset:-${(k * spacing).toFixed(1)};animation-delay:-${(k * .45).toFixed(2)}s`;
+    words += g.lines.map(l => text("xd-lit", style, l)).join("");
+  });
+  const wire = `<path d="${path}" fill="none" stroke="#1f3b2c" stroke-width="2"/>`;
+  return `<svg class="xd-sign" viewBox="0 0 ${g.W} ${g.H}" aria-hidden="true">${wire}${bulbs}${hung}${g.wreaths.map(([x, y]) => xdWreath(x, y)).join("")}${words}</svg>`;
+}
+
 // The greeting, the North Pole report and the string of lights. Returns update(), called when the devices change.
 function christmasDaySpecial(root, snowCanvas, ctx, mode, calm) {
   const W = window.innerWidth;
@@ -825,10 +898,10 @@ function christmasDaySpecial(root, snowCanvas, ctx, mode, calm) {
     const el = document.createElement("div");
     el.className = "xd-reveal";
     el.setAttribute("role", "status");
-    el.innerHTML = `<button type="button" class="xd-x" aria-label="Close the Christmas greeting">\u00d7</button><b>Merry Christmas</b>` +
-      `<span>${t.total ? `${t.online} of your ${plural(t.total, "device", "devices")} ${t.online === 1 ? "is" : "are"} lit and keeping watch.` : "BAMF is keeping watch."}</span>`;
+    el.innerHTML = `<button type="button" class="xd-x" aria-label="Close the Christmas greeting">\u00d7</button><b class="xd-sr">Merry Christmas</b>${xdBannerSvg(W < 700)}` +
+      `<span class="xd-sub">${t.total ? `${t.online} of your ${plural(t.total, "device", "devices")} ${t.online === 1 ? "is" : "are"} lit and keeping watch.` : "BAMF is keeping watch."}</span>`;
     root.appendChild(el);
-    el.style.top = top() + "px";
+    el.style.top = (top() - 6) + "px";
     const close = () => { el.remove(); document.removeEventListener("keydown", onKey); };
     const onKey = e => { if (e.key === "Escape") close(); };
     el.querySelector(".xd-x").onclick = close;
