@@ -200,7 +200,7 @@
   .legend-swatch.warn::after { background: var(--led-warn); box-shadow: 0 0 5px rgba(255,180,84,.6); animation: blink 1.1s steps(2) infinite; }
   @media (prefers-reduced-motion: reduce) { .legend-swatch.warn::after { animation: none; } }
   .portstrip {
-    display: flex; flex-wrap: wrap; gap: 6px;
+    display: flex; flex-wrap: wrap; gap: 10px;   /* 22px light + 10px = 32px apart, so each light's clickable area is its own */
     padding: 12px; background: var(--panel);
     border: 1px solid var(--line); border-radius: var(--radius);
     min-height: 48px;
@@ -210,6 +210,8 @@
     background: var(--panel-2); border: 1px solid var(--line);
     cursor: pointer; position: relative; padding: 0;
   }
+  /* The light stays 22px; the clickable area reaches 32px (the strip's gap keeps neighbours from overlapping). */
+  .port::before { content: ""; position: absolute; inset: -6px; }
   .port::after {
     content: ""; position: absolute; inset: 6px;
     border-radius: 2px; background: var(--led-off);
@@ -318,7 +320,7 @@
   .chip-btn {
     background: var(--panel); color: var(--text-dim);
     border: 1px solid var(--line); border-radius: 999px;
-    padding: 5px 12px; font: inherit; font-size: 12px; cursor: pointer;
+    padding: 5px 12px; font: inherit; font-size: 12px; cursor: pointer; min-height: 32px;
     display: inline-flex; align-items: center; gap: 6px;
   }
   .chip-btn:hover { color: var(--text); border-color: var(--focus); }
@@ -443,12 +445,12 @@
   .badge.ignored { color: var(--text-dim); background: var(--panel-2); }
   .toggle {
     background: none; border: 1px solid var(--line); border-radius: var(--radius);
-    color: var(--text-dim); padding: 6px 12px; font: inherit; font-size: 12px; cursor: pointer;
+    color: var(--text-dim); padding: 6px 12px; font: inherit; font-size: 12px; cursor: pointer; min-height: 32px;
   }
   .toggle:hover { color: var(--text); border-color: var(--focus); }
   .toggle.del:hover { color: var(--danger); border-color: var(--danger); }
   .watch-star {
-    background: none; border: none; cursor: pointer; padding: 4px 6px;
+    background: none; border: none; cursor: pointer; padding: 4px 6px; min-height: 32px;
     line-height: 0; display: inline-flex; align-items: center;
   }
   .watch-star img { width: 22px; height: auto; display: block; transition: transform .12s ease; }
@@ -578,6 +580,9 @@
   .act-card h3 { margin: 0 0 4px; font-size: 14px; }
   /* Arranging the cards: a fold button in front of each heading, and while arranging a strip of controls on each card (see js/cardlayout.js) */
   .act-fold { width: 16px; height: 16px; margin: 0 4px 0 -2px; padding: 0; border: 0; background: none; color: var(--text-dim); cursor: pointer; font: inherit; vertical-align: -2px; }
+ /* The arrow stays 16px; the clickable area reaches 32px. */
+  .act-fold { position: relative; }
+  .act-fold::after { content: ""; position: absolute; inset: -8px; }
   .act-fold::before { content: "\25BE"; display: inline-block; transition: transform .15s; }
   .act-folded .act-fold::before { transform: rotate(-90deg); }
   .act-fold:hover, .act-fold:focus-visible { color: var(--text); }
@@ -2047,6 +2052,10 @@
 
     /* Finger-sized targets in the card actions and the map tools. */
     .actions button, .more-btn, .dp-open { padding: 8px 12px; min-height: 36px; }
+    /* Finger-sized clickable areas: 44px, without changing how anything looks. (The status lights stay at 32px: 100+ of them in a strip.) */
+    .act-fold::after { inset: -14px; }
+    .toggle, .more-btn, .dp-open, .chip-btn, .watch-star { position: relative; }
+    .toggle::after, .more-btn::after, .dp-open::after, .chip-btn::after, .watch-star::after { content: ""; position: absolute; inset: -7px -2px; }
     .map-tools { flex-wrap: wrap; margin-left: 0; }
     .toast { left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); max-width: none; }
 
