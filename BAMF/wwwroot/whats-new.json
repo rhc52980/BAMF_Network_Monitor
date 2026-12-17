@@ -2,6 +2,13 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.49.4",
+      "date": "2026-12-17",
+      "items": [
+        "Behind-the-scenes update: the SQLite database library and the Linux service helper are on their latest patch versions. Nothing changes in how BAMF looks or works."
+      ]
+    },
+    {
       "version": "2.49.3",
       "date": "2026-12-17",
       "items": [
