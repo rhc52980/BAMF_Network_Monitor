@@ -121,7 +121,7 @@ public sealed class FlowWatch : BackgroundService
     {
         var b = ip.GetAddressBytes();
         if (b.Length != 4) return 0;
-        return ((ulong)b[0] << 40) | ((ulong)b[1] << 32) | ((ulong)b[2] << 24) | ((ulong)b[3] << 16) | (ulong)(port & 0xFFFF) | ((ulong)(proto & 0xFF) << 48);
+        return ((ulong)b[0] << 40) | ((ulong)b[1] << 32) | ((ulong)b[2] << 24) | ((ulong)b[3] << 16) | (uint)(port & 0xFFFF) | ((ulong)(proto & 0xFF) << 48);
     }
 
     private void Remember(IPAddress src, int srcPort, IPAddress dst, int dstPort, int proto, DateTime now)
