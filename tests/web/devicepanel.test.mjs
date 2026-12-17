@@ -119,3 +119,23 @@ test("open ports and the timeline appear once they have loaded", () => {
   assert.ok(html.includes("22 ssh") && !html.includes(">80<"));
   assert.ok(html.includes("Came online"));
 });
+
+test("each row's arrow says Open or Close to match the device the panel shows", () => {
+  const arrow = id => {
+    const attrs = { "aria-label": "Open the device panel for Hub " + id, "aria-expanded": "false" };
+    return { title: "Open the device panel", attrs, closest: () => ({ dataset: { id: String(id) } }),
+      setAttribute: (k, v) => { attrs[k] = v; }, getAttribute: k => attrs[k] };
+  };
+  const rows = [arrow(1), arrow(2)];
+  const ctx = vm.createContext({ document: { querySelectorAll: () => rows } });
+  vm.runInContext(take("function syncPanelArrows("), ctx);
+  ctx.syncPanelArrows(2);
+  assert.equal(rows[1].attrs["aria-expanded"], "true");
+  assert.equal(rows[1].title, "Close the device panel");
+  assert.equal(rows[1].attrs["aria-label"], "Close the device panel for Hub 2");
+  assert.equal(rows[0].attrs["aria-expanded"], "false");
+  assert.equal(rows[0].attrs["aria-label"], "Open the device panel for Hub 1");
+  ctx.syncPanelArrows(null);
+  assert.equal(rows[1].attrs["aria-expanded"], "false");
+  assert.equal(rows[1].title, "Open the device panel");
+});

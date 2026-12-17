@@ -129,11 +129,22 @@ function stepDevicePanel(dir) {
   openDevicePanel(ids[(i + dir + ids.length) % ids.length]);
 }
 
+// The row's "›" buttons say Open or Close to match whichever device the panel is showing.
+function syncPanelArrows(openId) {
+  document.querySelectorAll("tbody tr .dp-open").forEach(b => {
+    const on = +b.closest("tr").dataset.id === openId;
+    b.setAttribute("aria-expanded", String(on));
+    b.title = on ? "Close the device panel" : "Open the device panel";
+    b.setAttribute("aria-label", b.getAttribute("aria-label").replace(/^(Open|Close)/, on ? "Close" : "Open"));
+  });
+}
+
 // Called after every redraw of the list (the ten-second refresh included). A box being typed in is left alone.
 function renderDevicePanel(force) {
   const box = $("devPanel");
   if (!box) return;
   const h = devPanelId !== null && devicePanelOn() && view === "devices" ? hosts.find(x => x.id === devPanelId && !x.forgotten) : null;
+  syncPanelArrows(h ? h.id : null);
   if (!h) { box.hidden = true; box.textContent = ""; document.body.classList.remove("dp-open"); if (devPanelId !== null && !devicePanelOn()) devPanelId = null; return; }
   document.body.classList.add("dp-open");
   document.querySelectorAll("tbody tr").forEach(r => r.classList.toggle("dp-sel", +r.dataset.id === devPanelId));
