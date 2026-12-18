@@ -365,9 +365,9 @@
 .xd-socks li span { max-width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: #a8c3b0; }
 .xd-foot { margin-top: 8px; font-size: 12px; color: #a8c3b0; }
 
-.xd-reveal { position: absolute; left: 0; right: 0; pointer-events: auto; text-align: center; padding: 4px 0 8px; color: #fff6d0;
-  background: linear-gradient(90deg, rgba(8, 24, 16, 0), rgba(8, 24, 16, .94) 7%, rgba(8, 24, 16, .94) 93%, rgba(8, 24, 16, 0));
-  animation: xd-drop .8s ease-out; }
+.xd-banner-page { position: relative; z-index: 1; text-align: center; padding: 4px 0 8px; color: #fff6d0;
+  background: linear-gradient(90deg, rgba(8, 24, 16, 0), rgba(8, 24, 16, .94) 7%, rgba(8, 24, 16, .94) 93%, rgba(8, 24, 16, 0)); }
+.xd-banner-page.xd-enter { animation: xd-drop .8s ease-out; }
 .xd-sign { display: block; width: 100%; height: auto; overflow: visible; }
 .xd-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .xd-sub { display: block; margin-top: 0; font-size: 15px; text-shadow: 0 1px 4px rgba(0, 0, 0, .6); }
@@ -382,3 +382,5 @@
 .xd-x { position: absolute; top: 6px; right: 12px; z-index: 1; width: 32px; height: 32px; border: 0; border-radius: 6px; background: transparent; color: #fff6d0; font-size: 20px; line-height: 1; cursor: pointer; }
 .xd-x:hover { background: rgba(255, 255, 255, .15); }
 @keyframes xd-drop { from { transform: translateY(-30px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce) { .xd-banner-page, .xd-banner-page * { animation: none !important; } }

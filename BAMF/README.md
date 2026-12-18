@@ -1193,12 +1193,14 @@ shooting stars cross now and then. With reduced motion it all holds still, lit.
 
 On **December 25th** the Christmas theme does more, by the browser's date:
 
-- a **Merry Christmas** banner across the whole width at midnight (once per
-  browser, on a dashboard left open too), with a few seconds of blizzard. The
-  letters are traced in coloured bulbs that take turns to glow, lights are
-  draped across the top with glossy baubles hanging from them, and a wreath sits
-  at each end. On a phone the words go on two lines. Close it with the × or
-  Esc;
+- a **Merry Christmas** banner across the whole width, under the header, **up
+  all day**. It sits in the page, so the page starts below it and nothing is
+  covered, and it drops in with a few seconds of blizzard the first time on the
+  day (at midnight on a dashboard left open, too). The letters are traced in
+  coloured bulbs that take turns to glow, lights are draped across the top with
+  glossy baubles hanging from them, and a wreath sits at each end. On a phone the
+  words go on two lines. Close it with the ×; that is remembered for the day in
+  that browser, and the report card has a button to bring it back;
 - a **North Pole report** card: the gadgets that joined your network today,
   who is nice (known) and who is naughty (not marked known), and a stocking for
   each network with its device count. It folds to one button, and starts folded

@@ -821,6 +821,27 @@ function christmasDaySpecial(root, snowCanvas, ctx, mode, calm) {
   const bells = () => !!(ctx.xmasBells && ctx.xmasBells());
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   const hostList = () => (ctx.hosts && ctx.hosts()) || [];
+  const dayKey = mode === "preview" ? "preview" : String(new Date().getFullYear());
+
+  // The banner stays up all day, in the page itself under the header (so it pushes the page down and covers nothing), until it is closed.
+  // Closing it is remembered for the day in this browser, and the report card can bring it back.
+  let banner = null;
+  const bannerOn = () => !!(banner && banner.isConnected);
+  const refreshBanner = t => {
+    if (bannerOn()) banner.querySelector(".xd-sub").textContent = t.total ? `${t.online} of your ${plural(t.total, "device", "devices")} ${t.online === 1 ? "is" : "are"} lit and keeping watch.` : "BAMF is keeping watch.";
+  };
+  const showBanner = enter => {
+    if (bannerOn()) return;
+    banner = document.createElement("section");
+    banner.className = "xd-banner-page" + (enter && !calm ? " xd-enter" : "");
+    banner.setAttribute("aria-label", "Merry Christmas");
+    banner.innerHTML = `<button type="button" class="xd-x" aria-label="Close the Christmas banner">\u00d7</button><b class="xd-sr">Merry Christmas</b>${xdBannerSvg(W < 700)}<span class="xd-sub"></span>`;
+    const header = document.querySelector("header");
+    if (header) header.insertAdjacentElement("afterend", banner); else document.body.prepend(banner);
+    banner.querySelector(".xd-x").onclick = () => { banner.remove(); ctx.keep("banner", dayKey); update(); };
+    festiveStops.push(() => banner.remove());
+    refreshBanner(xdTally(hostList()));
+  };
 
   // The string of lights, along the bottom between the snowman and the presents.
   const strand = document.createElement("div");
@@ -845,10 +866,14 @@ function christmasDaySpecial(root, snowCanvas, ctx, mode, calm) {
   if (startMin) card.classList.add("min");
   root.appendChild(card);
   const body = card.querySelector(".xd-body"), fold = card.querySelector(".xd-fold");
-  const top = () => Math.round((ctx.headerBottom ? ctx.headerBottom() : 60) + 14);
+  // Below the banner while there is one, else below the header, and never off the top of the screen as the page scrolls.
+  const top = () => Math.max(14, Math.round((bannerOn() ? banner.getBoundingClientRect().bottom : ctx.headerBottom ? ctx.headerBottom() : 60) + 14));
   // On a phone it sits in the bottom corner, over the lights' end, so it never covers the tabs under the header.
   const low = W < 700;
-  if (low) card.classList.add("xd-low"); else card.style.top = top() + "px";
+  const place = () => { if (low) return; const t = top(); card.style.top = t + "px"; card.style.maxHeight = `calc(100vh - ${t + 16}px)`; };
+  if (low) card.classList.add("xd-low"); else place();
+  window.addEventListener("scroll", place, { passive: true });
+  festiveStops.push(() => window.removeEventListener("scroll", place));
   fold.onclick = () => {
     const min = card.classList.toggle("min");
     fold.setAttribute("aria-expanded", String(!min));
@@ -864,7 +889,8 @@ function christmasDaySpecial(root, snowCanvas, ctx, mode, calm) {
     const lights = xdLightString(t.all, w);
     const key = w + ":" + lights.states.join("");
     if (key !== strandKey) { strandKey = key; strand.innerHTML = lights.svg; }
-    if (!low) card.style.top = top() + "px";
+    place();
+    refreshBanner(t);
     if (body.contains(document.activeElement)) return;   // don't pull a button out from under a keyboard
     const name = h => { const n = nameOrIp(h); return n === h.ip ? `<span class="xd-ip">${esc(h.ip)}</span>` : `${esc(n)} <span class="xd-ip">${esc(h.ip)}</span>`; };
     const more = (list, shown) => list.length > shown ? `<li class="xd-more">and ${list.length - shown} more</li>` : "";
@@ -884,33 +910,25 @@ function christmasDaySpecial(root, snowCanvas, ctx, mode, calm) {
     body.innerHTML = `<h3>Santa's gadgets</h3>${gadgets}` +
       `<h3>Nice and naughty</h3><p>Nice: ${plural(t.nice.length, "known device", "known devices")}, ${t.niceOnline} online.</p><p>Naughty:</p>${naughty}` +
       `<h3>Stockings</h3><ul class="xd-socks">${socks || `<li class="xd-more">No networks yet</li>`}</ul>` +
-      `<p class="xd-foot">${lights.lit || 0} of ${t.total} lights are lit: one for each device that is online.</p>`;
+      `<p class="xd-foot">${lights.lit || 0} of ${t.total} lights are lit: one for each device that is online.</p>` +
+      (bannerOn() ? "" : `<button type="button" class="xd-btn" data-banner>Show the Christmas banner</button>`);
+    const again = body.querySelector("[data-banner]");
+    if (again) again.onclick = () => { ctx.keep("banner", null); document.activeElement.blur(); showBanner(true); update(); };
     const see = body.querySelector("[data-see]");
     if (see) see.onclick = () => { document.querySelector('[data-view="devices"]')?.click(); document.querySelector('[data-filter="new"]')?.click(); };
   };
   update();
 
-  // The greeting at midnight, once per browser per year (and once per preview): snow rushes down and a banner says Merry Christmas.
-  const year = mode === "preview" ? "preview" : String(new Date().getFullYear());
-  if (ctx.keep("reveal") !== year) {
-    ctx.keep("reveal", year);
-    const t = xdTally(hostList());
-    const el = document.createElement("div");
-    el.className = "xd-reveal";
-    el.setAttribute("role", "status");
-    el.innerHTML = `<button type="button" class="xd-x" aria-label="Close the Christmas greeting">\u00d7</button><b class="xd-sr">Merry Christmas</b>${xdBannerSvg(W < 700)}` +
-      `<span class="xd-sub">${t.total ? `${t.online} of your ${plural(t.total, "device", "devices")} ${t.online === 1 ? "is" : "are"} lit and keeping watch.` : "BAMF is keeping watch."}</span>`;
-    root.appendChild(el);
-    el.style.top = (top() - 6) + "px";
-    const close = () => { el.remove(); document.removeEventListener("keydown", onKey); };
-    const onKey = e => { if (e.key === "Escape") close(); };
-    el.querySelector(".xd-x").onclick = close;
-    document.addEventListener("keydown", onKey);
-    festiveStops.push(() => document.removeEventListener("keydown", onKey));
-    festiveTimers.push(setTimeout(close, 12000));
+  // The first time on the day in this browser (or at midnight on an open page): a few seconds of blizzard, the bells, and the banner drops in.
+  // After that it is simply up, unless it was closed today.
+  const fresh = ctx.keep("reveal") !== dayKey;
+  if (fresh) {
+    ctx.keep("reveal", dayKey);
+    ctx.keep("banner", null);
     if (!calm) snowCanvas._burstUntil = performance.now() + 6000;
     if (bells()) xdChime(XD_GREETING, .26, .06);
   }
+  if (ctx.keep("banner") !== dayKey) { showBanner(fresh); update(); }
   return { update };
 }
 
