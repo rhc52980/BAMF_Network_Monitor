@@ -2,6 +2,15 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.50.1",
+      "date": "2026-12-17",
+      "items": [
+        "Christmas Day: the greeting is now a Merry Christmas banner across the whole screen, with the letters traced in coloured bulbs, lights draped across the top with glossy baubles hanging from them and a wreath at each end. On a phone the words go on two lines.",
+        "Christmas Day: ornaments throughout. Every fourth bulb on the page's own strings of lights becomes a glossy bauble.",
+        "Christmas Day: much heavier snow, about four and a half times as many flakes behind the page, five times as many in front of it, falling faster on a harder wind, and a deeper drift that builds faster."
+      ]
+    },
+    {
       "version": "2.50.0",
       "date": "2026-12-17",
       "items": [
