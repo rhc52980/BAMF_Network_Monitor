@@ -177,3 +177,21 @@ test("the snow on Christmas Day is far heavier: more flakes, faster, bigger, a h
   assert.match(theme, /let depth = day \? \.6 : \.2;/);
   assert.match(theme, /day \? 6000 : 18000/);
 });
+
+test("the banner stays up all day, in the page under the header, until it is closed, and the report card brings it back", () => {
+  assert.match(theme, /header\.insertAdjacentElement\("afterend", banner\)/);          // in the page, so it pushes the page down and covers nothing
+  assert.doesNotMatch(theme, /setTimeout\(close, 12000\)/);                             // no timer takes it down
+  assert.doesNotMatch(theme, /xd-reveal/);
+  assert.match(theme, /banner\.querySelector\("\.xd-x"\)\.onclick = \(\) => \{ banner\.remove\(\); ctx\.keep\("banner", dayKey\); update\(\); \};/);   // closing is remembered for the day
+  assert.match(theme, /if \(ctx\.keep\("banner"\) !== dayKey\) \{ showBanner\(fresh\); update\(\); \}/);          // a reload the same day shows it again, unless it was closed
+  assert.match(theme, /ctx\.keep\("banner", null\);\s*if \(!calm\) snowCanvas\._burstUntil/);                        // a new day clears yesterday's close
+  assert.match(theme, /data-banner>Show the Christmas banner<\/button>/);
+  assert.match(theme, /bannerOn\(\) \? banner\.getBoundingClientRect\(\)\.bottom/);   // the report card sits below it
+  assert.match(theme, /window\.addEventListener\("scroll", place/);
+});
+
+test("the banner's lights hold still with reduced motion, now that it is outside the festive layer", () => {
+  const css = readFileSync("themes/christmas/theme.css", "utf8");
+  assert.match(css, /prefers-reduced-motion: reduce\) \{ \.xd-banner-page, \.xd-banner-page \* \{ animation: none !important; \} \}/);
+  assert.match(css, /\.xd-banner-page \{ position: relative;/);
+});
