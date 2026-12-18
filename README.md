@@ -19,6 +19,31 @@ serves a dashboard on port 8840.
 
 <sub>Sample data — a demo database, not a real network.</sub>
 
+## Quick start
+
+**Windows:** download `BAMF-*-win-x64.zip` from the
+[latest release](https://github.com/rhc52980/BAMF_Network_Monitor/releases/latest),
+extract it and run `BAMF.exe`. The file isn't code-signed, so Windows may warn
+about an unknown publisher: choose **More info, then Run anyway**.
+
+**Linux:** download `BAMF-*-linux-x64.tar.gz` from the same page, then
+`tar xzf BAMF-*-linux-x64.tar.gz && cd BAMF-*-linux-x64 && ./BAMF`.
+
+**Docker** (amd64 and arm64), on the host's network because ARP can't cross
+Docker's own:
+
+```bash
+docker run -d --name bamf --restart unless-stopped \
+  --network host --cap-add NET_RAW --cap-add NET_ADMIN \
+  -v bamf-data:/data \
+  -e Bamf__Subnets__0=192.168.1.0/24 \
+  ghcr.io/rhc52980/bamf:latest
+```
+
+Then open `http://localhost:8840`. On first start BAMF asks which of your
+networks to watch and for a password. More ways to install, including the
+Home Assistant add-on, are under [Install](#install).
+
 ---
 
 ## Why it exists
@@ -359,8 +384,18 @@ Download a release — **no .NET SDK needed, the runtime is bundled**:
 | **Windows** | [`BAMF-*-win-x64.zip`](https://github.com/rhc52980/BAMF_Network_Monitor/releases/latest) |
 | **Linux** | [`BAMF-*-linux-x64.tar.gz`](https://github.com/rhc52980/BAMF_Network_Monitor/releases/latest) |
 
-Extract, run the binary, open `http://localhost:8840`, and set your subnets in
-`appsettings.json`.
+Extract, run the binary and open `http://localhost:8840`. On first start the
+dashboard asks which networks to watch and for a password; both can be changed
+later in Settings. Windows may warn about an unknown publisher, because the
+file isn't code-signed: choose **More info, then Run anyway**.
+
+**Docker:** an image for amd64 and arm64 is published to GHCR with every
+release. It needs the host's network and two capabilities, so use the command
+under [Quick start](#quick-start) or the repo's `docker-compose.yml`. Details are
+in the [Docker section](BAMF/README.md#docker) of the full documentation.
+
+**Home Assistant:** add this repository to the Add-on Store and install the
+BAMF add-on ([steps](BAMF/README.md#home-assistant-add-on)).
 
 Prefer the installer to manage the service, updates and backups for you? Build
 from source instead — `windows\Install-BAMF.bat` or `linux/install.sh`, both of
