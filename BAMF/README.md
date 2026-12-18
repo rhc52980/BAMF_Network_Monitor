@@ -1193,8 +1193,12 @@ shooting stars cross now and then. With reduced motion it all holds still, lit.
 
 On **December 25th** the Christmas theme does more, by the browser's date:
 
-- a **Merry Christmas** greeting at midnight (once per browser, on a dashboard
-  left open too), with a few seconds of blizzard;
+- a **Merry Christmas** banner across the whole width at midnight (once per
+  browser, on a dashboard left open too), with a few seconds of blizzard. The
+  letters are traced in coloured bulbs that take turns to glow, lights are
+  draped across the top with glossy baubles hanging from them, and a wreath sits
+  at each end. On a phone the words go on two lines. Close it with the × or
+  Esc;
 - a **North Pole report** card: the gadgets that joined your network today,
   who is nice (known) and who is naughty (not marked known), and a stocking for
   each network with its device count. It folds to one button, and starts folded
@@ -1203,7 +1207,11 @@ On **December 25th** the Christmas theme does more, by the browser's date:
   while it is online, dark while it is offline, and a red flasher for one
   nobody has marked known;
 - Santa's sleigh every half minute or so, always dropping a present and
-  trailing a Merry Christmas banner, and heavier snow with a few glints.
+  trailing a Merry Christmas banner, and **ornaments throughout**: every fourth
+  bulb on the page's own strings of lights becomes a glossy bauble;
+- **much heavier snow**: about four and a half times as many flakes behind the
+  page, falling faster on a harder wind, five times as many in front of it, a few
+  glints, and a drift that starts deeper and builds three times as fast.
 
 Under **Settings → Appearance** there is a **Christmas Day** switch (per
 browser, on by default), a **Christmas Day bells** switch for a short chime when

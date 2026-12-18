@@ -124,3 +124,56 @@ test("a reload carries on a preview and choosing another theme ends it", () => {
   assert.match(core, /if \(xmasPreviewOn\(\) && themeThere\("christmas"\)\) applyTheme\("christmas", \{ holiday: true \}\);/);
   assert.match(core, /if \(id !== "christmas" && xmasPreviewOn\(\)\)/);
 });
+
+// ---- the banner, the ornaments and the snow ----
+const bctx = vm.createContext({});
+vm.runInContext(theme.slice(theme.indexOf("const XD_LIGHTS"), theme.indexOf("// The greeting, the North Pole report")), bctx);
+const banner = narrow => vm.runInContext("xdBannerSvg", bctx)(narrow);
+
+test("the banner is one line of lit letters on a wide screen and two on a narrow one, in both a dark core and five colours of bulbs", () => {
+  const wide = banner(false), narrow = banner(true);
+  assert.match(wide, /viewBox="0 0 1600 230"/);
+  assert.equal((wide.match(/class="xd-lit-core"/g) || []).length, 1);
+  assert.equal((wide.match(/class="xd-lit"/g) || []).length, 5);
+  assert.match(wide, />Merry Christmas<\/text>/);
+  assert.match(narrow, /viewBox="0 0 800 300"/);
+  assert.equal((narrow.match(/class="xd-lit-core"/g) || []).length, 2);
+  assert.equal((narrow.match(/class="xd-lit"/g) || []).length, 10);
+  assert.match(narrow, />Merry<\/text>/);
+  assert.match(narrow, />Christmas<\/text>/);
+  assert.doesNotMatch(wide, /xd-word/);                       // the letters are not plain text any more
+});
+
+test("the banner has lights draped across the top, baubles hanging from them and a wreath at each end", () => {
+  for (const narrow of [false, true]) {
+    const svg = banner(narrow);
+    assert.ok((svg.match(/class="xd-wb"/g) || []).length >= 28, "draped lights");
+    assert.equal((svg.match(/class="xd-o"/g) || []).length, narrow ? 10 : 20, "hanging baubles");
+    assert.match(svg, /url\(#xdO0\)/);                        // baubles use the shared gradients, which the dashboard defines once
+    assert.equal((svg.match(/fill="#c8102e"/g) || []).length, 2, "two bows");
+  }
+});
+
+test("a bauble on a string stays short over the words so it never covers a letter", () => {
+  const svg = banner(false);
+  const lens = [...svg.matchAll(/<g class="xd-o" style="transform-origin:([\d.]+)px ([\d.]+)px[^"]*"><line x1="[\d.]+" y1="[\d.]+" x2="[\d.]+" y2="([\d.]+)"/g)]
+    .map(m => ({ x: Number(m[1]), len: Number(m[3]) - Number(m[2]) }));
+  assert.equal(lens.length, 20);
+  for (const { x, len } of lens) if (x > 240 && x < 1360) assert.ok(len <= 8, `bauble at ${x} hangs ${len}`);
+  assert.ok(lens.some(l => l.x < 240 && l.len > 20), "and long where there is room");
+});
+
+test("on Christmas Day some of the page's own bulbs become baubles, and the shared gradients are put in", () => {
+  assert.match(theme, /if \(xmasOrnaments && n % 4 === 2\) return `<g class="xo">\$\{xdBauble\(x, y - 1, 7, n\)\}<\/g>`;/);
+  assert.match(theme, /xmasOrnaments = !!day;\s*if \(day\) root\.insertAdjacentHTML\("beforeend", xdBaubleDefs\(\)\);/);
+  assert.match(theme, /let xmasOrnaments = false;/);                // off by default, so any other day is untouched
+});
+
+test("the snow on Christmas Day is far heavier: more flakes, faster, bigger, a harder wind, more in front of the page, and a deeper drift", () => {
+  assert.match(theme, /Math\.min\(heavy \? 700 : 170, Math\.max\(50, W \* H \/ 9000\) \* \(heavy \? 4\.5 : 1\)\)/);   // about 2.6 times as many, up to 700
+  assert.match(theme, /v: \(14 \+ z \* 46\) \* \(heavy \? 1\.7 : 1\)/);
+  assert.match(theme, /\* \(heavy \? 2\.2 : 1\);/);
+  assert.match(theme, /i < \(day \? 130 : 26\)/);                 // the flakes in front of the page: five times as many
+  assert.match(theme, /let depth = day \? \.6 : \.2;/);
+  assert.match(theme, /day \? 6000 : 18000/);
+});
