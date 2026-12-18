@@ -2,6 +2,13 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.50.2",
+      "date": "2026-12-17",
+      "items": [
+        "Christmas Day: the Merry Christmas banner now stays up all day, in the page under the header, so the page starts below it and nothing is covered. Close it with the x and it stays closed for the day in that browser; the report card has a button to bring it back."
+      ]
+    },
+    {
       "version": "2.50.1",
       "date": "2026-12-17",
       "items": [
