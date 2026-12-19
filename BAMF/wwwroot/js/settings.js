@@ -3025,6 +3025,9 @@ function renderFirewalla(f, src) {
   $("fwStatus").textContent = !src.on ? "Off." : waitingOn ? "On, but waiting: switch on Devices on other networks above." :
     src.detail ? `${src.state === "error" ? "Problem: " : "On. "}${src.detail}${src.at ? " · " + fmtAgo(src.at) : ""}` : "On.";
   $("fwOn").title = src.url && src.hasToken ? "" : "Give it the address and the token first";
+  setToggleState($("fwTotals"), !!src.totals);
+  $("fwTotalStatus").textContent = !src.totals ? "Off." : !src.on ? "On, but waiting: switch Firewalla on above." :
+    src.totalDetail ? `${src.totalState === "error" ? "Problem: " : "On. "}${src.totalDetail}${src.totalAt ? " \u00b7 " + fmtAgo(src.totalAt) : ""}` : "On.";
   setToggleState($("fwNames"), !!src.names);
   $("fwNameStatus").textContent = !src.names ? "Off." : !src.on ? "On, but waiting: switch Firewalla on above." :
     src.nameDetail ? `${src.nameState === "error" ? "Problem: " : "On. "}${src.nameDetail}${src.nameAt ? " · " + fmtAgo(src.nameAt) : ""}` : "On.";
@@ -3050,7 +3053,12 @@ async function postFirewalls(path, body, busy, ok) {
     const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) { toast(d.error || "Couldn't do that"); renderFirewalls(); return null; }
-    if (path === "/api/settings/firewalls") { fwCache = d; renderFirewalls(); if (typeof loadGear === "function") loadGear(); if (typeof refresh === "function") refresh(); }
+    if (path === "/api/settings/firewalls") {
+      fwCache = d; renderFirewalls();
+      if (typeof loadGear === "function") loadGear();
+      if (typeof loadFwTotals === "function") loadFwTotals();      // the card on Activity follows the switch
+      if (typeof refresh === "function") refresh();
+    }
     if (ok) toast(ok);
     return d;
   } catch (e) { console.error(e); toast("Couldn't do that - see the server log"); renderFirewalls(); return null; }
@@ -3075,6 +3083,10 @@ $("fwSave").onclick = async () => {
 $("fwOn").onclick = () => {
   const on = !fwHas("firewalla", "on");
   postFirewalls("/api/settings/firewalls", { id: "firewalla", on }, on ? "Reading\u2026" : "", on ? "Reading Firewalla" : "Firewalla switched off");
+};
+$("fwTotals").onclick = () => {
+  const on = !fwHas("firewalla", "totals");
+  postFirewalls("/api/settings/firewalls", { id: "firewalla", totals: on }, "", on ? "Showing Firewalla's bandwidth totals on Activity" : "Bandwidth totals taken back");
 };
 $("fwNames").onclick = () => {
   const on = !fwHas("firewalla", "names");

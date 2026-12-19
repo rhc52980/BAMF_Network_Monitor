@@ -1218,6 +1218,13 @@
             </span>
             <span class="set-field"><button type="button" class="arp-toggle" id="fwNames" aria-label="Use Firewalla's device names" aria-pressed="false"><span class="pill"></span><span class="tstate"></span></button></span>
           </label>
+          <label class="set-row">
+            <span class="set-label">Bandwidth totals
+              <span class="set-hint">Shows how much each device downloaded and uploaded in the last 24 hours, as Firewalla counted it, in a card on Activity, and the busiest three in the scheduled report. Firewalla sees everything it routes, which BAMF's own capture on a switched network can't. It matches by MAC address, so it works for devices on networks BAMF scans itself and doesn't need <em>Devices on other networks</em>. It is a rolling day's total, not a live rate, so it is kept apart from the Top talkers figures. Read with the device list, once per interval. Switch it off and the card and the report line go.</span>
+              <span class="set-hint" id="fwTotalStatus"></span>
+            </span>
+            <span class="set-field"><button type="button" class="arp-toggle" id="fwTotals" aria-label="Show Firewalla's bandwidth totals" aria-pressed="false"><span class="pill"></span><span class="tstate"></span></button></span>
+          </label>
           <label class="set-row set-stack">
             <span class="set-label">Address and token
               <span class="set-hint">The address you sign in to MSP with, like <code>https://mydomain.firewalla.net</code>. In MSP, open your account name, MSP Settings, MSP API, Create New Token, and choose <em>Read Only</em>. The token is kept like a webhook's: never shown again, and not in the settings export.</span>
@@ -1796,6 +1803,12 @@
       <div class="sub" id="talkersSub"></div>
       <div class="talkers" id="talkers"></div>
       <div class="watch-note" id="talkersNote"></div>
+    </div>
+    <div class="act-card" id="fwTotalsCard" hidden>
+      <h3>Bandwidth, last 24 hours</h3>
+      <div class="sub" id="fwTotalsSub"></div>
+      <div class="talkers" id="fwTotalsBody"></div>
+      <div class="watch-note" id="fwTotalsNote"></div>
     </div>
     <div class="act-card" id="alertsCard">
       <h3>Alerts <button type="button" class="toggle" id="alertsAckAll" hidden>Acknowledge all</button> <button type="button" class="toggle" id="alertsClear" hidden>Clear</button></h3>

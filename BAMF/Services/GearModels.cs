@@ -58,6 +58,21 @@ public static class WifiQuality
 /// <summary>The name a firewall or gateway has for a device, by MAC: what the person called it in that firewall's own app.</summary>
 public sealed record GearName(string Source, string Mac, string Name, string Ip);
 
+/// <summary>How much a device downloaded and uploaded over the last 24 hours, as a firewall counted it. Bytes; "down" is to the device.</summary>
+public sealed record GearTotal(string Source, string Mac, string Name, string Ip, long DownBytes, long UpBytes);
+
+/// <summary>What one firewall last said about every device's last 24 hours, kept so the Activity card and the report can show it. At is ISO 8601.</summary>
+public sealed record TotalsSnapshot(string Source, string At, List<GearTotal> Devices)
+{
+    public static string Key(string source) => "gearTotals:" + source;
+
+    public static TotalsSnapshot? Load(HostStore store, string source)
+    {
+        try { return System.Text.Json.JsonSerializer.Deserialize<TotalsSnapshot>(store.GetSetting(Key(source)) ?? ""); }
+        catch (System.Text.Json.JsonException) { return null; }
+    }
+}
+
 /// <summary>A device a gateway or router knows about, on any network it routes: the address and MAC it holds for it, and the name it has.</summary>
 public sealed record GearHost(string Source, string Mac, string Ip, string Name, string Vendor);
 

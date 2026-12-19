@@ -276,6 +276,22 @@ public sealed class ReportService : BackgroundService
                 sb.AppendLine("Top talkers: " + string.Join("; ", top));
                 fields.Add(("Top talkers", string.Join("; ", top)));
             }
+
+            // A Firewalla's own count of the last 24 hours, when it has been asked for and is recent. It is a different figure from the ones
+            // above (a rolling day, counted by the firewall) so it has a line of its own and says what it is.
+            if (_store.GetSetting("firewallaOn") == "true" && _store.GetSetting("firewallaTotals") == "true"
+                && TotalsSnapshot.Load(_store, "firewalla") is { } fw
+                && DateTime.TryParse(fw.At, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var fwAt)
+                && DateTime.UtcNow - fwAt.ToUniversalTime() < TimeSpan.FromHours(6))
+            {
+                var busiest = fw.Devices.OrderByDescending(d => d.DownBytes + d.UpBytes).Take(3)
+                    .Select(d => $"{(byMac.TryGetValue(d.Mac, out var bh) ? Name(bh) : d.Name != "" ? d.Name : d.Ip != "" ? d.Ip : d.Mac)} (down {Bytes(d.DownBytes)}, up {Bytes(d.UpBytes)})").ToList();
+                if (busiest.Count > 0)
+                {
+                    sb.AppendLine("Busiest by Firewalla, last 24 hours: " + string.Join("; ", busiest));
+                    fields.Add(("Busiest by Firewalla, last 24 hours", string.Join("; ", busiest)));
+                }
+            }
         }
         return (title, sb.ToString().TrimEnd(), fields);
     }

@@ -66,7 +66,7 @@ function run(state) {
 
 const base = { available: [{ id: "firewalla", name: "Firewalla" }], devicesOn: true, alertsOn: true, intervals: [1, 5, 15] };
 const source = (extra = {}) => ({ id: "firewalla", name: "Firewalla", configured: true, on: true, url: "https://mydomain.firewalla.net", hasToken: true, minutes: 5, state: "ok", detail: "3 online devices", at: "2026-12-19T12:00:00Z",
-  alarms: false, alarmState: "off", alarmDetail: "", alarmAt: null, names: false, nameState: "off", nameDetail: "", nameAt: null, ...extra });
+  alarms: false, alarmState: "off", alarmDetail: "", alarmAt: null, names: false, nameState: "off", nameDetail: "", nameAt: null, totals: false, totalState: "off", totalDetail: "", totalAt: null, ...extra });
 
 test("with nothing added it says so and offers to add one", () => {
   const { els, render } = run({ ...base, sources: [source({ configured: false, on: false, url: "", hasToken: false, state: "off", detail: "" })] });
@@ -227,4 +227,67 @@ test("the router names card says a Firewalla can supply names, and what it says 
   ctx.hosts.splice(0, 2);
   ctx.renderRouterImport({ enabled: false });
   assert.match(els.routerStatus.textContent, /^Router import isn't set up/);
+});
+
+// ---- Firewalla's bandwidth totals
+
+test("the totals switch says what it read, and needs nothing about other networks", () => {
+  let r = run({ ...base, devicesOn: false, sources: [source()] }); r.render();
+  assert.equal(r.els.fwTotals.on, false);
+  assert.equal(r.els.fwTotalStatus.textContent, "Off.");
+  r = run({ ...base, devicesOn: false, sources: [source({ totals: true, totalState: "ok", totalDetail: "31 devices moved data in the last 24 hours", totalAt: "2026-12-19T12:00:00Z" })] }); r.render();
+  assert.equal(r.els.fwTotals.on, true);
+  assert.match(r.els.fwTotalStatus.textContent, /^On\. 31 devices moved data in the last 24 hours/);
+  r = run({ ...base, sources: [source({ totals: true, on: false, state: "off", detail: "" })] }); r.render();
+  assert.match(r.els.fwTotalStatus.textContent, /switch Firewalla on/);
+  r = run({ ...base, sources: [source({ totals: true, totalState: "error", totalDetail: "Firewalla refused that token." })] }); r.render();
+  assert.match(r.els.fwTotalStatus.textContent, /^Problem: Firewalla refused that token/);
+});
+
+test("the totals row says it is a day's total, kept apart from Top talkers, and where it shows", () => {
+  assert.match(card, /id="fwTotals"[^>]*aria-label="[^"]+"/);
+  assert.match(card, /rolling day's total, not a live rate/);
+  assert.match(card, /doesn't need <em>Devices on other networks<\/em>/);
+  assert.match(html, /id="fwTotalsCard" hidden/);
+  assert.match(html, /<h3>Bandwidth, last 24 hours<\/h3>/);
+  assert.match(readFileSync("BAMF/wwwroot/js/devices.js", "utf8"), /loadFwTotals\(\);/);
+});
+
+function activity(cache) {
+  const els = new Proxy({}, { get(t, id) { return t[id] ??= { id, hidden: false, textContent: "", innerHTML: "", children: [], style: {}, appendChild(c) { this.children.push(c); } }; } });
+  const act = readFileSync("BAMF/wwwroot/js/activity.js", "utf8");
+  const core = readFileSync("BAMF/wwwroot/js/core.js", "utf8");
+  const ctx = vm.createContext({ $: id => els[id], fwTotalsCache: cache, fmtAgo: () => "1 min ago", jumpToHost: () => {}, Math,
+    document: { createElement: () => ({ className: "", innerHTML: "", style: {}, set onclick(f) { this._click = f; } }) } });
+  vm.runInContext([take(core, "function esc("), "const fmtBytes = " + core.match(/const fmtBytes = ([^\n]+)/)[1], take(act, "function renderFwTotalsCard("), "globalThis.render = renderFwTotalsCard;"].join(";\n"), ctx);
+  return { els, render: () => ctx.render() };
+}
+const day = (extra = {}) => ({ enabled: true, at: "2026-12-19T12:00:00Z", count: 30, down: 5_000_000_000, up: 1_000_000_000,
+  devices: [{ mac: "AA:BB:CC:00:00:01", hostId: 7, name: "Living room TV", ip: "192.168.1.11", down: 3_000_000_000, up: 200_000_000 },
+            { mac: "AA:BB:CC:00:00:02", hostId: 0, name: "<b>Laptop</b>", ip: "", down: 500_000_000, up: 900_000_000 }], ...extra });
+
+test("the Activity card is not there when totals are off and says it is waiting before the first read", () => {
+  let a = activity({ enabled: false }); a.render();
+  assert.equal(a.els.fwTotalsCard.hidden, true);
+  a = activity(null); a.render();
+  assert.equal(a.els.fwTotalsCard.hidden, true);
+  a = activity({ enabled: true, at: null, count: 0, down: 0, up: 0, devices: [] }); a.render();
+  assert.equal(a.els.fwTotalsCard.hidden, false);
+  assert.match(a.els.fwTotalsSub.textContent, /Waiting for the first read from Firewalla/);
+});
+
+test("the Activity card lists the busiest first, scaled to the busiest, says what the figures are, and keeps a name from becoming markup", () => {
+  const a = activity(day()); a.render();
+  assert.equal(a.els.fwTotalsCard.hidden, false);
+  assert.match(a.els.fwTotalsSub.textContent, /^30 devices moved data in the last 24 hours: 4.66 GB down, 953.7 MB up, as Firewalla counted it\. Read 1 min ago\./);
+  const rows = a.els.fwTotalsBody.children;
+  assert.equal(rows.length, 2);
+  assert.match(rows[0].innerHTML, /Living room TV/);
+  assert.match(rows[0].innerHTML, /width:100%/);                                         // the busiest fills the bar
+  assert.match(rows[1].innerHTML, /width:44%/);                                          // 1.4 GB against 3.2 GB
+  assert.match(rows[0].innerHTML, /\u2193 2.79 GB \u2191 190.7 MB/);
+  assert.doesNotMatch(rows[1].innerHTML, /<b>Laptop/);                                    // escaped
+  assert.match(rows[1].innerHTML, /&lt;b&gt;Laptop/);
+  assert.match(a.els.fwTotalsNote.textContent, /busiest 2 of 30/);
+  assert.match(a.els.fwTotalsNote.textContent, /Down is what the device received/);
 });

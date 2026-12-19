@@ -48,4 +48,13 @@ public interface IGatewaySource
     /// as ReadHosts for the interval and for failing.
     /// </summary>
     Task<List<GearName>?> ReadNames(CancellationToken ct) => Task.FromResult<List<GearName>?>(null);
+
+    /// <summary>Whether the person asked for this source's bandwidth totals.</summary>
+    bool WantsTotals => false;
+
+    /// <summary>
+    /// How much each device downloaded and uploaded over the last 24 hours, by MAC, as the source counted it. That is a rolling total, not
+    /// a rate, so BAMF shows it as what it is ("last 24 hours") and doesn't mix it with the traffic it measures itself. Null when not asked for.
+    /// </summary>
+    Task<List<GearTotal>?> ReadTotals(CancellationToken ct) => Task.FromResult<List<GearTotal>?>(null);
 }

@@ -694,6 +694,7 @@ function render() {
     if (typeof loadSameDevice === "function") loadSameDevice(true);
     if (typeof loadNotes === "function") loadNotes();
     if (typeof loadDnsFilter === "function") loadDnsFilter();
+    if (typeof loadFwTotals === "function") loadFwTotals();
     loadIpv6();
     renderFeed();
   }

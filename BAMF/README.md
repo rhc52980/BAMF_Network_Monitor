@@ -4746,6 +4746,19 @@ BAMF's own names. A name that is only the device's address or MAC, or "Unknown",
 Switch it off, switch Firewalla off or remove it, and the names it supplied go; a name you set, or one you
 copied across, stays. A VPN client, which has no MAC address, has none to match.
 
+**Bandwidth totals** (a switch of its own, off until you switch it on) shows how much each device
+downloaded and uploaded **in the last 24 hours, as Firewalla counted it**: a card on Activity called
+*Bandwidth, last 24 hours*, with the busiest 25 devices and the totals for all of them, and a line in the
+scheduled report naming the busiest three. Firewalla sees everything it routes, which BAMF's own capture
+on a switched network can't, and the totals match BAMF's devices by MAC address, so it works for devices
+on networks BAMF scans itself and needs nothing under Devices on other networks. It is a rolling day's
+total, not a rate, so it has a card of its own and is never mixed into Top talkers, whose figures BAMF
+measures itself. A device is shown by BAMF's own name for it, then the name Firewalla has, then its
+address; one BAMF hasn't seen shows by Firewalla's name and can't be opened. Only the latest read is
+kept, not a history. The same device read serves the names and the totals, so asking for both is still
+one request an interval. Switch it off, switch Firewalla off or remove it, and the card and the report
+line go.
+
 BAMF asks every five minutes by default (one, five or fifteen), because Firewalla names no
 rate limit; after a failure it waits a whole interval before trying again, and a read that fails
 never makes every device look offline. **Test connection** tries an address and token without
@@ -4758,7 +4771,7 @@ differently, the card shows the error. An issue with what it said helps.
 
 The API is `GET /api/firewalls` (what can be added, and each one's address, interval, state and
 whether a token is saved, never the token, and how its alarms are doing), `POST /api/settings/firewalls`
-(`id`, and any of `on`, `alarms`, `names`, `url`, `token`, `minutes` and `remove`; for `"id":"opnsense"`, `on`, `url`, `key`, `secret`, `verify` and `remove`) and `POST /api/firewalls/test` (`id`, and a `url` and
+(`id`, and any of `on`, `alarms`, `names`, `totals`, `url`, `token`, `minutes` and `remove`; for `"id":"opnsense"`, `on`, `url`, `key`, `secret`, `verify` and `remove`), `GET /api/firewalls/totals` (the last 24 hours per device, busiest first), and `POST /api/firewalls/test` (`id`, and a `url` and
 `token` to try instead of the saved ones; 429 within ten seconds of the last).
 
 ### Checks on your network: before and after a change, segmentation, address pools

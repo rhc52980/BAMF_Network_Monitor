@@ -42,6 +42,8 @@ internal static class FirewallEndpoints
         var alarmStatus = gear.Statuses().FirstOrDefault(s => s.Id == firewalla.Id + ":alarms");
         var nameStatus = gear.Statuses().FirstOrDefault(s => s.Id == firewalla.Id + ":names");
         var namesWaiting = firewalla.Enabled && firewalla.Names && nameStatus is null;
+        var totalStatus = gear.Statuses().FirstOrDefault(s => s.Id == firewalla.Id + ":totals");
+        var totalsWaiting = firewalla.Enabled && firewalla.Totals && totalStatus is null;
         var waiting = firewalla.Enabled && status is null;
         var alarmsWaiting = firewalla.Enabled && firewalla.Alarms && alarmStatus is null;
         return new
@@ -69,6 +71,10 @@ internal static class FirewallEndpoints
                     nameState = nameStatus?.State ?? (namesWaiting ? "waiting" : "off"),
                     nameDetail = nameStatus?.Detail ?? (namesWaiting ? "Not read yet." : ""),
                     nameAt = nameStatus?.At,
+                    totals = firewalla.Totals,
+                    totalState = totalStatus?.State ?? (totalsWaiting ? "waiting" : "off"),
+                    totalDetail = totalStatus?.Detail ?? (totalsWaiting ? "Not read yet." : ""),
+                    totalAt = totalStatus?.At,
                 },
                 OpnJson(store, gear),
             },
@@ -79,6 +85,9 @@ internal static class FirewallEndpoints
     {
         app.MapGet("/api/firewalls", (HostStore store, NetworkGear gear, FirewallaGear firewalla) => Results.Json(Json(store, gear, firewalla)));
 
+        // What each device moved in the last 24 hours, as Firewalla counted it, for the card on Activity: the busiest first, each matched to BAMF's own record of the device.
+        app.MapGet("/api/firewalls/totals", (HostStore store, FirewallaGear firewalla) => Results.Json(TotalsJson(store, firewalla)));
+
         // Any of it can be left out. The token is only ever sent in; "" forgets it. Remove forgets all of it.
         app.MapPost("/api/settings/firewalls", async (FirewallRequest body, HostStore store, NetworkGear gear, FirewallaGear firewalla, CancellationToken ct) =>
         {
@@ -88,8 +97,8 @@ internal static class FirewallEndpoints
             if (body.Remove == true)
             {
                 foreach (var key in new[] { "firewallaUrl", "firewallaToken", "firewallaMinutes", "gearThreatMark:firewalla" }) store.SetSetting(key, "");
-                store.SetSetting("firewallaOn", "false"); store.SetSetting("firewallaAlarms", "false"); store.SetSetting("firewallaNames", "false");
-                gear.TakeBackNames(firewalla.Id);
+                store.SetSetting("firewallaOn", "false"); store.SetSetting("firewallaAlarms", "false"); store.SetSetting("firewallaNames", "false"); store.SetSetting("firewallaTotals", "false");
+                gear.TakeBackNames(firewalla.Id); gear.TakeBackTotals(firewalla.Id);
                 firewalla.Reset(); gear.ForgetSource(firewalla.Id);
                 return Results.Json(Json(store, gear, firewalla));
             }
@@ -138,17 +147,24 @@ internal static class FirewallEndpoints
                 if (!names) gear.TakeBackNames(firewalla.Id);
                 if (names != was) changed = true;
             }
+            if (body.Totals is { } totals)
+            {
+                var was = store.GetSetting("firewallaTotals") == "true";
+                store.SetSetting("firewallaTotals", totals ? "true" : "false");
+                if (!totals) gear.TakeBackTotals(firewalla.Id);          // the card on Activity and the line in the report go
+                if (totals != was) changed = true;
+            }
             if (body.On is { } on)
             {
                 if (on && (firewalla.Url == "" || firewalla.Token == "")) return Results.BadRequest(new { error = "Give it the address and the token first." });
                 var was = store.GetSetting("firewallaOn") == "true";
                 store.SetSetting("firewallaOn", on ? "true" : "false");
                 if (on != was) changed = true;
-                if (!on) { gear.ForgetSource(firewalla.Id); store.SetSetting("gearThreatMark:firewalla", ""); gear.TakeBackNames(firewalla.Id); }
+                if (!on) { gear.ForgetSource(firewalla.Id); store.SetSetting("gearThreatMark:firewalla", ""); gear.TakeBackNames(firewalla.Id); gear.TakeBackTotals(firewalla.Id); }
             }
             if (changed) { firewalla.Reset(); gear.ForgetSource(firewalla.Id); }
             // Switched on, or changed while on, reads at once so there is an answer to show.
-            if (changed && firewalla.Enabled && (store.GearVlansOn || store.GearEventThreats || firewalla.Names)) await gear.Refresh(true, ct);
+            if (changed && firewalla.Enabled && (store.GearVlansOn || store.GearEventThreats || firewalla.Names || firewalla.Totals)) await gear.Refresh(true, ct);
             return Results.Json(Json(store, gear, firewalla));
         });
 
@@ -166,6 +182,27 @@ internal static class FirewallEndpoints
             }
             catch (Exception ex) when (ex is InvalidOperationException or TimeoutException) { return Results.BadRequest(new { error = ex.Message }); }
         });
+    }
+
+    private const int MostTotals = 25;
+
+    private static object TotalsJson(HostStore store, FirewallaGear firewalla)
+    {
+        var on = firewalla.Enabled && firewalla.Totals;
+        var snap = on ? TotalsSnapshot.Load(store, firewalla.Id) : null;
+        if (snap is null) return new { enabled = on, at = (string?)null, count = 0, down = 0L, up = 0L, devices = Array.Empty<object>() };
+        var hosts = store.GetAll().Where(h => !h.Forgotten && h.Mac != "").GroupBy(h => h.Mac.ToUpperInvariant()).ToDictionary(g => g.Key, g => g.First());
+        var routerNames = store.GetRouterNames();
+        var rows = snap.Devices.OrderByDescending(d => d.DownBytes + d.UpBytes).Take(MostTotals).Select(d =>
+        {
+            hosts.TryGetValue(d.Mac.ToUpperInvariant(), out var h);
+            // BAMF's own name for the device first, then the one Firewalla has, then its address.
+            var name = h is null ? (d.Name != "" ? d.Name : d.Ip != "" ? d.Ip : d.Mac)
+                : h.CustomName != "" ? h.CustomName : h.Hostname is { Length: > 0 } and not "—" ? h.Hostname
+                : routerNames.TryGetValue(h.Mac, out var rn) && rn != "" ? rn : d.Name != "" ? d.Name : h.Ip;
+            return new { mac = d.Mac, hostId = h?.Id ?? 0, name, ip = h?.Ip is { Length: > 0 } ip ? ip : d.Ip, down = d.DownBytes, up = d.UpBytes };
+        }).ToList();
+        return new { enabled = true, at = (string?)snap.At, count = snap.Devices.Count, down = snap.Devices.Sum(d => d.DownBytes), up = snap.Devices.Sum(d => d.UpBytes), devices = rows.Cast<object>().ToArray() };
     }
 
     // ------------------------------------------------------------ OPNsense
@@ -242,5 +279,5 @@ internal static class FirewallEndpoints
     }
 }
 
-internal sealed record FirewallRequest(string? Id, bool? On, string? Url, string? Token, int? Minutes, bool? Remove, bool? Alarms = null, string? Key = null, string? Secret = null, bool? Verify = null, bool? Names = null);
+internal sealed record FirewallRequest(string? Id, bool? On, string? Url, string? Token, int? Minutes, bool? Remove, bool? Alarms = null, string? Key = null, string? Secret = null, bool? Verify = null, bool? Names = null, bool? Totals = null);
 internal sealed record FirewallTestRequest(string? Id, string? Url, string? Token, string? Key = null, string? Secret = null, bool? Verify = null);

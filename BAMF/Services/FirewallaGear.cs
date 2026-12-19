@@ -22,7 +22,7 @@ namespace LanWatch.Services;
 public sealed class FirewallaGear : IGatewaySource
 {
     public sealed record TestResult(int Boxes, List<string> BoxNames, int Devices, int Online);
-    internal sealed record DeviceRead(List<GearHost> Online, int Listed, List<GearName> Named);
+    internal sealed record DeviceRead(List<GearHost> Online, int Listed, List<GearName> Named, List<GearTotal> Totals);
 
     /// <summary>
     /// The alarms BAMF turns into security alerts, by Firewalla's alarm type number. The rest (a new or offline device, which BAMF
@@ -55,7 +55,7 @@ public sealed class FirewallaGear : IGatewaySource
     private readonly ILogger<FirewallaGear> _log;
     private readonly SemaphoreSlim _busy = new(1, 1);
     private readonly object _lock = new();
-    private readonly Cache<DeviceRead> _hosts = new(new DeviceRead(new(), 0, new()));
+    private readonly Cache<DeviceRead> _hosts = new(new DeviceRead(new(), 0, new(), new()));
     private readonly Cache<List<GearEvent>> _alarms = new(new());
 
     /// <summary>Sends a request and returns the status and body. Swapped out by tests.</summary>
@@ -81,6 +81,10 @@ public sealed class FirewallaGear : IGatewaySource
     public bool Names => _store.GetSetting("firewallaNames") == "true";
     public bool WantsNames => Names;
 
+    /// <summary>Whether to keep Firewalla's 24-hour download and upload totals for each device, for its card on Activity.</summary>
+    public bool Totals => _store.GetSetting("firewallaTotals") == "true";
+    public bool WantsTotals => Totals;
+
     public int Minutes
     {
         get
@@ -93,7 +97,7 @@ public sealed class FirewallaGear : IGatewaySource
     /// <summary>Forgets what the last read said, so the next one asks again: after the address, the token or the switch changes.</summary>
     public void Reset()
     {
-        lock (_lock) { _hosts.Reset(new DeviceRead(new(), 0, new())); _alarms.Reset(new()); }
+        lock (_lock) { _hosts.Reset(new DeviceRead(new(), 0, new(), new())); _alarms.Reset(new()); }
     }
 
     // ------------------------------------------------------------ the address and the token
@@ -194,6 +198,7 @@ public sealed class FirewallaGear : IGatewaySource
         var rows = Rows(d) ?? throw new InvalidOperationException("Firewalla's device list wasn't what BAMF expected. Its API may have changed.");
         var online = new List<GearHost>();
         var named = new List<GearName>();
+        var totals = new List<GearTotal>();
         var listed = 0;
         foreach (var e in rows.EnumerateArray())
         {
@@ -206,11 +211,14 @@ public sealed class FirewallaGear : IGatewaySource
             // The name it has for the device, online or not. Left out when it is only the address or the MAC again, which says nothing.
             var label = RouterImport.CleanName(Text(e, "name"));
             if (label != "" && label != ip && RouterImport.NormMac(label) != mac) named.Add(new GearName(SourceId, mac, label, ip));
+            // What it counted over the last 24 hours, in bytes: for a device that moved nothing there is nothing to show.
+            long down = Bytes(e, "totalDownload"), up = Bytes(e, "totalUpload");
+            if (down + up > 0) totals.Add(new GearTotal(SourceId, mac, label != "" && label != ip && RouterImport.NormMac(label) != mac ? label : "", ip, down, up));
             if (!(e.TryGetProperty("online", out var on) && on.ValueKind == JsonValueKind.True)) continue;
             if (!IPAddress.TryParse(ip, out var addr) || addr.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork) continue;
             online.Add(new GearHost(SourceId, id.ToUpperInvariant(), ip, Clip(Text(e, "name")), Clip(Text(e, "macVendor"))));
         }
-        return new DeviceRead(online, listed, named);
+        return new DeviceRead(online, listed, named, totals);
     }
 
     // ------------------------------------------------------------ what BAMF uses
@@ -252,6 +260,22 @@ public sealed class FirewallaGear : IGatewaySource
         _log.LogDebug("Firewalla: {Online} of {Listed} devices online, {Named} named", read.Online.Count, read.Listed, read.Named.Count);
         return read;
     }, ct);
+
+    /// <summary>A byte count that is a whole number of at least zero, whether Firewalla sends it as an integer or with a fraction; 0 when it is missing or odd.</summary>
+    private static long Bytes(JsonElement e, string name)
+    {
+        if (e.ValueKind != JsonValueKind.Object || !e.TryGetProperty(name, out var v) || v.ValueKind != JsonValueKind.Number) return 0;
+        if (v.TryGetInt64(out var n)) return Math.Max(0, n);
+        var d = v.GetDouble();
+        return double.IsFinite(d) && d > 0 && d < long.MaxValue ? (long)d : 0;
+    }
+
+    /// <summary>The last 24 hours' download and upload for each device that moved anything; null while they aren't switched on.</summary>
+    public async Task<List<GearTotal>?> ReadTotals(CancellationToken ct)
+    {
+        if (!Totals) return null;
+        return (await Devices(ct)).Totals.ToList();
+    }
 
     /// <summary>The names Firewalla has for its devices; null while they aren't switched on.</summary>
     public async Task<List<GearName>?> ReadNames(CancellationToken ct)
