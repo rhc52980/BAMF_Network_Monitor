@@ -640,6 +640,8 @@
   .talker .fwt-bar { display: block; height: 8px; background: var(--border, rgba(127,127,127,.2)); border-radius: 4px; overflow: hidden; }
   .talker.fwt { grid-template-columns: minmax(90px, 1.2fr) 170px 1fr; }
   .talker.fwt .amt { white-space: nowrap; }
+  /* the country a row is about: the one thing that tells two rows of the same device apart, so it reads at body size */
+  .talker.fwt .nm .tag-chip { font-size: 12px; line-height: 20px; color: var(--text); margin: 0 0 0 4px; vertical-align: middle; }
   @media (max-width: 560px) { .talker.fwt { grid-template-columns: 1fr auto; } .talker.fwt .fwt-bar { grid-column: 1 / -1; } }
   .act-card h3 .fw-range { display: inline-flex; gap: 4px; margin-left: 12px; font-weight: 400; vertical-align: middle; }
   .act-card h3 .fw-range[hidden] { display: none; }

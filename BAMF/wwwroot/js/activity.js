@@ -518,6 +518,60 @@ function renderFwTotalsCard() {
   if (range) for (const b of range.querySelectorAll("button")) b.onclick = () => setFwTotalsDays(+b.dataset.days);
 }
 
+// ---- Countries (Firewalla) ----
+// How much each device sent to and received from the countries being watched: today, or the days BAMF has kept. A day's figure is Firewalla's
+// total for the whole day so far. Only there while watching is switched on and at least one country is on the list.
+const FW_CTY_KEY = "bamf-fw-countries-days";
+function fwCtyDaysSaved() { try { const n = +localStorage.getItem(FW_CTY_KEY); return FW_RANGES.includes(n) ? n : 1; } catch { return 1; } }
+fwCountriesDays = fwCtyDaysSaved();
+async function loadFwCountries() {
+  try { const r = await fetch("/api/firewalls/countries?days=" + fwCountriesDays); if (r.ok) fwCountriesCache = await r.json(); } catch { /* keep what it had */ }
+  renderFwCountriesCard();
+}
+function setFwCountriesDays(n) {
+  if (!FW_RANGES.includes(n) || n === fwCountriesDays) return;
+  fwCountriesDays = n;
+  try { localStorage.setItem(FW_CTY_KEY, String(n)); } catch { /* private window */ }
+  loadFwCountries();
+}
+function renderFwCountriesCard() {
+  const card = $("fwCountriesCard"), body = $("fwCountriesBody"), d = fwCountriesCache;
+  if (!card || !body) return;
+  card.hidden = !d || !d.enabled;
+  if (card.hidden) return;
+  body.innerHTML = "";
+  const range = $("fwCountriesRange");
+  for (const b of range.querySelectorAll("button")) b.setAttribute("aria-pressed", String(+b.dataset.days === d.days));
+  const where = d.regions.join(", ");
+  $("fwCountriesTitle").textContent = d.days === 1 ? `Countries, today (${where})` : `Countries, last ${d.days} days (${where})`;
+  if (!d.at) {
+    $("fwCountriesSub").textContent = "Waiting for the first read from Firewalla.";
+    $("fwCountriesNote").textContent = "";
+    return;
+  }
+  const span = d.days === 1 ? "today" : d.daysKept >= d.days ? `in the last ${d.days} days` : `in the ${d.daysKept} day${d.daysKept === 1 ? "" : "s"} kept so far`;
+  $("fwCountriesSub").textContent = d.count
+    ? `${d.count} device and country pair${d.count === 1 ? "" : "s"} ${span}: ${fmtBytes(d.up)} sent, ${fmtBytes(d.down)} received, as Firewalla counted it. Read ${fmtAgo(d.at)}.`
+    : `No device has talked to ${where} ${span}. Read ${fmtAgo(d.at)}.`;
+  const max = Math.max(1, ...d.rows.map(x => x.down + x.up));
+  for (const x of d.rows) {
+    const row = document.createElement("div");
+    row.className = "talker fwt";
+    row.innerHTML = `<span class="nm" title="${esc(x.mac)}">${esc(x.name)} <span class="tag-chip" title="${esc(x.country)}">${esc(x.region)}</span><small>${esc(x.ip || x.mac)}</small></span>` +
+      `<span class="amt" title="Sent ${fmtBytes(x.up)} \u00b7 received ${fmtBytes(x.down)}"><b>${fmtBytes(x.down + x.up)}</b><br>\u2191 ${fmtBytes(x.up)} \u2193 ${fmtBytes(x.down)}</span>` +
+      `<span class="fwt-bar" aria-hidden="true"><i style="width:${Math.max(2, Math.round(100 * (x.down + x.up) / max))}%"></i></span>`;
+    if (x.hostId) { row.style.cursor = "pointer"; row.title = "Show this device"; row.onclick = () => jumpToHost(x.hostId); }
+    body.appendChild(row);
+  }
+  const more = d.count > d.rows.length ? `The busiest ${d.rows.length} of ${d.count}. ` : "";
+  const gaps = d.days > 1 && d.daysKept < d.days ? `Only ${d.daysKept} of the last ${d.days} days have been kept; a day BAMF wasn't reading isn't counted. ` : "";
+  $("fwCountriesNote").textContent = more + gaps + "Sent is what the device uploaded. Devices you leave out under Settings are not shown.";
+}
+{
+  const range = $("fwCountriesRange");
+  if (range) for (const b of range.querySelectorAll("button")) b.onclick = () => setFwCountriesDays(+b.dataset.days);
+}
+
 // ---- DNS filter (Pi-hole or AdGuard Home) ----
 // What the filter says each device asked and had blocked over the last day. Only there when the reader is switched on.
 function renderDnsFilterCard() {

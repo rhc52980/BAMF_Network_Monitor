@@ -4626,7 +4626,7 @@ feature is still off until you switch it on, and each source has its own switch 
 | Source | Map | Wi-Fi quality | Gear health | Devices on other networks | Gateway events | Names | Totals |
 |---|---|---|---|---|---|---|---|
 | **UniFi controller** | Yes | Yes | Yes | Yes | Internet connection changes, threats | From Router import | Each client's bytes (Router import, *Traffic*) |
-| **Firewalla** (cloud) | - | - | - | Yes | Threats (its alarms, linked to the device they were about) | Its own, if you switch them on | Bandwidth over the last 24 hours, with an optional daily history |
+| **Firewalla** (cloud) | - | - | - | Yes | Threats (its alarms, linked to the device they were about) | Its own, if you switch them on | Bandwidth over the last 24 hours, with an optional daily history; daily totals per country you pick, with a first-contact alert |
 | **OPNsense** | - | - | - | Yes | Internet connection changes, threats | From Router import | - |
 | **pfSense** (REST API package) | - | - | - | Yes | - | From Router import | - |
 | **Managed switch** (SNMP) | Yes | - | Yes | - | - | - | Port counters |
@@ -4876,6 +4876,30 @@ and the device isn't in is a sliver, because it moved nothing. The scheduled rep
 Firewalla, last 7 days (4 of 7 days read)** beside the 24-hour line, from two days on. Neither shows while the
 history is off. The panel's figures are `GET /api/hosts/{id}/bandwidth` (`?days=7`, `14` or `30`; any other
 value is 14), which gives `series` with `day`, `read`, `down` and `up`, and says `enabled: false` with the history off.
+
+**Watch countries** (a switch of its own, off until you switch it on) watches the traffic between your
+devices and a few countries you name, and keeps **one total per device, country and day**: bytes sent and
+bytes received, nothing about addresses, domains or individual connections. Give it up to ten two-letter
+codes under **Countries to watch** (`CN, RU`; they are Firewalla's own, so the United Kingdom is `GB`).
+BAMF asks Firewalla for the sums rather than for the flows: one request every 15 minutes, grouped by device
+and country on Firewalla's side, so a busy network is a few dozen rows. A day's figure is Firewalla's total
+for the whole day so far, **set, not added**, so two reads of the same window never count anything twice;
+it never goes down if Firewalla remembers less than a day; and just after midnight BAMF reads the day before
+once more so its last stretch isn't lost. A day is the server's own calendar day. The **Countries** card on
+Activity lists each device and country, busiest first, for today, 7 days or 30 days, and says how many days
+it really has.
+
+**Alert on first contact** (its own switch, off until you switch it on) raises a security alert the first
+time a device talks to a watched country: it names the device, the country and how much it moved so far
+that day, and is kept with the device, so on Activity it has a **Show device** button and it is routed by
+that device's tags like any alert about one device. A read that finds several new devices makes one alert
+that lists them. What already exists when you start watching, or add a country, is **learned quietly**: BAMF
+reads the past week for that country once and takes what it finds as already known, so the alert is for what
+happens afterwards. **Leave out** takes devices, or every device with a tag, out of the alert and the card;
+they are still read, so taking one off the list later doesn't raise a flood. Switch **Watch countries**
+off, or remove Firewalla, and everything it kept is forgotten; switch it on again and it starts by learning.
+Traffic Firewalla blocked is counted if Firewalla lists it as a flow, and BAMF can't tell the two apart.
+Two alerts BAMF doesn't have yet, an upload threshold and a departure from a device's usual, are planned.
 
 BAMF asks every five minutes by default (one, five or fifteen), because Firewalla names no
 rate limit; after a failure it waits a whole interval before trying again, and a read that fails
