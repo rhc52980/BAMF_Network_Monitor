@@ -68,7 +68,7 @@ public sealed class RangeCheck : BackgroundService
         };
         var detail = $"{f.Name} ({f.Ip}, {_store.AlertNetName(f.Network)}) {f.Why}.";
         _log.LogWarning("Address ranges: {Title}", title);
-        _store.AddAlert(security ? "security" : "rule", title, detail);
+        _store.AddAlert(security ? "security" : "rule", title, detail, f.HostId);
         await _scanner.SendGenericAlert(title, detail, security ? "security" : "status", ct, hostId: f.HostId);
     }
 

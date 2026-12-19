@@ -133,7 +133,7 @@ public sealed class SegmentationCheck : BackgroundService
         var detail = $"{f.Name} ({f.Ip}) matched your rule \"{f.Rule}\" ({f.Why}) and is on {_store.AlertNetName(f.Network)}, {Wording(f)}. " +
                      "If it is where it should be, change the rule or give the device a tag the rule doesn't pick; if not, it may be on the wrong Wi-Fi network or switch port.";
         _log.LogWarning("Segmentation: {Title}", title);
-        _store.AddAlert("security", title, detail);
+        _store.AddAlert("security", title, detail, f.HostId);
         await _scanner.SendGenericAlert(title, detail, "security", ct, hostId: f.HostId);
     }
 

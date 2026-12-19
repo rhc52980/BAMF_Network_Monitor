@@ -71,6 +71,7 @@ public class DriftTests
         var alert = Assert.Single(store.GetAlerts(50).Where(a => a.Title.Contains("took over")));
         Assert.Contains("192.168.30.203", alert.Title);
         Assert.Contains("printer", alert.Detail);
+        Assert.Equal(taker, alert.HostId);                                                                     // kept with the alert, so Activity can open the device
         // raised once: the drain is empty now, and the same pair is held for a day
         store.UpsertSeen("ee:00:00:00:50:04", "192.168.30.203", "", "Espressif", "192.168.30.0/24");
         await scanner.RaiseDrift(CancellationToken.None);

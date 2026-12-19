@@ -254,7 +254,7 @@ public sealed class FlowWatch : BackgroundService
                 var (title, detail) = s.What == "addresses"
                     ? ($"{who} is scanning the network", $"{who} reached out to {s.Count} different addresses on the local network inside a minute. BAMF does that when it scans, and so does malware looking for a way to spread, or a guest being nosy. If this device shouldn't be probing the network, look into it.")
                     : ($"{who} is probing ports on {s.Target}", $"{who} tried {s.Count} different ports on {s.Target} inside a minute, the way a port scanner does. If this device shouldn't be probing the network, look into it.");
-                await _scanner.RaiseSecurity(title, detail, ct);
+                await _scanner.RaiseSecurity(title, detail, ct, hostId: _store.HostIdOfMac(s.Mac));
                 sent++;
             }
             foreach (var group in dests.GroupBy(d => d.Mac, StringComparer.OrdinalIgnoreCase))
@@ -379,7 +379,7 @@ public sealed class FlowWatch : BackgroundService
             var moved = _store.TrafficTotals(first).TryGetValue(h.Mac, out var t) ? t.Rx + t.Tx : 0;
             var name = h.CustomName != "" ? h.CustomName : h.Hostname is { Length: > 0 } and not "—" ? h.Hostname : h.Ip;
             var (title, detail) = FirstWeekText(name, h.Vendor, h.OsGuess, share, ports, dests, moved, !h.Known);
-            await _scanner.SendGenericAlert(title, detail, "devices", ct);
+            await _scanner.SendGenericAlert(title, detail, "devices", ct, hostId: h.Id);
             sent++;
         }
         return sent;

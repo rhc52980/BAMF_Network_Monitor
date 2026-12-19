@@ -167,6 +167,7 @@ public class ConnectionsTests
         var alert = Assert.Single(store.GetAlerts(100).Where(a => a.Kind == "port"));
         Assert.Contains("22", alert.Title);
         Assert.DoesNotContain("8123", alert.Title);
+        Assert.Equal(h.Id, alert.HostId);
     }
 
     [Fact]

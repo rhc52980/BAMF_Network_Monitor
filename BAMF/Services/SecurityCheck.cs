@@ -176,7 +176,7 @@ public sealed class SecurityCheck
                $"The HTTPS certificate on {name} ({h.Ip}) port {port}{what} expired on {date}. Browsers warn about it, and anything that checks certificates will refuse to connect.")
             : ($"Certificate on {name}:{port} expires in {Math.Max(1, (int)Math.Ceiling(days))} days",
                $"The HTTPS certificate on {name} ({h.Ip}) port {port}{what} expires on {date}. Renew it before then.");
-        _store.AddAlert("cert", title, detail);
+        _store.AddAlert("cert", title, detail, h.Id);
         await _scanner.SendGenericAlert(title, detail, "cert", ct, hostId: h.Id);
     }
 

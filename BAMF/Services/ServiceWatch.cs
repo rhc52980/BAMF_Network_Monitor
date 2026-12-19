@@ -148,7 +148,7 @@ public sealed class ServiceWatch : BackgroundService
             t.Told = true;
             await _scanner.SendGenericAlert($"{what} isn't answering",
                 $"{s.Name} ({(s.Kind == "web" ? Url(s, h.Ip) : $"{h.Ip} port {s.Port}")}) has failed its last {FailsToAlert} checks: {sample.Error ?? "no answer"} " +
-                (h.Online ? $"{device} itself is still answering, so it's the service, not the device. BAMF will say when it's back." : "BAMF will say when it's back."), "status", ct);
+                (h.Online ? $"{device} itself is still answering, so it's the service, not the device. BAMF will say when it's back." : "BAMF will say when it's back."), "status", ct, hostId: h.Id);
             return;
         }
         t.Fails = 0;
@@ -159,7 +159,7 @@ public sealed class ServiceWatch : BackgroundService
             {
                 var mins = DateTime.TryParse(t.FirstFail, null, System.Globalization.DateTimeStyles.RoundtripKind, out var f) ? Math.Max(1, (int)Math.Round((now - f.ToUniversalTime()).TotalMinutes)) : 0;
                 await _scanner.SendGenericAlert($"{what} is answering again",
-                    $"{s.Name} on {device} ({h.Ip}) is back" + (mins > 0 ? $" after about {mins} minute{(mins == 1 ? "" : "s")}." : "."), "status-up", ct);
+                    $"{s.Name} on {device} ({h.Ip}) is back" + (mins > 0 ? $" after about {mins} minute{(mins == 1 ? "" : "s")}." : "."), "status-up", ct, hostId: h.Id);
             }
             t.Told = false;
         }
@@ -168,10 +168,10 @@ public sealed class ServiceWatch : BackgroundService
         if (ep is null || quiet || !Enabled) return;
         if (ep == "high")
             await _scanner.SendGenericAlert($"{what} is slow to answer: {FormatMs(ms)}",
-                $"{s.Name} on {device} has taken {FormatMs(s.SlowMs)} or more to answer its last {LatencyEpisodes.HighProbes} checks, {FormatMs(ms)} this time. It's up, but anything using it will feel it. BAMF will say when it's back under {FormatMs(s.SlowMs)}.", "status", ct);
+                $"{s.Name} on {device} has taken {FormatMs(s.SlowMs)} or more to answer its last {LatencyEpisodes.HighProbes} checks, {FormatMs(ms)} this time. It's up, but anything using it will feel it. BAMF will say when it's back under {FormatMs(s.SlowMs)}.", "status", ct, hostId: h.Id);
         else
             await _scanner.SendGenericAlert($"{what} is answering normally again: {FormatMs(ms)}",
-                $"{s.Name} on {device} has answered its last {LatencyEpisodes.BackProbes} checks in under {FormatMs(s.SlowMs)}, after a slow spell that reached {FormatMs(_slow.Worst(s.Id))}.", "status-up", ct);
+                $"{s.Name} on {device} has answered its last {LatencyEpisodes.BackProbes} checks in under {FormatMs(s.SlowMs)}, after a slow spell that reached {FormatMs(_slow.Worst(s.Id))}.", "status-up", ct, hostId: h.Id);
     }
 
     public static string FormatMs(int ms) => ms >= 1000 ? $"{ms / 1000.0:0.#} s" : $"{ms} ms";

@@ -241,6 +241,7 @@ public class AddressRangesTests
         await check.Run(default);
         var alert = Assert.Single(store.GetAlerts(50));
         Assert.Equal(("security", "An unknown device is in Servers: new stranger (192.168.1.211)"), (alert.Kind, alert.Title));
+        Assert.Equal(store.GetAll().Single(h => h.Ip == "192.168.1.211").Id, alert.HostId);
         await check.Run(default);
         Assert.Single(store.GetAlerts(50));                                                        // once
     }
