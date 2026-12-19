@@ -3006,15 +3006,30 @@ function renderFirewalls() {
   if (!f || !$("firewallsCard")) return;
   // A firewall shows once it is saved, or while it is being added.
   const shown = id => { const s = f.sources.find(x => x.id === id); return !!((s && s.configured) || fwAdding === id); };
-  const showFw = shown("firewalla"), showOpn = shown("opnsense");
+  const showFw = shown("firewalla"), showOpn = shown("opnsense"), showPf = shown("pfsense");
   const addable = f.available.filter(a => !shown(a.id));
   $("fwKind").innerHTML = addable.map(a => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join("");
   $("fwAddRow").hidden = !addable.length;
-  $("fwEmpty").hidden = showFw || showOpn;
+  $("fwEmpty").hidden = showFw || showOpn || showPf;
   $("fwBox").hidden = !showFw;
   $("opnBox").hidden = !showOpn;
+  $("pfBox").hidden = !showPf;
   if (showFw) renderFirewalla(f, f.sources.find(s => s.id === "firewalla") || {});
   if (showOpn) renderOpnsense(f, f.sources.find(s => s.id === "opnsense") || {});
+  if (showPf) renderPfsense(f, f.sources.find(s => s.id === "pfsense") || {});
+}
+function renderPfsense(f, src) {
+  setToggleState($("pfOn"), !!src.on);
+  if (document.activeElement !== $("pfUrl")) $("pfUrl").value = src.url || "";
+  $("pfKey").placeholder = src.hasKey ? "saved (type to replace)" : "API key";
+  $("pfVerify").checked = !!src.verify;
+  $("pfNote").hidden = !src.fromRouterImport;
+  $("pfNote").textContent = src.fromRouterImport ? `Using the pfSense login from Router import (${src.url}). Saving one here uses that instead.` : "";
+  $("pfRemove").hidden = !!src.fromRouterImport;            // nothing is saved here to remove
+  const waitingOn = src.on && !f.devicesOn;
+  $("pfStatus").textContent = !src.on ? "Off." : waitingOn ? "On, but waiting: switch on Devices on other networks above." :
+    src.detail ? `${src.state === "error" ? "Problem: " : "On. "}${src.detail}${src.at ? " \u00b7 " + fmtAgo(src.at) : ""}` : "On.";
+  $("pfOn").title = src.url && src.hasKey ? "" : "Give it the address and the API key first";
 }
 function renderFirewalla(f, src) {
   setToggleState($("fwOn"), !!src.on);
@@ -3066,7 +3081,7 @@ async function postFirewalls(path, body, busy, ok) {
 const fwHas = (id, what) => !!(fwCache && fwCache.sources.some(s => s.id === id && s[what]));
 $("fwAdd").onclick = () => {
   fwAdding = $("fwKind").value; renderFirewalls();
-  const first = fwAdding === "opnsense" ? "opnUrl" : "fwUrl";
+  const first = fwAdding === "opnsense" ? "opnUrl" : fwAdding === "pfsense" ? "pfUrl" : "fwUrl";
   if ($(first)) $(first).focus();
 };
 
@@ -3109,6 +3124,35 @@ $("fwTest").onclick = async () => {
 $("fwRemove").onclick = async () => {
   if (!confirm("Remove Firewalla? BAMF forgets its address and token and stops reading it. Devices it already found stay until you take their network off the list under Devices on other networks.")) return;
   if (await postFirewalls("/api/settings/firewalls", { id: "firewalla", remove: true }, "", "Firewalla removed")) { $("fwToken").value = ""; $("fwTestResult").textContent = ""; fwAdding = null; renderFirewalls(); }
+};
+
+// pfSense
+$("pfSave").onclick = async () => {
+  const body = { id: "pfsense", verify: $("pfVerify").checked };
+  const url = $("pfUrl").value.trim();
+  if (!url) { toast("Type the firewall's address first"); return; }
+  body.url = url;
+  if ($("pfKey").value !== "") body.key = $("pfKey").value.trim();
+  else if (!fwHas("pfsense", "hasKey")) { toast("Paste the API key first"); return; }
+  if (await postFirewalls("/api/settings/firewalls", body, "", "Saved")) { $("pfKey").value = ""; fwAdding = null; renderFirewalls(); }
+};
+$("pfOn").onclick = () => {
+  const on = !fwHas("pfsense", "on");
+  postFirewalls("/api/settings/firewalls", { id: "pfsense", on }, "", on ? "Reading pfSense" : "pfSense switched off");
+};
+$("pfTest").onclick = async () => {
+  const body = { id: "pfsense", verify: $("pfVerify").checked };
+  if ($("pfUrl").value.trim()) body.url = $("pfUrl").value.trim();
+  if ($("pfKey").value !== "") body.key = $("pfKey").value.trim();
+  const out = $("pfTestResult");
+  $("pfTest").disabled = true; out.textContent = "Testing\u2026";
+  const d = await postFirewalls("/api/firewalls/test", body, "", "");
+  $("pfTest").disabled = false;
+  out.textContent = d ? `Connected: ${d.entries} ARP ${d.entries === 1 ? "entry" : "entries"}, ${d.devices} ${d.devices === 1 ? "device" : "devices"} BAMF can use.` : "";
+};
+$("pfRemove").onclick = async () => {
+  if (!confirm("Remove pfSense? BAMF forgets the address and API key saved here and stops reading it. Devices it already found stay until you take their network off the list under Devices on other networks.")) return;
+  if (await postFirewalls("/api/settings/firewalls", { id: "pfsense", remove: true }, "", "pfSense removed")) { $("pfKey").value = ""; $("pfTestResult").textContent = ""; fwAdding = null; renderFirewalls(); }
 };
 
 // OPNsense

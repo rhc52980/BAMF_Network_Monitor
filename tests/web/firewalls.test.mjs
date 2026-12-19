@@ -26,8 +26,8 @@ const card = html.slice(html.indexOf('id="firewallsCard"'), html.indexOf('id="ch
 const ids = id => card.includes(`id="${id}"`);
 
 test("every element the script reaches for is in the card", () => {
-  const used = [...new Set([...js.matchAll(/\$\("((?:fw|opn)[A-Za-z]*)"\)/g)].map(m => m[1]))];
-  assert.ok(used.length >= 24, "the card's script looks short");
+  const used = [...new Set([...js.matchAll(/\$\("((?:fw|opn|pf)[A-Za-z]*)"\)/g)].map(m => m[1]))];
+  assert.ok(used.length >= 33, "the card's script looks short");
   for (const id of used) assert.ok(ids(id), `$("${id}") has no element in the Firewalls card`);
   assert.ok(ids("firewallsCard"));
 });
@@ -58,7 +58,7 @@ function run(state) {
     setToggleState: (el, on) => { el.on = on; }, fmtAgo: () => "just now",
     fwAdding: null, fwCache: state,
   });
-  vm.runInContext([take(js, "function renderFirewalls("), take(js, "function renderFirewalla("), take(js, "function renderOpnsense("),
+  vm.runInContext([take(js, "function renderFirewalls("), take(js, "function renderFirewalla("), take(js, "function renderOpnsense("), take(js, "function renderPfsense("),
     "globalThis.renderFirewalls = renderFirewalls;"].join(";\n"), ctx);
   vm.runInContext(`var $c = (typeof $ !== "undefined");`, ctx);
   return { els, render: () => ctx.renderFirewalls(), ctx };
@@ -290,4 +290,62 @@ test("the Activity card lists the busiest first, scaled to the busiest, says wha
   assert.match(rows[1].innerHTML, /&lt;b&gt;Laptop/);
   assert.match(a.els.fwTotalsNote.textContent, /busiest 2 of 30/);
   assert.match(a.els.fwTotalsNote.textContent, /Down is what the device received/);
+});
+
+// ---- pfSense
+
+const pf = (extra = {}) => ({ id: "pfsense", name: "pfSense", configured: true, on: true, fromRouterImport: false, url: "https://192.168.1.1", hasKey: true, verify: false,
+  state: "ok", detail: "42 online devices", at: "2026-12-19T12:00:00Z", ...extra });
+const three = [{ id: "firewalla", name: "Firewalla" }, { id: "opnsense", name: "OPNsense" }, { id: "pfsense", name: "pfSense" }];
+
+test("pfSense is offered with the others, shows once added, and leaves the list", () => {
+  let r = run({ ...base, available: three, sources: [pf({ configured: false, on: false, url: "", hasKey: false, state: "off", detail: "" })] }); r.render();
+  assert.match(r.els.fwKind.innerHTML, /value="pfsense"/);
+  assert.equal(r.els.pfBox.hidden, true);
+  assert.equal(r.els.fwEmpty.hidden, false);
+  r = run({ ...base, available: three, sources: [pf()] }); r.render();
+  assert.equal(r.els.pfBox.hidden, false);
+  assert.equal(r.els.fwEmpty.hidden, true);
+  assert.doesNotMatch(r.els.fwKind.innerHTML, /value="pfsense"/);
+  assert.match(r.els.fwKind.innerHTML, /value="firewalla"/);
+});
+
+test("pfSense shows its state, waits on the other-networks switch, and never a saved key", () => {
+  let r = run({ ...base, available: three, sources: [pf({ on: false, state: "off", detail: "" })] }); r.render();
+  assert.equal(r.els.pfStatus.textContent, "Off.");
+  assert.equal(r.els.pfUrl.value, "https://192.168.1.1");
+  assert.equal(r.els.pfKey.value, "");
+  assert.match(r.els.pfKey.placeholder, /saved/);
+  r = run({ ...base, available: three, sources: [pf()] }); r.render();
+  assert.match(r.els.pfStatus.textContent, /^On\. 42 online devices/);
+  r = run({ ...base, devicesOn: false, available: three, sources: [pf({ state: "waiting", detail: "", at: null })] }); r.render();
+  assert.match(r.els.pfStatus.textContent, /switch on Devices on other networks/);
+  r = run({ ...base, available: three, sources: [pf({ state: "error", detail: "pfSense refused that API key." })] }); r.render();
+  assert.match(r.els.pfStatus.textContent, /^Problem: pfSense refused that API key/);
+  r = run({ ...base, available: three, sources: [pf({ on: false, hasKey: false })] }); r.render();
+  assert.match(r.els.pfOn.title, /address and the API key/);
+  assert.match(r.els.pfKey.placeholder, /API key/);
+});
+
+test("a pfSense login that comes from Router import is said so, and there is nothing here to remove", () => {
+  const r = run({ ...base, available: three, sources: [pf({ fromRouterImport: true })] }); r.render();
+  assert.equal(r.els.pfNote.hidden, false);
+  assert.match(r.els.pfNote.textContent, /Router import \(https:\/\/192\.168\.1\.1\)/);
+  assert.equal(r.els.pfRemove.hidden, true);
+  const own = run({ ...base, available: three, sources: [pf()] }); own.render();
+  assert.equal(own.els.pfNote.hidden, true);
+  assert.equal(own.els.pfRemove.hidden, false);
+});
+
+test("the pfSense row says it needs the community package, what the key may do, and why a wrong key is waited out", () => {
+  const box = html.slice(html.indexOf('id="pfBox"'), html.indexOf('id="checksCard"'));
+  assert.match(box, /id="pfKey" type="password"[^>]*autocomplete="new-password"/);
+  assert.doesNotMatch(box, /id="pfKey"[^>]*value=/);
+  for (const id of ["pfUrl", "pfKey", "pfOn"]) assert.match(box, new RegExp(`id="${id}"[^>]*aria-label="[^"]+"`), `${id} has no label`);
+  assert.match(box, /pfSense REST API package<\/strong>, a community add-on/);
+  assert.match(box, /privileges of the user who makes it/);
+  assert.match(box, /waits 15 minutes/);
+  assert.match(box, /Remove pfSense/);
+  assert.match(box, /never shown again/);
+  assert.match(html, /a pfSense firewall or a Firewalla \(the last three are added under/);        // and the other-networks hint says so
 });
