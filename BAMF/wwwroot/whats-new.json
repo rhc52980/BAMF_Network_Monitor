@@ -2,6 +2,14 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.56.0",
+      "date": "2026-12-19",
+      "items": [
+        "Firewalls: pfSense can now be added under Settings, Your network, Firewalls. BAMF reads its ARP table through the pfSense REST API package (a community add-on you install on the firewall) and uses it for the networks you add under Devices on other networks, as it does an OPNsense's. It is off until you switch it on, the API key is never shown again, and it only reads.",
+        "pfSense blocks an address that keeps sending a wrong key, so after a failed read BAMF waits five minutes before trying again, and fifteen when the key is refused. Make the key as a user who may only read the ARP table. It has not yet been tried against a real pfSense."
+      ]
+    },
+    {
       "version": "2.55.0",
       "date": "2026-12-19",
       "items": [
