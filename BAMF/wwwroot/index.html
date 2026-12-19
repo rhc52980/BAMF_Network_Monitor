@@ -1190,9 +1190,9 @@
       <div class="set-card" id="firewallsCard">
         <div class="set-card-title">Firewalls</div>
         <p class="modal-help">
-          Firewalls BAMF can ask which devices they know about, including ones on networks BAMF can't scan from here.
-          Nothing is connected until you add one and switch it on. BAMF only reads: a Read Only login is all it needs, and
-          it never changes anything on your firewall.
+          Firewalls BAMF can ask which devices they know about, including ones on networks BAMF can't scan from here,
+          and what they have raised. Nothing is connected until you add one and switch it on. BAMF only reads: a Read Only
+          login is all it needs, and it never changes anything on your firewall.
         </p>
         <div class="modal-note" id="fwEmpty">No firewall connected. Pick one below to add it.</div>
         <div class="set-field gear-add" id="fwAddRow"><select class="modal-input" id="fwKind" aria-label="Which firewall to add"></select> <button type="button" class="export-btn" id="fwAdd">Add firewall</button></div>
@@ -1217,6 +1217,23 @@
               <span class="set-hint" id="fwTestResult" role="status" aria-live="polite"></span>
             </span>
             <span class="set-field"><input class="modal-input" id="fwUrl" size="30" placeholder="https://mydomain.firewalla.net" autocomplete="off" spellcheck="false" aria-label="Address you sign in to Firewalla MSP with"> <input class="modal-input" id="fwToken" type="password" size="18" autocomplete="new-password" aria-label="Personal access token"> <label class="inline-check">check every <select class="modal-input" id="fwMinutes" aria-label="How often to read Firewalla"></select> min</label> <button type="button" class="export-btn" id="fwSave">Save</button> <button type="button" class="toggle" id="fwTest">Test connection</button> <button type="button" class="toggle" id="fwRemove">Remove Firewalla</button></span>
+          </label>
+        </div>
+        <div id="opnBox" hidden>
+          <label class="set-row">
+            <span class="set-label">OPNsense
+              <span class="set-hint">Reads the devices in the firewall's ARP table, the state of its internet connections and its intrusion detection alerts, for the features you switch on above: <em>Devices on other networks</em> and <em>Gateway events</em>. It stays on your own network. Device names from its DHCP leases still come from Router import.</span>
+              <span class="set-hint" id="opnNote"></span>
+              <span class="set-hint" id="opnStatus"></span>
+            </span>
+            <span class="set-field"><button type="button" class="arp-toggle" id="opnOn" aria-label="Read OPNsense" aria-pressed="false"><span class="pill"></span><span class="tstate"></span></button></span>
+          </label>
+          <label class="set-row set-stack">
+            <span class="set-label">Address, API key and secret
+              <span class="set-hint">The firewall's address, like <code>https://192.168.1.1</code>. In OPNsense, open System, Access, Users, pick or make a user, and under API keys press <strong>+</strong>: it downloads a file with the key and the secret. Give that user only what BAMF reads. The secret is kept like a webhook's: never shown again, and not in the settings export. Use <code>https</code> where you can: the key and secret travel with every request.</span>
+              <span class="set-hint" id="opnTestResult" role="status" aria-live="polite"></span>
+            </span>
+            <span class="set-field"><input class="modal-input" id="opnUrl" size="22" placeholder="https://192.168.1.1" autocomplete="off" spellcheck="false" aria-label="Address of the OPNsense firewall"> <input class="modal-input" id="opnKey" type="password" size="14" autocomplete="new-password" aria-label="API key"> <input class="modal-input" id="opnSecret" type="password" size="14" autocomplete="new-password" aria-label="API secret"> <label class="inline-check"><input type="checkbox" id="opnVerify"> check its certificate</label> <button type="button" class="export-btn" id="opnSave">Save</button> <button type="button" class="toggle" id="opnTest">Test connection</button> <button type="button" class="toggle" id="opnRemove">Remove OPNsense</button></span>
           </label>
         </div>
       </div>

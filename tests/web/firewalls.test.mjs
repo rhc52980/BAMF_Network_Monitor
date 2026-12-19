@@ -26,8 +26,8 @@ const card = html.slice(html.indexOf('id="firewallsCard"'), html.indexOf('id="ch
 const ids = id => card.includes(`id="${id}"`);
 
 test("every element the script reaches for is in the card", () => {
-  const used = [...new Set([...js.matchAll(/\$\("(fw[A-Za-z]*)"\)/g)].map(m => m[1]))];
-  assert.ok(used.length >= 12, "the card's script looks short");
+  const used = [...new Set([...js.matchAll(/\$\("((?:fw|opn)[A-Za-z]*)"\)/g)].map(m => m[1]))];
+  assert.ok(used.length >= 24, "the card's script looks short");
   for (const id of used) assert.ok(ids(id), `$("${id}") has no element in the Firewalls card`);
   assert.ok(ids("firewallsCard"));
 });
@@ -58,7 +58,8 @@ function run(state) {
     setToggleState: (el, on) => { el.on = on; }, fmtAgo: () => "just now",
     fwAdding: null, fwCache: state,
   });
-  vm.runInContext(take(js, "function renderFirewalls(") + ";globalThis.renderFirewalls = renderFirewalls;", ctx);
+  vm.runInContext([take(js, "function renderFirewalls("), take(js, "function renderFirewalla("), take(js, "function renderOpnsense("),
+    "globalThis.renderFirewalls = renderFirewalls;"].join(";\n"), ctx);
   vm.runInContext(`var $c = (typeof $ !== "undefined");`, ctx);
   return { els, render: () => ctx.renderFirewalls(), ctx };
 }
@@ -125,4 +126,69 @@ test("the alarms row says which alarms are left out and that old ones are not al
   assert.match(card, /id="fwAlarms"[^>]*aria-label="[^"]+"/);
   assert.match(card, /history, not alerts/);
   assert.match(card, /<em>Threats<\/em>/);
+});
+
+// ---- OPNsense
+
+const opn = (extra = {}) => ({ id: "opnsense", name: "OPNsense", configured: true, on: true, fromRouterImport: false, url: "https://192.168.1.1", hasKey: true, hasSecret: true, verify: false,
+  state: "ok", detail: "42 ARP entries", at: "2026-12-19T12:00:00Z", ...extra });
+const both = [{ id: "firewalla", name: "Firewalla" }, { id: "opnsense", name: "OPNsense" }];
+
+test("both kinds are offered, and one that is added goes from the list", () => {
+  let r = run({ ...base, available: both, sources: [source({ configured: false, on: false, url: "", hasToken: false, state: "off", detail: "" }), opn({ configured: false, on: false, url: "", hasKey: false, hasSecret: false, state: "off", detail: "" })] });
+  r.render();
+  assert.equal(r.els.fwAddRow.hidden, false);
+  assert.match(r.els.fwKind.innerHTML, /value="firewalla"/);
+  assert.match(r.els.fwKind.innerHTML, /value="opnsense"/);
+  assert.equal(r.els.fwEmpty.hidden, false);
+  assert.equal(r.els.opnBox.hidden, true);
+  r = run({ ...base, available: both, sources: [source(), opn()] }); r.render();
+  assert.equal(r.els.fwAddRow.hidden, true);
+  assert.equal(r.els.fwBox.hidden, false);
+  assert.equal(r.els.opnBox.hidden, false);
+  r = run({ ...base, available: both, sources: [source({ configured: false, on: false, url: "", hasToken: false }), opn()] }); r.render();
+  assert.equal(r.els.fwBox.hidden, true);
+  assert.equal(r.els.opnBox.hidden, false);
+  assert.doesNotMatch(r.els.fwKind.innerHTML, /value="opnsense"/);
+  assert.match(r.els.fwKind.innerHTML, /value="firewalla"/);
+});
+
+test("OPNsense shows its state and never a saved key or secret", () => {
+  let r = run({ ...base, available: both, sources: [opn({ on: false, state: "off", detail: "" })] }); r.render();
+  assert.equal(r.els.opnStatus.textContent, "Off.");
+  assert.equal(r.els.opnUrl.value, "https://192.168.1.1");
+  assert.equal(r.els.opnKey.value, "");
+  assert.equal(r.els.opnSecret.value, "");
+  assert.match(r.els.opnKey.placeholder, /saved/);
+  assert.match(r.els.opnSecret.placeholder, /saved/);
+  r = run({ ...base, available: both, sources: [opn()] }); r.render();
+  assert.match(r.els.opnStatus.textContent, /^On\. 42 ARP entries/);
+  r = run({ ...base, available: both, sources: [opn({ state: "error", detail: "OPNsense refused the API key for its ARP table." })] }); r.render();
+  assert.match(r.els.opnStatus.textContent, /^Problem: OPNsense refused the API key/);
+  r = run({ ...base, available: both, sources: [opn({ on: true, state: "waiting", detail: "Waiting for Devices on other networks or Gateway events to be switched on.", at: null })] }); r.render();
+  assert.match(r.els.opnStatus.textContent, /Waiting for Devices on other networks or Gateway events/);
+  r = run({ ...base, available: both, sources: [opn({ on: false, hasKey: false, hasSecret: false })] }); r.render();
+  assert.match(r.els.opnOn.title, /API key and the secret/);
+  assert.match(r.els.opnKey.placeholder, /API key/);
+});
+
+test("a login that comes from Router import is said so, and there is nothing here to remove", () => {
+  const r = run({ ...base, available: both, sources: [opn({ fromRouterImport: true })] }); r.render();
+  assert.equal(r.els.opnNote.hidden, false);
+  assert.match(r.els.opnNote.textContent, /Router import \(https:\/\/192\.168\.1\.1\)/);
+  assert.equal(r.els.opnRemove.hidden, true);
+  const own = run({ ...base, available: both, sources: [opn()] }); own.render();
+  assert.equal(own.els.opnNote.hidden, true);
+  assert.equal(own.els.opnRemove.hidden, false);
+});
+
+test("the OPNsense row is honest about what it reads and keeps its secret out of sight", () => {
+  const box = html.slice(html.indexOf('id="opnBox"'), html.indexOf('id="checksCard"'));
+  assert.match(box, /id="opnKey" type="password"[^>]*autocomplete="new-password"/);
+  assert.match(box, /id="opnSecret" type="password"[^>]*autocomplete="new-password"/);
+  assert.doesNotMatch(box, /id="op(nKey|nSecret)"[^>]*value=/);
+  for (const id of ["opnUrl", "opnKey", "opnSecret", "opnOn"]) assert.match(box, new RegExp(`id="${id}"[^>]*aria-label="[^"]+"`), `${id} has no label`);
+  assert.match(box, /Remove OPNsense/);
+  assert.match(box, /never shown again/);
+  assert.match(box, /Router import/);                 // names still come from there
 });

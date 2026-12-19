@@ -2971,14 +2971,20 @@ async function loadFirewalls() {
 function renderFirewalls() {
   const f = fwCache;
   if (!f || !$("firewallsCard")) return;
-  const src = f.sources.find(s => s.configured) || (fwAdding && f.sources.find(s => s.id === fwAdding)) || null;
-  const addable = f.available.filter(a => !f.sources.some(s => s.id === a.id && s.configured));
+  // A firewall shows once it is saved, or while it is being added.
+  const shown = id => { const s = f.sources.find(x => x.id === id); return !!((s && s.configured) || fwAdding === id); };
+  const showFw = shown("firewalla"), showOpn = shown("opnsense");
+  const addable = f.available.filter(a => !shown(a.id));
   $("fwKind").innerHTML = addable.map(a => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join("");
-  $("fwAddRow").hidden = !addable.length || !!src;
-  $("fwEmpty").hidden = !!src;
-  $("fwBox").hidden = !src;
-  if (!src) return;
-  setToggleState($("fwOn"), src.on);
+  $("fwAddRow").hidden = !addable.length;
+  $("fwEmpty").hidden = showFw || showOpn;
+  $("fwBox").hidden = !showFw;
+  $("opnBox").hidden = !showOpn;
+  if (showFw) renderFirewalla(f, f.sources.find(s => s.id === "firewalla") || {});
+  if (showOpn) renderOpnsense(f, f.sources.find(s => s.id === "opnsense") || {});
+}
+function renderFirewalla(f, src) {
+  setToggleState($("fwOn"), !!src.on);
   if (document.activeElement !== $("fwUrl")) $("fwUrl").value = src.url || "";
   $("fwToken").placeholder = src.hasToken ? "saved (type to replace)" : "Read Only token";
   $("fwMinutes").innerHTML = f.intervals.map(m => `<option value="${m}"${m === src.minutes ? " selected" : ""}>${m}</option>`).join("");
@@ -2986,9 +2992,21 @@ function renderFirewalls() {
   $("fwStatus").textContent = !src.on ? "Off." : waitingOn ? "On, but waiting: switch on Devices on other networks above." :
     src.detail ? `${src.state === "error" ? "Problem: " : "On. "}${src.detail}${src.at ? " · " + fmtAgo(src.at) : ""}` : "On.";
   $("fwOn").title = src.url && src.hasToken ? "" : "Give it the address and the token first";
-  setToggleState($("fwAlarms"), src.alarms);
+  setToggleState($("fwAlarms"), !!src.alarms);
   $("fwAlarmStatus").textContent = !src.alarms ? "Off." : !src.on ? "On, but waiting: switch Firewalla on above." : !f.alertsOn ? "On, but waiting: switch on Gateway events and tick Threats above." :
     src.alarmDetail ? `${src.alarmState === "error" ? "Problem: " : "On. "}${src.alarmDetail}${src.alarmAt ? " · " + fmtAgo(src.alarmAt) : ""}` : "On.";
+}
+function renderOpnsense(f, src) {
+  setToggleState($("opnOn"), !!src.on);
+  if (document.activeElement !== $("opnUrl")) $("opnUrl").value = src.url || "";
+  $("opnKey").placeholder = src.hasKey ? "saved (type to replace)" : "API key";
+  $("opnSecret").placeholder = src.hasSecret ? "saved (type to replace)" : "API secret";
+  $("opnVerify").checked = !!src.verify;
+  $("opnNote").hidden = !src.fromRouterImport;
+  $("opnNote").textContent = src.fromRouterImport ? `Using the OPNsense login from Router import (${src.url}). Saving one here uses that instead.` : "";
+  $("opnRemove").hidden = !!src.fromRouterImport;           // nothing is saved here to remove
+  $("opnStatus").textContent = !src.on ? "Off." : src.detail ? `${src.state === "error" ? "Problem: " : "On. "}${src.detail}${src.at ? " · " + fmtAgo(src.at) : ""}` : "On.";
+  $("opnOn").title = src.url && src.hasKey && src.hasSecret ? "" : "Give it the address, the API key and the secret first";
 }
 async function postFirewalls(path, body, busy, ok) {
   if (busy) $("fwStatus").textContent = busy;
@@ -3001,28 +3019,33 @@ async function postFirewalls(path, body, busy, ok) {
     return d;
   } catch (e) { console.error(e); toast("Couldn't do that - see the server log"); renderFirewalls(); return null; }
 }
-$("fwAdd").onclick = () => { fwAdding = $("fwKind").value; renderFirewalls(); $("fwUrl").focus(); };
+const fwHas = (id, what) => !!(fwCache && fwCache.sources.some(s => s.id === id && s[what]));
+$("fwAdd").onclick = () => {
+  fwAdding = $("fwKind").value; renderFirewalls();
+  const first = fwAdding === "opnsense" ? "opnUrl" : "fwUrl";
+  if ($(first)) $(first).focus();
+};
+
+// Firewalla
 $("fwSave").onclick = async () => {
-  const body = { id: fwCurrentId(), minutes: +$("fwMinutes").value };
+  const body = { id: "firewalla", minutes: +$("fwMinutes").value };
   const url = $("fwUrl").value.trim();
   if (!url) { toast("Type the address you sign in to Firewalla MSP with"); return; }
   body.url = url;
   if ($("fwToken").value !== "") body.token = $("fwToken").value;
-  else if (!(fwCache && fwCache.sources.some(s => s.hasToken))) { toast("Paste the Read Only token first"); return; }
+  else if (!fwHas("firewalla", "hasToken")) { toast("Paste the Read Only token first"); return; }
   if (await postFirewalls("/api/settings/firewalls", body, "Saving\u2026", "Saved")) { $("fwToken").value = ""; fwAdding = null; renderFirewalls(); }
 };
 $("fwOn").onclick = () => {
-  const src = fwCache && fwCache.sources.find(s => s.id === fwCurrentId());
-  const on = !(src && src.on);
-  postFirewalls("/api/settings/firewalls", { id: fwCurrentId(), on }, on ? "Reading\u2026" : "", on ? "Reading Firewalla" : "Firewalla switched off");
+  const on = !fwHas("firewalla", "on");
+  postFirewalls("/api/settings/firewalls", { id: "firewalla", on }, on ? "Reading\u2026" : "", on ? "Reading Firewalla" : "Firewalla switched off");
 };
 $("fwAlarms").onclick = () => {
-  const src = fwCache && fwCache.sources.find(s => s.id === fwCurrentId());
-  const on = !(src && src.alarms);
-  postFirewalls("/api/settings/firewalls", { id: fwCurrentId(), alarms: on }, "", on ? "Reading Firewalla's alarms" : "Alarms switched off");
+  const on = !fwHas("firewalla", "alarms");
+  postFirewalls("/api/settings/firewalls", { id: "firewalla", alarms: on }, "", on ? "Reading Firewalla's alarms" : "Alarms switched off");
 };
 $("fwTest").onclick = async () => {
-  const body = { id: fwCurrentId() };
+  const body = { id: "firewalla" };
   if ($("fwUrl").value.trim()) body.url = $("fwUrl").value.trim();
   if ($("fwToken").value !== "") body.token = $("fwToken").value;
   const out = $("fwTestResult");
@@ -3033,9 +3056,40 @@ $("fwTest").onclick = async () => {
 };
 $("fwRemove").onclick = async () => {
   if (!confirm("Remove Firewalla? BAMF forgets its address and token and stops reading it. Devices it already found stay until you take their network off the list under Devices on other networks.")) return;
-  if (await postFirewalls("/api/settings/firewalls", { id: fwCurrentId(), remove: true }, "", "Firewalla removed")) { $("fwToken").value = ""; $("fwTestResult").textContent = ""; fwAdding = null; renderFirewalls(); }
+  if (await postFirewalls("/api/settings/firewalls", { id: "firewalla", remove: true }, "", "Firewalla removed")) { $("fwToken").value = ""; $("fwTestResult").textContent = ""; fwAdding = null; renderFirewalls(); }
 };
-function fwCurrentId() { return (fwCache && (fwCache.sources.find(s => s.configured) || {}).id) || fwAdding || "firewalla"; }
+
+// OPNsense
+$("opnSave").onclick = async () => {
+  const body = { id: "opnsense", verify: $("opnVerify").checked };
+  const url = $("opnUrl").value.trim();
+  if (!url) { toast("Type the firewall's address first"); return; }
+  body.url = url;
+  if ($("opnKey").value !== "") body.key = $("opnKey").value.trim();
+  else if (!fwHas("opnsense", "hasKey")) { toast("Paste the API key first"); return; }
+  if ($("opnSecret").value !== "") body.secret = $("opnSecret").value.trim();
+  else if (!fwHas("opnsense", "hasSecret")) { toast("Paste the API secret first"); return; }
+  if (await postFirewalls("/api/settings/firewalls", body, "", "Saved")) { $("opnKey").value = ""; $("opnSecret").value = ""; fwAdding = null; renderFirewalls(); }
+};
+$("opnOn").onclick = () => {
+  const on = !fwHas("opnsense", "on");
+  postFirewalls("/api/settings/firewalls", { id: "opnsense", on }, "", on ? "Reading OPNsense" : "OPNsense switched off");
+};
+$("opnTest").onclick = async () => {
+  const body = { id: "opnsense", verify: $("opnVerify").checked };
+  if ($("opnUrl").value.trim()) body.url = $("opnUrl").value.trim();
+  if ($("opnKey").value !== "") body.key = $("opnKey").value.trim();
+  if ($("opnSecret").value !== "") body.secret = $("opnSecret").value.trim();
+  const out = $("opnTestResult");
+  $("opnTest").disabled = true; out.textContent = "Testing\u2026";
+  const d = await postFirewalls("/api/firewalls/test", body, "", "");
+  $("opnTest").disabled = false;
+  out.textContent = d ? `Connected: ${d.hosts} ${d.hosts === 1 ? "device" : "devices"} in its ARP table${d.gateways ? `, ${d.gateways} internet ${d.gateways === 1 ? "connection" : "connections"}` : ""}.` : "";
+};
+$("opnRemove").onclick = async () => {
+  if (!confirm("Remove OPNsense? BAMF forgets the address, API key and secret saved here and stops reading it. Devices it already found stay until you take their network off the list under Devices on other networks.")) return;
+  if (await postFirewalls("/api/settings/firewalls", { id: "opnsense", remove: true }, "", "OPNsense removed")) { $("opnKey").value = ""; $("opnSecret").value = ""; $("opnTestResult").textContent = ""; fwAdding = null; renderFirewalls(); }
+};
 
 // Networks read from the gateway, and the gateway's own events. Both off until switched on, the events kind by kind.
 function renderGearGateway() {
