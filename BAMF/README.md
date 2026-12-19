@@ -4594,6 +4594,14 @@ network with nothing special on it is unchanged:
   devices offline itself. Switch it off, or take a network off the list, and its devices
   are **hidden, not deleted** (the Forgotten list brings them back): a name or note you
   gave one is still there when it returns.
+  Below the network list, **Listed by the gateway, not in BAMF** shows the devices the
+  gateway lists as online that BAMF has no record of: on a network BAMF scans, where its scan
+  didn't find them (a device that was asleep when BAMF looked, or one that ignores ARP), or on a
+  network BAMF neither scans nor reads, which the buttons above offer to read. It names each
+  one by the gateway's name, else its vendor, else its MAC address, shows up to fifty and counts
+  the rest, and drops a device from the list as soon as BAMF has it. A device you forgot or
+  ignored is a record, so it isn't listed. It only reads what the gateway said; it changes
+  nothing and sends no alerts. `GET /api/gear` gives it as `vlans.unseen`.
 - **Gateway events.** What the gateway itself reports, kind by kind, each **off until
   ticked** even with the switch on, so nothing starts sending by surprise:
   - *Internet connection changes*: a connection down or back, and traffic moving from one

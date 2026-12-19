@@ -10,6 +10,19 @@ internal static class GearEndpoints
 {
     private static DateTime _lastRun = DateTime.MinValue;
 
+    /// <summary>The devices a gateway lists that BAMF has no record of; empty while the gateway isn't being read.</summary>
+    private static object UnseenJson(HostStore store, NetworkGear gear)
+    {
+        var (total, devices) = store.GearVlansOn ? gear.UnseenByBamf() : (0, new List<NetworkGear.UnseenDevice>());
+        return new
+        {
+            total,
+            listed = store.GearVlansOn ? gear.GatewayListed : 0,
+            shown = devices.Count,
+            devices = devices.Select(d => new { mac = d.Mac, ip = d.Ip, name = d.Name, vendor = d.Vendor, network = d.Network, scanned = d.Scanned }),
+        };
+    }
+
     private static object Json(HostStore store, NetworkGear gear)
     {
         var hosts = store.GetAll().Where(h => !h.Forgotten).ToList();
@@ -62,6 +75,7 @@ internal static class GearEndpoints
             {
                 networks = gear.VlanSummary().Select(n => new { network = n.Network, devices = n.Devices, online = n.Online }),
                 suggestions = store.GearVlansOn ? gear.Suggestions().Select(n => new { network = n.Network, devices = n.Devices }).ToList() : [],
+                unseen = UnseenJson(store, gear),
                 max = HostStore.MaxGatewayNetworks,
             },
             events = new

@@ -3195,6 +3195,22 @@ $("opnRemove").onclick = async () => {
   if (await postFirewalls("/api/settings/firewalls", { id: "opnsense", remove: true }, "", "OPNsense removed")) { $("opnKey").value = ""; $("opnSecret").value = ""; $("opnTestResult").textContent = ""; fwAdding = null; renderFirewalls(); }
 };
 
+// Devices the gateway lists that BAMF has no record of: on a network BAMF scans and its scan missed them, or on one it doesn't read.
+function renderGearUnseen(u, on) {
+  const el = $("gearUnseen");
+  if (!on || !u) { el.innerHTML = ""; return; }
+  if (!u.listed) { el.innerHTML = `<div class="why">The gateway hasn't listed any devices yet.</div>`; return; }
+  if (!u.total) { el.innerHTML = `<div class="why">Every device the gateway lists is one BAMF has.</div>`; return; }
+  const rows = u.devices.map(d => {
+    const who = d.name || d.vendor || d.mac;
+    const why = d.scanned ? "BAMF scans this network and hasn't found it" : "on a network BAMF doesn't scan or read";
+    return `<div class="gear-net"><span class="mono">${esc(d.ip)}</span><span>${esc(who)}</span><span class="why">${esc(d.network)} \u00b7 ${why}</span></div>`;
+  }).join("");
+  const more = u.total > u.shown ? `<div class="why">and ${u.total - u.shown} more.</div>` : "";
+  el.innerHTML = `<div class="set-sub">Listed by the gateway, not in BAMF (${u.total})</div>${rows}${more}` +
+    `<div class="why">A device that is asleep, or that ignores ARP, can be missed by a scan; one on a network above can be read by adding that network.</div>`;
+}
+
 // Networks read from the gateway, and the gateway's own events. Both off until switched on, the events kind by kind.
 function renderGearGateway() {
   const g = gearCache;
@@ -3209,6 +3225,8 @@ function renderGearGateway() {
   $("gearVlanList").querySelectorAll(".rm").forEach(b => b.onclick = () => postGear("/api/settings/gear", { vlanNetworks: v.networks.map(x => x.network).filter(x => x !== b.dataset.net) }, "", "Taken off the list; its devices are hidden"));
   $("gearVlanSuggest").innerHTML = v.suggestions.length ? `<span>The gateway lists devices on:</span>` + v.suggestions.map(s => `<button type="button" data-net="${esc(s.network)}" title="Read ${esc(s.network)} from the gateway">${esc(s.network)} · ${n(s.devices, "device")}</button>`).join("") : "";
   $("gearVlanSuggest").querySelectorAll("button").forEach(b => b.onclick = () => postGear("/api/settings/gear", { vlanNetworks: [...v.networks.map(x => x.network), b.dataset.net] }, "", "Reading " + b.dataset.net));
+
+  renderGearUnseen(v.unseen, f.vlans);
 
   $("gearEventBox").hidden = !f.events;
   $("setGearEvWan").checked = !!ev.wan; $("setGearEvThreats").checked = !!ev.threats;

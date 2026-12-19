@@ -1065,6 +1065,9 @@
   .gear-net .why, .gear-nets > .why { color: var(--text-dim); font-size: 12px; }
   .gear-net .rm { font: inherit; cursor: pointer; color: var(--text-dim); background: none; border: 1px solid transparent; border-radius: 6px; padding: 1px 7px; }
   .gear-net .rm:hover { color: var(--text); border-color: var(--line); }
+  .gear-unseen .gear-net { flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; }
+  .gear-unseen .gear-net > span:nth-child(2) { flex: 1 1 8em; min-width: 0; overflow-wrap: anywhere; }
+  .gear-unseen .gear-net .why { flex-basis: 100%; }
   .gear-add { display: flex; gap: 8px; align-items: center; margin-top: 4px; }
   .gear-add select, .gear-add button { flex: none; white-space: nowrap; }
   .gear-add select { min-width: 140px; }
