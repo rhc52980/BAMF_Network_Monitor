@@ -434,6 +434,7 @@ DnsFilterEndpoints.Map(app);
 GearEndpoints.Map(app);
 FirewallEndpoints.Map(app);
 OuiEndpoints.Map(app);
+HealthEndpoints.Map(app);
 CheckEndpoints.Map(app);
 RangeEndpoints.Map(app);
 DhcpProbeEndpoints.Map(app);

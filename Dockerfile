@@ -40,5 +40,5 @@ ENV Urls=http://0.0.0.0:8840 \
     Bamf__ThemesPath=/data/themes \
     DOTNET_EnableDiagnostics=0
 EXPOSE 8840
-HEALTHCHECK --interval=60s --timeout=5s --start-period=30s CMD curl -fsS http://127.0.0.1:8840/api/hosts >/dev/null || exit 1
+HEALTHCHECK --interval=60s --timeout=5s --start-period=30s CMD curl -fsS http://127.0.0.1:8840/health >/dev/null || exit 1
 ENTRYPOINT ["dotnet", "BAMF.dll"]

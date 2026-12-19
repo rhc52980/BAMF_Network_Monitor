@@ -1828,8 +1828,11 @@ from the repo, edit the subnet, and `docker compose up -d`.
 - **Tags** — `ghcr.io/rhc52980/bamf:latest` follows the newest release;
   `:1.39.0` pins a version. There's a `Dockerfile` in the repo if you'd rather
   build it yourself: `docker build -t bamf .` from the repo root.
-- **Health** — the container checks `/api/hosts` every minute, so
-  `docker ps` shows it healthy or not.
+- **Health** — the container checks `/health` every minute, so `docker ps` shows it
+  healthy or not, with or without a dashboard password. (Older images asked for
+  `/api/hosts`, which a password turns into a 401, so a working BAMF showed as
+  unhealthy; a container started from one keeps that check until it is recreated
+  from a new image. A `healthcheck` of your own in a compose file is used as it is.)
 
 ## Using the API
 
@@ -1854,6 +1857,12 @@ and every POST and DELETE answers `403` with an `X-BAMF-ViewOnly: 1` header.
 no password is set.
 
 ### Signing in
+
+One address is open without a password: **`GET /health`**, for a container's health check, a
+status page or any monitor. It answers `{"status":"ok"}` (HTTP 200) while BAMF is up and can
+read its database, and `{"status":"unavailable"}` (503) when it can't, and says nothing else:
+no version, no counts, nothing about your network. It answers HEAD too. (`/api/health` is the
+Disk and database card, and needs the password like the rest.)
 
 With a password, a browser that opens BAMF gets a sign-in page. Once signed
 in, it stays signed in for 30 days, renewed while it's in use, so a wall
