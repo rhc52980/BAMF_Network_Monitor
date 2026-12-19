@@ -321,6 +321,7 @@ Everything BAMF initiates on its own, and how it's protected:
 | One IPv6 ping to the all-nodes address on each scanned network | none | Every five minutes, with the IPv6 watch on |
 | A UPnP search (SSDP multicast) for an internet gateway | none | The health check, and daily with the port watch |
 | Reading devices' HTTPS certificates | TLS, trusting whatever is shown, because it's reading the certificate rather than relying on it | Daily with the certificate watch, and the health check |
+| Your OPNsense firewall (the address you typed, on your own network) | **HTTP or HTTPS**, as you typed it; the certificate isn't checked unless you tick it, since firewalls are usually self-signed | Every minute, only if you add it under **Firewalls**, switch it on and switch on **Devices on other networks** or **Gateway events**: read-only requests for its ARP table, its gateways and its intrusion detection alerts. Nothing leaves your network |
 | Your router, for device names | **HTTPS** if your `Url` uses it; the router's certificate isn't checked unless `VerifyCertificate` is true, since routers are usually self-signed | Hourly, only if `RouterImport` is set up |
 | Your MQTT broker, and other BAMF servers | whatever you configured | Only if set up |
 
@@ -4657,16 +4658,28 @@ and the last few alerts told); `GET /api/hosts` lists a network read from the ga
 `scanModes` as `gateway`. `GET /api/hosts` gives each device `switchAuto` (`unifi`, `snmp` or empty
 for one you recorded) and `wifi` when there's a reading.
 
-### Firewalls: a Firewalla's devices and alarms
+### Firewalls: a Firewalla, and an OPNsense firewall
 
 Under **Settings → Your network → Firewalls** you can add a firewall BAMF asks which
 devices it knows about, including ones on networks BAMF can't scan from where it runs, and
 what alarms it has raised.
 **Nothing is connected until you add one and switch it on**, and BAMF only ever reads: it
-never changes anything on the firewall. The first one is **Firewalla**; the card is made so
-that others can follow, and each would have its own switch and login. UniFi, OPNsense and a
-router over SNMP keep their own settings (Network gear above, and Router import), and are
-unchanged.
+never changes anything on the firewall. Two are here, **Firewalla** and **OPNsense**; the card is
+made so that others can follow, each with its own switch and login. UniFi and a router over SNMP
+keep their own settings (Network gear above, and Switches and routers), and are unchanged.
+
+**OPNsense** is read over your own network, not through a cloud. Give it the firewall's address
+(`https://192.168.1.1`), and the API key and secret of a user: in OPNsense, open **System, Access,
+Users**, pick or make a user, and under **API keys** press **+**, which downloads a file with both.
+Give that user only what BAMF reads. The secret is kept like a webhook's: never shown again, not in the
+settings export, and not in the log. Home firewalls usually have a self-signed certificate, so
+**check its certificate** is off until you tick it; use `https` where you can, since the key and secret
+travel with every request. It reads what it always has, for the features you switch on in Network
+gear: the devices in its ARP table (**Devices on other networks**), and its internet connections and
+intrusion detection alerts (**Gateway events**). It is off until you switch it on, **Test connection**
+tries a login without saving it, and **Remove OPNsense** forgets it. A login already in
+`appsettings.json` under Router import is still used, and shown here as such, until you save one here,
+which then wins. Device names from its DHCP leases still come from Router import.
 
 **Firewalla is read through its cloud service, not the box.** A Firewalla reports to
 Firewalla MSP, and BAMF asks MSP, so this one connection leaves your network and needs a paid
@@ -4710,7 +4723,7 @@ differently, the card shows the error. An issue with what it said helps.
 
 The API is `GET /api/firewalls` (what can be added, and each one's address, interval, state and
 whether a token is saved, never the token, and how its alarms are doing), `POST /api/settings/firewalls`
-(`id`, and any of `on`, `alarms`, `url`, `token`, `minutes` and `remove`) and `POST /api/firewalls/test` (`id`, and a `url` and
+(`id`, and any of `on`, `alarms`, `url`, `token`, `minutes` and `remove`; for `"id":"opnsense"`, `on`, `url`, `key`, `secret`, `verify` and `remove`) and `POST /api/firewalls/test` (`id`, and a `url` and
 `token` to try instead of the saved ones; 429 within ten seconds of the last).
 
 ### Checks on your network: before and after a change, segmentation, address pools

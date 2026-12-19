@@ -266,6 +266,7 @@ public class FirewallaTests
     public async Task Test_connection_counts_boxes_and_devices_uses_the_saved_login_when_none_is_typed_and_saves_nothing()
     {
         using var app = new BamfApp();
+        LanWatch.Api.FirewallEndpoints.ForgetLastTest();          // the limit of one every ten seconds is shared by every test that tries a login
         var c = app.Client();
         var f = new Fake();
         var g = app.Services.GetRequiredService<FirewallaGear>();

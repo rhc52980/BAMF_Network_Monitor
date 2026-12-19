@@ -22,12 +22,24 @@ public sealed partial class NetworkGear
     private readonly List<GearEvent> _pendingThreats = new();
     private static readonly TimeSpan ThreatEvery = TimeSpan.FromMinutes(10);
 
-    /// <summary>The OPNsense firewall to read: the one Router import already has the API key for. Null when there isn't one.</summary>
+    /// <summary>
+    /// The OPNsense firewall to read: the one saved under Firewalls, else the one Router import already has the API key for, so an
+    /// install that has given BAMF its OPNsense login in appsettings.json doesn't have to give it again. A login saved under Firewalls
+    /// wins, and while its switch is off nothing is read. Null when there is none.
+    /// </summary>
     public OpnSenseGear.Settings? OpnSenseSettings()
     {
+        if (OpnSenseSavedLogin() is { } saved) return _store.GetSetting("firewallOpnOn") == "true" ? saved : null;
         var cfg = _config.GetSection("Bamf:RouterImport");
         if (!(cfg["Kind"] ?? "").Trim().Equals("opnsense", StringComparison.OrdinalIgnoreCase) || string.IsNullOrWhiteSpace(cfg["Url"])) return null;
         return new OpnSenseGear.Settings((cfg["Url"] ?? "").Trim().TrimEnd('/'), cfg["ApiKey"] ?? "", cfg["ApiSecret"] ?? "", cfg.GetValue("VerifyCertificate", false));
+    }
+
+    /// <summary>The login saved under Firewalls, whether or not its switch is on; null when none is saved. For trying it and for showing it.</summary>
+    public OpnSenseGear.Settings? OpnSenseSavedLogin()
+    {
+        var url = (_store.GetSetting("firewallOpnUrl") ?? "").Trim();
+        return url == "" ? null : new OpnSenseGear.Settings(url, _store.GetSetting("firewallOpnKey") ?? "", _store.GetSetting("firewallOpnSecret") ?? "", _store.GetSetting("firewallOpnVerify") == "true");
     }
 
     /// <summary>Networks the gateway lists devices on that BAMF doesn't scan and you haven't added: a /24 around each, with how many devices.</summary>

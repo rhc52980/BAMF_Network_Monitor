@@ -90,6 +90,37 @@ public sealed class OpnSenseGear
     /// <summary>Swapped out by tests, to stand in for the firewall.</summary>
     internal HttpMessageHandler? Handler { get; set; }
 
+    public sealed record TestResult(int Hosts, int Gateways);
+
+    /// <summary>The firewall's address as it will be used (its web page, nothing after the address), or an error to show.</summary>
+    public static (string? Url, string? Error) CleanUrl(string text)
+    {
+        text = (text ?? "").Trim().TrimEnd('/');
+        if (text.Length > 300 || !Uri.TryCreate(text, UriKind.Absolute, out var u) || (u.Scheme != Uri.UriSchemeHttp && u.Scheme != Uri.UriSchemeHttps) || u.Host == "")
+            return (null, "Enter the address of the firewall's web page, like https://192.168.1.1.");
+        if (u.UserInfo != "") return (null, "Leave the login out of the address: the API key and secret go in their own boxes.");
+        return ($"{u.Scheme}://{u.Authority}", null);
+    }
+
+    /// <summary>An API key or secret as it will be used: it goes in a header, so nothing that could end one.</summary>
+    public static (string? Value, string? Error) CleanLogin(string text, string what)
+    {
+        text = (text ?? "").Trim();
+        if (text == "" || text.Length > 300 || text.Any(c => char.IsWhiteSpace(c) || char.IsControl(c)))
+            return (null, $"That doesn't look like an API {what}. Copy it again from the file OPNsense gave you when you made the key.");
+        return (text, null);
+    }
+
+    /// <summary>Tries a login without saving it: how many devices its ARP table lists, and how many internet connections (gateways) it has, where it says.</summary>
+    public async Task<TestResult> Test(Settings s, CancellationToken ct)
+    {
+        var hosts = await ReadHosts(s, ct);
+        var gateways = 0;
+        try { gateways = (await ReadGateway(s, ct)).Wans?.Count ?? 0; }
+        catch (InvalidOperationException) { /* gateway status is optional: only the internet-connection events need it */ }
+        return new TestResult(hosts.Count, gateways);
+    }
+
     private HttpClient Client(Settings s)
     {
         HttpClient http;
