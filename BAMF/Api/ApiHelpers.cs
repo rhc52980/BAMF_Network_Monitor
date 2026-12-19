@@ -23,9 +23,9 @@ internal static class ApiHelpers
         !string.IsNullOrEmpty(token) && ctx.Request.Path.StartsWithSegments("/api/hooks") &&
         (CryptographicEquals(ctx.Request.Headers["X-BAMF-Token"].ToString(), token) || CryptographicEquals(ctx.Request.Query["token"].ToString(), token));
 
-    // What the sign-in page needs, open to anyone.
+    // What the sign-in page needs, open to anyone, and /health, which says only that BAMF is up.
     internal static bool OpenPath(PathString p) =>
-        p == "/signin" || p == "/api/signin" || p == "/api/signout" || p == "/fonts.css" || p == "/bamf-logo.svg" || p == "/bamf-icon.svg"
+        p == "/health" || p == "/signin" || p == "/api/signin" || p == "/api/signout" || p == "/fonts.css" || p == "/bamf-logo.svg" || p == "/bamf-icon.svg"
         || p.StartsWithSegments("/fonts")
         // The home-screen icon and its manifest, which a phone fetches without the sign-in cookie.
         || p == "/manifest.webmanifest" || p == "/apple-touch-icon.png" || p == "/icon-192.png" || p == "/icon-512.png" || p == "/icon-maskable-512.png";
