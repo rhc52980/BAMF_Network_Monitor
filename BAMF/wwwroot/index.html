@@ -1211,6 +1211,13 @@
             </span>
             <span class="set-field"><button type="button" class="arp-toggle" id="fwAlarms" aria-label="Read Firewalla's security alarms" aria-pressed="false"><span class="pill"></span><span class="tstate"></span></button></span>
           </label>
+          <label class="set-row">
+            <span class="set-label">Device names
+              <span class="set-hint">Uses the names you gave your devices in the Firewalla app as the name BAMF shows for a device that has none of its own: after a name you set here and after the name the device calls itself, and never in place of either. It matches by MAC address, so it works for devices on networks BAMF scans itself, and doesn't need <em>Devices on other networks</em>. A name from Router import, if you use it, wins. <em>Use as names for unnamed devices</em> under Names from your router copies them into BAMF's own names. Switch this off and they go.</span>
+              <span class="set-hint" id="fwNameStatus"></span>
+            </span>
+            <span class="set-field"><button type="button" class="arp-toggle" id="fwNames" aria-label="Use Firewalla's device names" aria-pressed="false"><span class="pill"></span><span class="tstate"></span></button></span>
+          </label>
           <label class="set-row set-stack">
             <span class="set-label">Address and token
               <span class="set-hint">The address you sign in to MSP with, like <code>https://mydomain.firewalla.net</code>. In MSP, open your account name, MSP Settings, MSP API, Create New Token, and choose <em>Read Only</em>. The token is kept like a webhook's: never shown again, and not in the settings export.</span>
@@ -1316,7 +1323,8 @@
         <div class="set-card-title">Names from your router</div>
         <p class="modal-help">Your router knows most devices by the name they asked for, or one you gave them in its own pages.
           With <span class="mono">Bamf:RouterImport</span> set in appsettings.json (OpenWrt, OPNsense, pfSense or UniFi), BAMF
-          reads that list every hour and uses it for any device with no other name.</p>
+          reads that list every hour and uses it for any device with no other name. A Firewalla added under Firewalls can
+          supply names the same way, with its <em>Device names</em> switch.</p>
         <div class="set-hint" id="routerStatus"></div>
         <div class="modal-actions" style="justify-content:flex-start">
           <button type="button" class="toggle" id="routerRun">Import now</button>

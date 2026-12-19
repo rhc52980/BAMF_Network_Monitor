@@ -55,6 +55,9 @@ public static class WifiQuality
     public static bool Weak(int? dbm) => dbm is < -75;
 }
 
+/// <summary>The name a firewall or gateway has for a device, by MAC: what the person called it in that firewall's own app.</summary>
+public sealed record GearName(string Source, string Mac, string Name, string Ip);
+
 /// <summary>A device a gateway or router knows about, on any network it routes: the address and MAC it holds for it, and the name it has.</summary>
 public sealed record GearHost(string Source, string Mac, string Ip, string Name, string Vendor);
 

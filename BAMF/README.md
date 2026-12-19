@@ -4734,6 +4734,18 @@ back online or offline (BAMF alerts on devices itself), video, gaming and porn a
 content filtering, not security), and bandwidth and data-plan alarms. Firewalla doesn't say whether
 it stopped what it saw, so the alert says it raised an alarm and claims nothing about blocking.
 
+**Device names** (a switch of its own, off until you switch it on) uses the names you gave your devices
+in the Firewalla app as the name BAMF shows for a device that has none of its own. It works for devices on
+networks BAMF **scans itself**, which is the usual single-network home and BAMF running on the Firewalla
+itself, and needs no network added under Devices on other networks: the names are matched to BAMF's own
+device records by MAC address, so nothing is duplicated and BAMF's own scan stays the source of truth for what
+is online and at which address. They are the same kind of name as the ones from Router import: shown after a
+name you set and after the name the device calls itself, never in place of either, and a name from Router
+import wins if you use both. **Use as names for unnamed devices** under *Names from your router* copies them into
+BAMF's own names. A name that is only the device's address or MAC, or "Unknown", is not a name and is skipped.
+Switch it off, switch Firewalla off or remove it, and the names it supplied go; a name you set, or one you
+copied across, stays. A VPN client, which has no MAC address, has none to match.
+
 BAMF asks every five minutes by default (one, five or fifteen), because Firewalla names no
 rate limit; after a failure it waits a whole interval before trying again, and a read that fails
 never makes every device look offline. **Test connection** tries an address and token without
@@ -4746,7 +4758,7 @@ differently, the card shows the error. An issue with what it said helps.
 
 The API is `GET /api/firewalls` (what can be added, and each one's address, interval, state and
 whether a token is saved, never the token, and how its alarms are doing), `POST /api/settings/firewalls`
-(`id`, and any of `on`, `alarms`, `url`, `token`, `minutes` and `remove`; for `"id":"opnsense"`, `on`, `url`, `key`, `secret`, `verify` and `remove`) and `POST /api/firewalls/test` (`id`, and a `url` and
+(`id`, and any of `on`, `alarms`, `names`, `url`, `token`, `minutes` and `remove`; for `"id":"opnsense"`, `on`, `url`, `key`, `secret`, `verify` and `remove`) and `POST /api/firewalls/test` (`id`, and a `url` and
 `token` to try instead of the saved ones; 429 within ten seconds of the last).
 
 ### Checks on your network: before and after a change, segmentation, address pools

@@ -111,7 +111,7 @@ async function loadRouterImport() {
 function renderRouterImport(st) {
   const named = hosts.filter(h => h.routerName).length;
   $("routerStatus").textContent = !st.enabled
-    ? "Not set up. Add Bamf:RouterImport to appsettings.json; the README has an example for each router."
+    ? (named ? `${named} device${named === 1 ? " has" : "s have"} a name from Firewalla or an earlier import. ` : "") + "Router import isn't set up: add Bamf:RouterImport to appsettings.json; the README has an example for each router."
     : `${st.kind} at ${st.host}` + (st.lastRun ? ` · last read ${fmtAgo(st.lastRun)}` : " · not read yet")
       + (st.error ? ` · failed: ${st.error}` : st.lastRun ? ` · ${st.count} named device${st.count === 1 ? "" : "s"}, ${named} of them seen by BAMF` : "");
   $("routerRun").disabled = !st.enabled;
@@ -3025,6 +3025,9 @@ function renderFirewalla(f, src) {
   $("fwStatus").textContent = !src.on ? "Off." : waitingOn ? "On, but waiting: switch on Devices on other networks above." :
     src.detail ? `${src.state === "error" ? "Problem: " : "On. "}${src.detail}${src.at ? " · " + fmtAgo(src.at) : ""}` : "On.";
   $("fwOn").title = src.url && src.hasToken ? "" : "Give it the address and the token first";
+  setToggleState($("fwNames"), !!src.names);
+  $("fwNameStatus").textContent = !src.names ? "Off." : !src.on ? "On, but waiting: switch Firewalla on above." :
+    src.nameDetail ? `${src.nameState === "error" ? "Problem: " : "On. "}${src.nameDetail}${src.nameAt ? " · " + fmtAgo(src.nameAt) : ""}` : "On.";
   setToggleState($("fwAlarms"), !!src.alarms);
   $("fwAlarmStatus").textContent = !src.alarms ? "Off." : !src.on ? "On, but waiting: switch Firewalla on above." : !f.alertsOn ? "On, but waiting: switch on Gateway events and tick Threats above." :
     src.alarmDetail ? `${src.alarmState === "error" ? "Problem: " : "On. "}${src.alarmDetail}${src.alarmAt ? " · " + fmtAgo(src.alarmAt) : ""}` : "On.";
@@ -3072,6 +3075,10 @@ $("fwSave").onclick = async () => {
 $("fwOn").onclick = () => {
   const on = !fwHas("firewalla", "on");
   postFirewalls("/api/settings/firewalls", { id: "firewalla", on }, on ? "Reading\u2026" : "", on ? "Reading Firewalla" : "Firewalla switched off");
+};
+$("fwNames").onclick = () => {
+  const on = !fwHas("firewalla", "names");
+  postFirewalls("/api/settings/firewalls", { id: "firewalla", names: on }, "", on ? "Using Firewalla's device names" : "Firewalla's names taken back");
 };
 $("fwAlarms").onclick = () => {
   const on = !fwHas("firewalla", "alarms");

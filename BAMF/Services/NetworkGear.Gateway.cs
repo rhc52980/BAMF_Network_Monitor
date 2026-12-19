@@ -18,6 +18,15 @@ public sealed partial class NetworkGear
     internal OpnSenseGear Opn { get; } = new();
 
     private readonly Dictionary<long, List<(string Mac, string Ip)>> _lastArp = new();
+    private readonly Dictionary<string, string> _lastNames = new();      // what each firewall's names last said, so an unchanged list isn't written again
+
+    /// <summary>Takes back the names a firewall supplied and forgets what they were, so switching them on again writes them afresh.</summary>
+    public int TakeBackNames(string id)
+    {
+        _lastNames.Remove(id);
+        Forget(id + ":names");
+        return _store.ForgetSourceNames(id);
+    }
     private List<GearHost> _gatewayHosts = new();
     private readonly List<GearEvent> _pendingThreats = new();
     private static readonly TimeSpan ThreatEvery = TimeSpan.FromMinutes(10);
@@ -130,7 +139,7 @@ public sealed partial class NetworkGear
         // ----- the firewalls set up under Firewalls (Firewalla, and whatever comes after it): the devices each lists as online
         foreach (var src in _sources)
         {
-            if (!src.Enabled) { Forget(src.Id); Forget(src.Id + ":alarms"); continue; }
+            if (!src.Enabled) { Forget(src.Id); Forget(src.Id + ":alarms"); Forget(src.Id + ":names"); continue; }
             // Its devices are only used for networks read from the gateway.
             if (vlans)
             {
@@ -160,6 +169,28 @@ public sealed partial class NetworkGear
                 catch (Exception ex) { Set(src.Id + ":alarms", src.Name + " alarms", "error", Why(ex)); }
             }
             else Forget(src.Id + ":alarms");
+
+            // Its names for devices go in where a router's do: the name of a device with none of its own, and never in place of one you set.
+            if (src.WantsNames)
+            {
+                try
+                {
+                    var n = await src.ReadNames(ct);
+                    if (n is not null)
+                    {
+                        var key = string.Join("|", n.OrderBy(x => x.Mac, StringComparer.Ordinal).Select(x => x.Mac + "=" + x.Name));
+                        if (!_lastNames.TryGetValue(src.Id, out var before) || before != key)
+                        {
+                            _store.SaveSourceNames(n.Select(x => (x.Mac, x.Name, x.Ip)), src.Id);      // only when they changed: the list is re-read from memory every minute
+                            _lastNames[src.Id] = key;
+                        }
+                        Set(src.Id + ":names", src.Name + " names", "ok", Plural(n.Count, "device name"));
+                    }
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+                catch (Exception ex) { Set(src.Id + ":names", src.Name + " names", "error", Why(ex)); }
+            }
+            else { Forget(src.Id + ":names"); _lastNames.Remove(src.Id); }
         }
 
         // ----- any router over SNMP: its ARP table, as of its last read

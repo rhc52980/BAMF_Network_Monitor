@@ -38,4 +38,14 @@ public interface IGatewaySource
     /// the interval and for failing.
     /// </summary>
     Task<List<GearEvent>?> ReadAlarms(CancellationToken ct) => Task.FromResult<List<GearEvent>?>(null);
+
+    /// <summary>Whether the person asked for this source's names for devices. Separate from reading its devices: names are used for devices BAMF scans itself, on any network.</summary>
+    bool WantsNames => false;
+
+    /// <summary>
+    /// The name it has for each device it lists, online or not, by MAC. BAMF shows one as the name of a device that has none of its own,
+    /// after a name you set and the name the device calls itself, and never replaces either. Null when names aren't asked for. Same rules
+    /// as ReadHosts for the interval and for failing.
+    /// </summary>
+    Task<List<GearName>?> ReadNames(CancellationToken ct) => Task.FromResult<List<GearName>?>(null);
 }
