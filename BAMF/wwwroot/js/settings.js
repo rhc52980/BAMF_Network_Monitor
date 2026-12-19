@@ -1702,6 +1702,7 @@ async function loadSettings() {
   loadDnsFilter();
   loadGear();
   loadFirewalls();
+  loadOui();
   loadChecks();
   if (typeof e.takeoverAlert === "boolean") takeoverAlert = e.takeoverAlert;
   if (typeof e.dnsWatch === "boolean") dnsWatch = e.dnsWatch;
@@ -2960,6 +2961,38 @@ $("setGearRun").onclick = () => postGear("/api/gear/run", null, "Reading\u2026",
 $("setGearUnifiForget").onclick = async () => {
   if (!confirm("Forget the controller's address and password? What it drew on the Map, and its Wi-Fi and health readings, go with it. Anything you recorded yourself stays.")) return;
   if (await postGear("/api/settings/gear", { unifiUrl: "", unifiUser: "", unifiSecret: "", unifiSite: "", unifiVerify: false }, "", "Forgotten")) $("setGearUnifiSecret").value = "";
+};
+
+// ---- Settings → System → Vendor names ----
+let ouiCache = null;
+async function loadOui() {
+  try { const r = await fetch("/api/oui"); if (r.ok) ouiCache = await r.json(); } catch { /* keep what it had */ }
+  renderOui();
+}
+function ouiLine(o) {
+  if (!o) return "";
+  if (o.busy) return "Downloading\u2026";
+  const failed = o.lastError ? ` The last try${o.lastAttempt ? " " + fmtAgo(o.lastAttempt) : ""} failed: ${o.lastError}` : "";
+  if (o.source === "registry") return `${o.entries.toLocaleString()} vendors, fetched ${o.updatedAt ? fmtAgo(o.updatedAt) : "earlier"}.${failed}`;
+  return `Only the short built-in list of ${o.entries} vendors so far. ${o.auto ? "BAMF is fetching the full list in the background and tries again if that fails." : "Automatic download is off: press Refresh now to fetch the full list."}${failed}`;
+}
+function renderOui() {
+  if (!$("setOuiStatus")) return;
+  $("setOuiStatus").textContent = ouiLine(ouiCache);
+}
+$("setOuiRefresh").onclick = async () => {
+  const btn = $("setOuiRefresh");
+  btn.disabled = true; $("setOuiStatus").textContent = "Downloading\u2026";
+  try {
+    const r = await fetch("/api/oui/refresh", { method: "POST" });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { toast(d.error || "Couldn't do that"); }
+    else {
+      ouiCache = d;
+      toast(d.lastError && d.source !== "registry" ? "Couldn't download the vendor names" : d.lastError ? "Couldn't download a newer list" : `Vendor names updated: ${d.entries.toLocaleString()} vendors`);
+    }
+  } catch (e) { console.error(e); toast("Couldn't do that - see the server log"); }
+  btn.disabled = false; renderOui();
 };
 
 // ---- Settings → Your network → Firewalls ----

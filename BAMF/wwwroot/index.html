@@ -1510,6 +1510,13 @@
           </span>
           <span class="set-field"><button type="button" class="arp-toggle" id="setUpd" aria-pressed="false"><span class="pill"></span><span class="tstate"></span></button></span>
         </label>
+        <div class="set-row">
+          <span class="set-label">Vendor names
+            <span class="set-hint">The names that go with a device's MAC address (Apple, Ubiquiti, Sonos) come from the IEEE's public list, downloaded in the background and kept next to the database, so a new container keeps it. A download that fails is tried again, and a list over 30 days old is fetched again. Switch it off for good with <code>AutoDownloadOui</code> in appsettings.json; the button still works.</span>
+            <span class="set-hint" id="setOuiStatus"></span>
+          </span>
+          <span class="set-field"><button type="button" class="toggle" id="setOuiRefresh">Refresh now</button></span>
+        </div>
       </div>
       <div class="set-card" id="heartbeatCard">
         <div class="set-card-title">Heartbeat</div>

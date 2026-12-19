@@ -4,72 +4,179 @@ namespace LanWatch.Services;
 /// Resolves MAC address prefixes (OUI) to vendor names.
 ///
 /// Load order:
-///   1. oui.csv next to the exe (the IEEE registry), if present.
-///   2. Otherwise a small built-in table is used immediately, and - unless
-///      Bamf:AutoDownloadOui is false - the full IEEE list is downloaded in
-///      the background from https://standards-oui.ieee.org/oui/oui.csv and
-///      saved for future startups. Vendors on existing hosts fill in on the
-///      next scan after the download completes.
+///   1. oui.csv (the IEEE registry) in the folder the database is in, which is the folder of the exe on a Windows or Linux
+///      install and /data in a container, so it survives a new container. A copy left next to the exe by an older BAMF is
+///      moved there the first time.
+///   2. Otherwise a small built-in table is used straight away, and - unless Bamf:AutoDownloadOui is false - the full
+///      list is downloaded in the background from https://standards-oui.ieee.org/oui/oui.csv. Vendors on existing hosts
+///      fill in on the next scan after it arrives.
+///
+/// A download that fails is tried again after a minute, five, fifteen and sixty, then once a day while it keeps failing; a
+/// registry more than 30 days old is fetched again. A new file is only kept once it has been read back, so a failed or broken
+/// download never replaces a good one. "Refresh now" in Settings tries once whatever AutoDownloadOui says: it is the person's
+/// own request.
 /// </summary>
-public class OuiLookup
+public class OuiLookup : IDisposable
 {
+    /// <summary>What Settings shows: where the names come from, how many, when, and how the last try went.</summary>
+    public sealed record Status(string Source, int Entries, string? UpdatedAt, string? LastAttempt, string? LastError, bool Busy, bool Auto);
+
     private const string OuiUrl = "https://standards-oui.ieee.org/oui/oui.csv";
+    internal static readonly TimeSpan MaxAge = TimeSpan.FromDays(30);
+    private static readonly TimeSpan[] DefaultRetryDelays = { TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(60) };
+    private static readonly TimeSpan CheckEvery = TimeSpan.FromHours(24);
 
     private Dictionary<string, string> _map;   // reference-swapped atomically
     private readonly string _csvPath;
+    private readonly bool _auto;
     private readonly ILogger<OuiLookup> _log;
-    private readonly IHttpClientFactory _httpFactory;
+    /// <summary>Fetches the registry's text. Tests swap it for a stand-in for the registry's server.</summary>
+    internal Func<CancellationToken, Task<string>> Fetch { get; set; }
+    private readonly TimeSpan[] _retryDelays;
+    private readonly SemaphoreSlim _busy = new(1, 1);
+    private readonly CancellationTokenSource _stop = new();
+    private readonly object _lock = new();
+    private string _source = "built-in";
+    private DateTime? _updatedAt, _lastAttempt;
+    private string? _lastError;
 
-    public OuiLookup(ILogger<OuiLookup> log, IConfiguration config, IHttpClientFactory httpFactory)
+    public OuiLookup(ILogger<OuiLookup> log, IConfiguration config, IHttpClientFactory httpFactory) : this(log, config, httpFactory, true) { }
+
+    /// <summary>Tests give it a stand-in for the registry's server and short waits, and start it themselves.</summary>
+    internal OuiLookup(ILogger<OuiLookup> log, IConfiguration config, IHttpClientFactory? httpFactory, bool start, Func<CancellationToken, Task<string>>? fetch = null, TimeSpan[]? retryDelays = null)
     {
         _log = log;
-        _httpFactory = httpFactory;
-        _csvPath = Path.Combine(AppContext.BaseDirectory, "oui.csv");
+        _auto = config.GetValue("Bamf:AutoDownloadOui", true);
+        _retryDelays = retryDelays ?? DefaultRetryDelays;
+        Fetch = fetch ?? (async ct =>
+        {
+            var client = httpFactory!.CreateClient();
+            client.Timeout = TimeSpan.FromMinutes(2);
+            return await client.GetStringAsync(OuiUrl, ct);
+        });
+
+        // Next to the database: the exe's folder on a normal install, the data volume in a container.
+        var db = config["Bamf:DatabasePath"] ?? "bamf.db";
+        if (!Path.IsPathRooted(db)) db = Path.Combine(AppContext.BaseDirectory, db);
+        _csvPath = Path.Combine(Path.GetDirectoryName(db) ?? AppContext.BaseDirectory, "oui.csv");
+        MoveOldCopy();
 
         var fromFile = File.Exists(_csvPath) ? TryParseCsv(_csvPath) : null;
         if (fromFile is { Count: > 100 })
         {
-            _map = fromFile;
-            _log.LogInformation("Loaded {Count} OUI entries from oui.csv", fromFile.Count);
-            return;
+            _map = fromFile; _source = "registry"; _updatedAt = File.GetLastWriteTimeUtc(_csvPath);
+            _log.LogInformation("Loaded {Count} OUI entries from {Path}", fromFile.Count, _csvPath);
+        }
+        else
+        {
+            _map = new Dictionary<string, string>(BuiltIn);
+            _log.LogInformation("Using built-in OUI table ({Count} entries)", _map.Count);
         }
 
-        _map = new Dictionary<string, string>(BuiltIn);
-        _log.LogInformation("Using built-in OUI table ({Count} entries)", _map.Count);
-
-        if (config.GetValue("Bamf:AutoDownloadOui", true))
-            _ = DownloadRegistryAsync();
+        if (start) Start();
     }
 
-    private async Task DownloadRegistryAsync()
+    /// <summary>Begins the background work: fetch a missing or old registry, with retries, and look again once a day.</summary>
+    internal void Start() => _ = Task.Run(() => KeepFresh(_stop.Token));
+
+    public void Dispose() { _stop.Cancel(); _stop.Dispose(); }
+
+    /// <summary>An older BAMF kept oui.csv next to the exe. In a container that is not a folder that lasts, so a copy there is moved to where the database is.</summary>
+    private void MoveOldCopy()
     {
         try
         {
-            _log.LogInformation("Downloading IEEE OUI registry in the background...");
-            var client = _httpFactory.CreateClient();
-            client.Timeout = TimeSpan.FromMinutes(2);
-            var csv = await client.GetStringAsync(OuiUrl);
+            var old = Path.Combine(AppContext.BaseDirectory, "oui.csv");
+            if (Path.GetFullPath(old) == Path.GetFullPath(_csvPath) || File.Exists(_csvPath) || !File.Exists(old)) return;
+            Directory.CreateDirectory(Path.GetDirectoryName(_csvPath)!);
+            File.Copy(old, _csvPath);                       // the copy keeps the old file's time, so its age still counts
+            _log.LogInformation("Copied oui.csv to {Path}, where it will survive a new container", _csvPath);
+        }
+        catch (Exception ex) { _log.LogWarning("Couldn't copy oui.csv to {Path}: {Message}", _csvPath, ex.Message); }
+    }
+
+    public Status GetStatus()
+    {
+        lock (_lock)
+            return new Status(_source, _map.Count, _updatedAt?.ToString("o"), _lastAttempt?.ToString("o"), _lastError, _busy.CurrentCount == 0, _auto);
+    }
+
+    private bool Wanted()
+    {
+        if (!_auto) return false;
+        lock (_lock) return _source != "registry" || _updatedAt is null || DateTime.UtcNow - _updatedAt.Value > MaxAge;
+    }
+
+    private async Task KeepFresh(CancellationToken ct)
+    {
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                if (Wanted()) await DownloadWithRetries(ct);
+                await Task.Delay(CheckEvery, ct);
+            }
+        }
+        catch (OperationCanceledException) { /* shutting down */ }
+    }
+
+    private async Task DownloadWithRetries(CancellationToken ct)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            if (await TryDownload(ct)) return;
+            if (attempt >= _retryDelays.Length) return;      // tried the lot: the next look is tomorrow
+            _log.LogInformation("Trying the OUI registry again in {Wait}", _retryDelays[attempt]);
+            await Task.Delay(_retryDelays[attempt], ct);
+        }
+    }
+
+    /// <summary>One download now, whatever AutoDownloadOui says. Returns the status after it, or null if one is already running.</summary>
+    public async Task<Status?> RefreshNow(CancellationToken ct)
+    {
+        if (!await _busy.WaitAsync(0, ct)) return null;
+        _busy.Release();
+        await TryDownload(ct);
+        return GetStatus();
+    }
+
+    private async Task<bool> TryDownload(CancellationToken ct)
+    {
+        if (!await _busy.WaitAsync(0, ct)) return false;
+        try
+        {
+            lock (_lock) _lastAttempt = DateTime.UtcNow;
+            _log.LogInformation("Downloading IEEE OUI registry...");
+            var csv = await Fetch(ct);
 
             var tmp = _csvPath + ".tmp";
-            await File.WriteAllTextAsync(tmp, csv);
+            Directory.CreateDirectory(Path.GetDirectoryName(_csvPath)!);
+            await File.WriteAllTextAsync(tmp, csv, ct);
             var parsed = TryParseCsv(tmp);
             if (parsed is { Count: > 100 })
             {
                 File.Move(tmp, _csvPath, overwrite: true);
-                _map = parsed; // atomic reference swap; readers see old or new, never partial
+                lock (_lock) { _map = parsed; _source = "registry"; _updatedAt = DateTime.UtcNow; _lastError = null; }   // readers see the old map or the new one, never part of one
                 _log.LogInformation("OUI registry downloaded: {Count} vendors. Names fill in on the next scan.", parsed.Count);
+                return true;
             }
-            else
-            {
-                File.Delete(tmp);
-                _log.LogWarning("Downloaded OUI file didn't parse; keeping built-in table");
-            }
+            File.Delete(tmp);
+            Fail("What came back wasn't the vendor registry.");
+            return false;
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
-            _log.LogWarning("OUI registry download failed ({Message}); keeping built-in table. " +
-                            "You can place oui.csv next to the exe manually.", ex.Message);
+            Fail(ex.GetBaseException().Message);
+            return false;
         }
+        finally { _busy.Release(); }
+    }
+
+    private void Fail(string why)
+    {
+        lock (_lock) _lastError = why;
+        _log.LogWarning("OUI registry download failed ({Message}); keeping what BAMF has. You can place oui.csv next to the database manually.", why);
     }
 
     public string Lookup(string mac)
