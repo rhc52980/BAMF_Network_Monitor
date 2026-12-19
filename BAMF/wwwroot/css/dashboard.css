@@ -641,6 +641,10 @@
   .talker.fwt { grid-template-columns: minmax(90px, 1.2fr) 170px 1fr; }
   .talker.fwt .amt { white-space: nowrap; }
   @media (max-width: 560px) { .talker.fwt { grid-template-columns: 1fr auto; } .talker.fwt .fwt-bar { grid-column: 1 / -1; } }
+  .act-card h3 .fw-range { display: inline-flex; gap: 4px; margin-left: 12px; font-weight: 400; vertical-align: middle; }
+  .act-card h3 .fw-range[hidden] { display: none; }
+  .fw-range .toggle { min-height: 32px; padding: 4px 12px; }
+  .fw-range .toggle[aria-pressed="true"] { color: var(--text); border-color: var(--focus); background: var(--panel-2); font-weight: 500; }
   .talker .fwt-bar i { display: block; height: 100%; background: var(--led-on); opacity: .7; border-radius: 4px; }
   .talker .strip { display: flex; align-items: flex-end; gap: 1px; height: 22px; }
   .talker .strip i { flex: 1; background: var(--led-on); opacity: .7; min-height: 1px; border-radius: 1px 1px 0 0; }

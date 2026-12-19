@@ -90,6 +90,10 @@ public sealed class FirewallaGear : IGatewaySource
     public bool Totals => _store.GetSetting("firewallaTotals") == "true";
     public bool WantsTotals => Totals;
 
+    /// <summary>Whether to keep each day's last reading of the totals, for a week or a month on the card. Only with the totals on.</summary>
+    public bool TotalsHistory => _store.GetSetting("firewallaTotalsHistory") == "true";
+    public bool KeepsTotalsHistory => Totals && TotalsHistory;
+
     public int Minutes
     {
         get

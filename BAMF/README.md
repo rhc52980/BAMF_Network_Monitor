@@ -4817,9 +4817,22 @@ on networks BAMF scans itself and needs nothing under Devices on other networks.
 total, not a rate, so it has a card of its own and is never mixed into Top talkers, whose figures BAMF
 measures itself. A device is shown by BAMF's own name for it, then the name Firewalla has, then its
 address; one BAMF hasn't seen shows by Firewalla's name and can't be opened. Only the latest read is
-kept, not a history. The same device read serves the names and the totals, so asking for both is still
-one request an interval. Switch it off, switch Firewalla off or remove it, and the card and the report
-line go.
+kept, unless you also switch on the daily history below. The same device read serves the names and the
+totals, so asking for both is still one request an interval. Switch it off, switch Firewalla off or
+remove it, and the card and the report line go.
+
+**Daily history of the totals** (another switch, off until you switch it on, and only with Bandwidth
+totals on) keeps each day's last reading, so the card can show **24 hours, 7 days or 30 days** (the one
+you pick is remembered in that browser). Firewalla only counts a rolling 24 hours, so readings can't be
+added up; a day's figure is the last reading BAMF took that day, which covers the 24 hours up to then, and
+seven of them tile into a week. A day BAMF wasn't reading is a gap, never filled in with zero, and the
+card says how many days it has ("the 3 days kept so far", "Only 3 of the last 7 days have a reading"). A
+day is the server's own calendar day. A reading that says what the last one did isn't written again, so
+the first reading after midnight can't copy the day before. History starts when you switch it on and
+ages out with the history window (90 days unless you changed it). Switch it off and it stops recording
+and the card goes back to the last 24 hours; what was kept stays until it ages out, and is there again
+if you switch it back on. Removing Firewalla forgets it. It lives in its own table, so older databases
+need nothing done to them.
 
 BAMF asks every five minutes by default (one, five or fifteen), because Firewalla names no
 rate limit; after a failure it waits a whole interval before trying again, and a read that fails
@@ -4833,7 +4846,7 @@ differently, the card shows the error. An issue with what it said helps.
 
 The API is `GET /api/firewalls` (what can be added, and each one's address, interval, state and
 whether a token is saved, never the token, and how its alarms are doing), `POST /api/settings/firewalls`
-(`id`, and any of `on`, `alarms`, `names`, `totals`, `url`, `token`, `minutes` and `remove`; for `"id":"opnsense"`, `on`, `url`, `key`, `secret`, `verify` and `remove`), `GET /api/firewalls/totals` (the last 24 hours per device, busiest first), and `POST /api/firewalls/test` (`id`, and a `url` and
+(`id`, and any of `on`, `alarms`, `names`, `totals`, `totalsHistory`, `url`, `token`, `minutes` and `remove`; for `"id":"opnsense"`, `on`, `url`, `key`, `secret`, `verify` and `remove`), `GET /api/firewalls/totals` (the last 24 hours per device, busiest first; `?days=7` or `?days=30` adds up the days kept while the history is on and says `daysRecorded` and the first day, `since`; any other value is the last 24 hours), and `POST /api/firewalls/test` (`id`, and a `url` and
 `token` to try instead of the saved ones; 429 within ten seconds of the last).
 
 ### Checks on your network: before and after a change, segmentation, address pools

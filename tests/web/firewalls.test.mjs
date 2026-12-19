@@ -249,20 +249,21 @@ test("the totals row says it is a day's total, kept apart from Top talkers, and 
   assert.match(card, /rolling day's total, not a live rate/);
   assert.match(card, /doesn't need <em>Devices on other networks<\/em>/);
   assert.match(html, /id="fwTotalsCard" hidden/);
-  assert.match(html, /<h3>Bandwidth, last 24 hours<\/h3>/);
+  assert.match(html, /<span id="fwTotalsTitle">Bandwidth, last 24 hours<\/span>/);
   assert.match(readFileSync("BAMF/wwwroot/js/devices.js", "utf8"), /loadFwTotals\(\);/);
 });
 
 function activity(cache) {
-  const els = new Proxy({}, { get(t, id) { return t[id] ??= { id, hidden: false, textContent: "", innerHTML: "", children: [], style: {}, appendChild(c) { this.children.push(c); } }; } });
+  const els = new Proxy({}, { get(t, id) { return t[id] ??= { id, hidden: false, textContent: "", innerHTML: "", children: [], style: {}, appendChild(c) { this.children.push(c); },
+    buttons: ["1", "7", "30"].map(n => ({ dataset: { days: n }, pressed: null, setAttribute(k, v) { if (k === "aria-pressed") this.pressed = v; } })), querySelectorAll() { return this.buttons; } }; } });
   const act = readFileSync("BAMF/wwwroot/js/activity.js", "utf8");
   const core = readFileSync("BAMF/wwwroot/js/core.js", "utf8");
   const ctx = vm.createContext({ $: id => els[id], fwTotalsCache: cache, fmtAgo: () => "1 min ago", jumpToHost: () => {}, Math,
     document: { createElement: () => ({ className: "", innerHTML: "", style: {}, set onclick(f) { this._click = f; } }) } });
-  vm.runInContext([take(core, "function esc("), "const fmtBytes = " + core.match(/const fmtBytes = ([^\n]+)/)[1], take(act, "function renderFwTotalsCard("), "globalThis.render = renderFwTotalsCard;"].join(";\n"), ctx);
+  vm.runInContext([take(core, "function esc("), "const fmtBytes = " + core.match(/const fmtBytes = ([^\n]+)/)[1], take(act, "function fwSpanText("), take(act, "function renderFwTotalsCard("), "globalThis.render = renderFwTotalsCard;"].join(";\n"), ctx);
   return { els, render: () => ctx.render() };
 }
-const day = (extra = {}) => ({ enabled: true, at: "2026-12-19T12:00:00Z", count: 30, down: 5_000_000_000, up: 1_000_000_000,
+const day = (extra = {}) => ({ enabled: true, history: false, days: 1, daysRecorded: 0, since: null, at: "2026-12-19T12:00:00Z", count: 30, down: 5_000_000_000, up: 1_000_000_000,
   devices: [{ mac: "AA:BB:CC:00:00:01", hostId: 7, name: "Living room TV", ip: "192.168.1.11", down: 3_000_000_000, up: 200_000_000 },
             { mac: "AA:BB:CC:00:00:02", hostId: 0, name: "<b>Laptop</b>", ip: "", down: 500_000_000, up: 900_000_000 }], ...extra });
 
@@ -271,7 +272,7 @@ test("the Activity card is not there when totals are off and says it is waiting 
   assert.equal(a.els.fwTotalsCard.hidden, true);
   a = activity(null); a.render();
   assert.equal(a.els.fwTotalsCard.hidden, true);
-  a = activity({ enabled: true, at: null, count: 0, down: 0, up: 0, devices: [] }); a.render();
+  a = activity({ enabled: true, history: false, days: 1, at: null, count: 0, down: 0, up: 0, devices: [] }); a.render();
   assert.equal(a.els.fwTotalsCard.hidden, false);
   assert.match(a.els.fwTotalsSub.textContent, /Waiting for the first read from Firewalla/);
 });
@@ -290,6 +291,61 @@ test("the Activity card lists the busiest first, scaled to the busiest, says wha
   assert.match(rows[1].innerHTML, /&lt;b&gt;Laptop/);
   assert.match(a.els.fwTotalsNote.textContent, /busiest 2 of 30/);
   assert.match(a.els.fwTotalsNote.textContent, /Down is what the device received/);
+});
+
+test("the day chips only show while a history is kept, say which range is on, and the title follows it", () => {
+  let a = activity(day()); a.render();
+  assert.equal(a.els.fwTotalsRange.hidden, true);                                          // no history: the card is as it was
+  assert.equal(a.els.fwTotalsTitle.textContent, "Bandwidth, last 24 hours");
+  a = activity(day({ history: true, days: 7, daysRecorded: 7, since: "2026-12-13" })); a.render();
+  assert.equal(a.els.fwTotalsRange.hidden, false);
+  assert.deepEqual(a.els.fwTotalsRange.buttons.map(b => b.pressed), ["false", "true", "false"]);
+  assert.equal(a.els.fwTotalsTitle.textContent, "Bandwidth, last 7 days");
+  assert.match(a.els.fwTotalsSub.textContent, /^30 devices moved data in the last 7 days: /);
+  assert.doesNotMatch(a.els.fwTotalsNote.textContent, /Only \d+ of/);                      // a full span has nothing to apologise for
+});
+
+test("a span that isn't full yet says how many days it has, and a day nobody read is a gap, not zero", () => {
+  let a = activity(day({ history: true, days: 30, daysRecorded: 1, since: "2026-12-19" })); a.render();
+  assert.match(a.els.fwTotalsSub.textContent, /moved data in the 1 day kept so far: /);
+  assert.match(a.els.fwTotalsNote.textContent, /Only 1 of the last 30 days have a reading, the first from 2026-12-19; a day BAMF wasn't reading isn't counted\./);
+  a = activity(day({ history: true, days: 7, daysRecorded: 3, since: "2026-12-17" })); a.render();
+  assert.match(a.els.fwTotalsSub.textContent, /the 3 days kept so far/);
+});
+
+test("before the first day is kept the card says so and doesn't show an empty list", () => {
+  const a = activity(day({ history: true, days: 7, daysRecorded: 0, count: 0, down: 0, up: 0, devices: [] })); a.render();
+  assert.equal(a.els.fwTotalsCard.hidden, false);
+  assert.match(a.els.fwTotalsSub.textContent, /The history starts with the next reading\. Come back in a few days\./);
+  assert.equal(a.els.fwTotalsBody.children.length, 0);
+  assert.doesNotMatch(a.els.fwTotalsBody.innerHTML, /counted no traffic/);
+});
+
+test("the history row is a switch with a name, says it only counts days it was reading, and what the switch does", () => {
+  assert.match(card, /id="fwTotalsHistory"[^>]*aria-label="[^"]+"/);
+  assert.match(card, /a day BAMF wasn't reading stays a gap and is never filled in with zero/);
+  assert.match(card, /Needs Bandwidth totals/);
+  const act = readFileSync("BAMF/wwwroot/js/activity.js", "utf8");
+  assert.match(act, /localStorage\.setItem\(FW_DAYS_KEY/);                                // the chosen span is remembered
+  assert.match(act, /\/api\/firewalls\/totals\?days=/);
+  for (const n of ["1", "7", "30"]) assert.match(html, new RegExp(`data-days="${n}" aria-pressed=`));
+  assert.match(html, /id="fwTotalsRange" role="group" aria-label="[^"]+"/);
+});
+
+test("the history switch says how many days it has kept, and what it is waiting for", () => {
+  let r = run({ ...base, sources: [source({ totals: true })] }); r.render();
+  assert.equal(r.els.fwTotalsHistory.on, false);
+  assert.equal(r.els.fwTotalsHistoryStatus.textContent, "Off.");
+  r = run({ ...base, sources: [source({ totals: true, totalsHistory: true, totalsHistoryDays: 3 })] }); r.render();
+  assert.equal(r.els.fwTotalsHistory.on, true);
+  assert.equal(r.els.fwTotalsHistoryStatus.textContent, "On. 3 days kept so far.");
+  r = run({ ...base, sources: [source({ totals: true, totalsHistory: true, totalsHistoryDays: 1 })] }); r.render();
+  assert.equal(r.els.fwTotalsHistoryStatus.textContent, "On. 1 day kept so far.");
+  r = run({ ...base, sources: [source({ totals: true, totalsHistory: true, totalsHistoryDays: 0 })] }); r.render();
+  assert.match(r.els.fwTotalsHistoryStatus.textContent, /^On\. Nothing kept yet/);
+  r = run({ ...base, sources: [source({ totals: false, totalsHistory: true })] }); r.render();
+  assert.match(r.els.fwTotalsHistoryStatus.textContent, /switch on Bandwidth totals/);
+  assert.match(r.els.fwTotalsHistory.title, /Bandwidth totals first/);
 });
 
 // ---- pfSense
