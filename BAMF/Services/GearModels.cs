@@ -80,9 +80,10 @@ public sealed record GearHost(string Source, string Mac, string Ip, string Name,
 /// Something the gateway says happened. Kind is "threat" (its intrusion detection saw something; Blocked says whether it
 /// stopped it) or "wan" (an internet connection went down, came back, or traffic moved to another one). At is ISO 8601.
 /// BlockKnown is false when the source doesn't say whether it stopped what it saw (a Firewalla alarm doesn't), so BAMF
-/// doesn't claim either way.
+/// doesn't claim either way. Mac is the device it was about, when the source says, and Who how to name that device (BAMF's own
+/// name for it, with its address), so an alert can name it and a batch can be told to be about one device.
 /// </summary>
-public sealed record GearEvent(string Source, string At, string Kind, string Title, string Detail, bool Blocked = false, bool BlockKnown = true);
+public sealed record GearEvent(string Source, string At, string Kind, string Title, string Detail, bool Blocked = false, bool BlockKnown = true, string Mac = "", string Who = "");
 
 /// <summary>Everything a gateway reader returned in one read. Null Hosts or Events means that wasn't asked for, or can't be given.</summary>
 public sealed record GatewayRead(string Source, List<GearHost>? Hosts, List<GearEvent>? Threats, List<GearDevice>? Gateways);

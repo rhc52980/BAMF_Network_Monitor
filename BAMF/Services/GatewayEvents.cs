@@ -62,8 +62,10 @@ public static class GatewayEvents
             if (events.Count == 1) return ($"{who} raised an alarm: {events[0].Title}", events[0].Detail);
             var most = events.GroupBy(e => e.Title).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).Take(5)
                 .Select(g => $"{g.Count()} x {g.Key}").ToList();
+            var on = events.Select(e => e.Who).Where(w => w != "").Distinct().ToList();
             return ($"{who} raised {events.Count} alarms",
-                "Most often: " + string.Join("; ", most) + (events.GroupBy(e => e.Title).Count() > most.Count ? "; and others" : "") + ". Open its app for the details.");
+                "Most often: " + string.Join("; ", most) + (events.GroupBy(e => e.Title).Count() > most.Count ? "; and others" : "") + ". "
+                + (on.Count > 0 ? "About: " + string.Join(", ", on.Take(5)) + (on.Count > 5 ? $" and {on.Count - 5} more" : "") + ". " : "") + "Open its app for the details.");
         }
         var blocked = events.Count(e => e.Blocked);
         if (events.Count == 1)

@@ -294,13 +294,24 @@ public sealed partial class NetworkGear
 
     private async Task RaiseGatewayEvent(GearEvent e, CancellationToken ct) => await RaiseGatewayEvent(e.Kind, e.Title, e.Detail, e.At, ct);
 
-    private async Task RaiseGatewayEvent(string kind, string title, string detail, string at, CancellationToken ct)
+    /// <summary>
+    /// The one device a batch of events was all about, found by its MAC among the devices BAMF knows, so the alert is routed by that device's
+    /// tags like any other alert about one device; null when they were about several, or one BAMF hasn't seen, or the source doesn't say.
+    /// </summary>
+    internal long? DeviceOf(IReadOnlyList<GearEvent> events)
+    {
+        var macs = events.Select(e => e.Mac).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (macs.Count != 1 || macs[0] == "") return null;
+        return _store.GetAll().FirstOrDefault(h => !h.Forgotten && string.Equals(h.Mac, macs[0], StringComparison.OrdinalIgnoreCase))?.Id;
+    }
+
+    private async Task RaiseGatewayEvent(string kind, string title, string detail, string at, CancellationToken ct, long? hostId = null)
     {
         var alertKind = kind == "threat" ? "security" : "internet";
         _log.LogWarning("Gateway event: {Title}. {Detail}", title, detail);
         _store.AddAlert(alertKind, title, detail);
         _store.LogGearEvent(kind, title, at);
-        await _scanner.SendGenericAlert(title, detail, alertKind, ct);
+        await _scanner.SendGenericAlert(title, detail, alertKind, ct, hostId: hostId);
     }
 
     private async Task ApplyWan(List<GearDevice> gateways, HashSet<string> sourcesRead, CancellationToken ct)
@@ -342,8 +353,9 @@ public sealed partial class NetworkGear
         // Intrusion events and a firewall's alarms are told apart: "blocked" means something for one and nothing for the other.
         foreach (var kind in batch.GroupBy(e => e.BlockKnown).OrderByDescending(g => g.Key))
         {
-            var (title, detail) = GatewayEvents.Summarize(kind.ToList());
-            await RaiseGatewayEvent("threat", title, detail, DateTime.UtcNow.ToString("o"), ct);
+            var list = kind.ToList();
+            var (title, detail) = GatewayEvents.Summarize(list);
+            await RaiseGatewayEvent("threat", title, detail, DateTime.UtcNow.ToString("o"), ct, DeviceOf(list));
         }
     }
 
