@@ -2,6 +2,14 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.52.1",
+      "date": "2026-12-19",
+      "items": [
+        "Vendor names: the IEEE list is now kept next to the database (in /data in Docker), so a new container keeps it, and a failed download is tried again by itself after 1, 5, 15 and 60 minutes instead of waiting for a restart. A list over 30 days old is fetched again. Settings, System, Vendor names shows how many vendors BAMF has, when they were fetched and why the last try failed, with a Refresh now button.",
+        "Docker: the container's health check no longer reports a working BAMF as unhealthy once the dashboard has a password. It now asks a new /health address, open without a password, which says only that BAMF is up and can read its database."
+      ]
+    },
+    {
       "version": "2.52.0",
       "date": "2026-12-19",
       "items": [
