@@ -2986,6 +2986,9 @@ function renderFirewalls() {
   $("fwStatus").textContent = !src.on ? "Off." : waitingOn ? "On, but waiting: switch on Devices on other networks above." :
     src.detail ? `${src.state === "error" ? "Problem: " : "On. "}${src.detail}${src.at ? " · " + fmtAgo(src.at) : ""}` : "On.";
   $("fwOn").title = src.url && src.hasToken ? "" : "Give it the address and the token first";
+  setToggleState($("fwAlarms"), src.alarms);
+  $("fwAlarmStatus").textContent = !src.alarms ? "Off." : !src.on ? "On, but waiting: switch Firewalla on above." : !f.alertsOn ? "On, but waiting: switch on Gateway events and tick Threats above." :
+    src.alarmDetail ? `${src.alarmState === "error" ? "Problem: " : "On. "}${src.alarmDetail}${src.alarmAt ? " · " + fmtAgo(src.alarmAt) : ""}` : "On.";
 }
 async function postFirewalls(path, body, busy, ok) {
   if (busy) $("fwStatus").textContent = busy;
@@ -3012,6 +3015,11 @@ $("fwOn").onclick = () => {
   const src = fwCache && fwCache.sources.find(s => s.id === fwCurrentId());
   const on = !(src && src.on);
   postFirewalls("/api/settings/firewalls", { id: fwCurrentId(), on }, on ? "Reading\u2026" : "", on ? "Reading Firewalla" : "Firewalla switched off");
+};
+$("fwAlarms").onclick = () => {
+  const src = fwCache && fwCache.sources.find(s => s.id === fwCurrentId());
+  const on = !(src && src.alarms);
+  postFirewalls("/api/settings/firewalls", { id: fwCurrentId(), alarms: on }, "", on ? "Reading Firewalla's alarms" : "Alarms switched off");
 };
 $("fwTest").onclick = async () => {
   const body = { id: fwCurrentId() };

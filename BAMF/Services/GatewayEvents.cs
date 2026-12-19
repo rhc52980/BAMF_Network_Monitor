@@ -55,6 +55,16 @@ public static class GatewayEvents
     /// <summary>One alert for a batch of threat events: what was seen most, from where, and how many were stopped.</summary>
     public static (string Title, string Detail) Summarize(IReadOnlyList<GearEvent> events)
     {
+        // A source that doesn't say whether it stopped anything (Firewalla's alarms) is told as alarms it raised, with no claim about blocking.
+        if (events.Count > 0 && events.All(e => !e.BlockKnown))
+        {
+            var who = events[0].Source == "firewalla" ? "Firewalla" : "Your firewall";
+            if (events.Count == 1) return ($"{who} raised an alarm: {events[0].Title}", events[0].Detail);
+            var most = events.GroupBy(e => e.Title).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).Take(5)
+                .Select(g => $"{g.Count()} x {g.Key}").ToList();
+            return ($"{who} raised {events.Count} alarms",
+                "Most often: " + string.Join("; ", most) + (events.GroupBy(e => e.Title).Count() > most.Count ? "; and others" : "") + ". Open its app for the details.");
+        }
         var blocked = events.Count(e => e.Blocked);
         if (events.Count == 1)
             return ((blocked == 1 ? "Your gateway blocked a threat: " : "Your gateway detected a threat: ") + events[0].Title, events[0].Detail);

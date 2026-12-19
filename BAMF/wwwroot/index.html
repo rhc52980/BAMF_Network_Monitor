@@ -1204,6 +1204,13 @@
             </span>
             <span class="set-field"><button type="button" class="arp-toggle" id="fwOn" aria-label="Read Firewalla" aria-pressed="false"><span class="pill"></span><span class="tstate"></span></button></span>
           </label>
+          <label class="set-row">
+            <span class="set-label">Security alarms
+              <span class="set-hint">Firewalla's own alarms for security activity, abnormal or large uploads and open ports, sent as security alerts through your alert destinations, in a batch and at most one every ten minutes. A new or offline device, video, gaming and bandwidth alarms are left out: BAMF alerts on devices itself. Needs <em>Gateway events</em> above switched on with its <em>Threats</em> ticked. Alarms already there when you switch this on are history, not alerts.</span>
+              <span class="set-hint" id="fwAlarmStatus"></span>
+            </span>
+            <span class="set-field"><button type="button" class="arp-toggle" id="fwAlarms" aria-label="Read Firewalla's security alarms" aria-pressed="false"><span class="pill"></span><span class="tstate"></span></button></span>
+          </label>
           <label class="set-row set-stack">
             <span class="set-label">Address and token
               <span class="set-hint">The address you sign in to MSP with, like <code>https://mydomain.firewalla.net</code>. In MSP, open your account name, MSP Settings, MSP API, Create New Token, and choose <em>Read Only</em>. The token is kept like a webhook's: never shown again, and not in the settings export.</span>
