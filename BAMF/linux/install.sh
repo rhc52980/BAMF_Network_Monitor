@@ -36,6 +36,27 @@ trap cleanup EXIT
 step() { echo -e "\e[36m==> $*\e[0m"; }
 [ "$(id -u)" -eq 0 ] || { echo "Run as root (inside the container)."; exit 1; }
 
+# The program is built for the machine it will run on: a Raspberry Pi, or any other 64-bit ARM
+# board, needs an ARM build, and an x64 one would not start on it. This is checked first, before
+# anything is stopped, downloaded or changed, so a machine it can't build for is left as it was.
+rid_for() {
+    case "$1" in
+        x86_64|amd64)  echo "linux-x64" ;;
+        aarch64|arm64) echo "linux-arm64" ;;
+        *) return 1 ;;
+    esac
+}
+RID="$(rid_for "$(uname -m)")" || {
+    echo "BAMF's installer builds for 64-bit Intel/AMD (x86_64) and 64-bit ARM (aarch64). This machine is $(uname -m), which it can't build for." >&2
+    echo "A 32-bit Raspberry Pi OS is one of these: install the 64-bit one, or run BAMF in Docker." >&2
+    exit 1
+}
+# A 64-bit kernel can run a 32-bit system (some Raspberry Pi images do), and the 64-bit build won't run on that.
+if [ "$(getconf LONG_BIT 2>/dev/null || echo 64)" != "64" ]; then
+    echo "This is a 64-bit kernel with a 32-bit system on it, and BAMF needs a 64-bit system. Install the 64-bit OS, or run BAMF in Docker." >&2
+    exit 1
+fi
+
 resolve_source "${1:-}"
 DOTNET_DIR="/opt/dotnet"
 UNIT_SRC="$SRC_DIR/linux/bamf.service"  # resolved after resolve_source
@@ -97,7 +118,7 @@ fi
 # --- build ---
 step "Building (first build takes a few minutes)"
 cd "$SRC_DIR"
-dotnet publish -c Release -r linux-x64 -p:PublishSingleFile=true --self-contained true -o "$APP_DIR"
+dotnet publish -c Release -r "$RID" -p:PublishSingleFile=true --self-contained true -o "$APP_DIR"
 
 # --- restore config ---
 if [ -n "$CONFIG_BAK" ]; then
