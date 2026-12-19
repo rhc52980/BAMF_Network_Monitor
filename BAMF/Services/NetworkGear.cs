@@ -33,6 +33,7 @@ public sealed partial class NetworkGear : BackgroundService
     private readonly ILogger<NetworkGear> _log;
     private readonly SemaphoreSlim _busy = new(1, 1);
     private readonly Dictionary<string, SourceStatus> _status = new();
+    private readonly Dictionary<string, DateTime> _lastOk = new();
     private DateTime _lastSnmp = DateTime.MinValue;
     private readonly Dictionary<long, SnmpGear.Read> _lastSnmpRead = new();
 
@@ -84,12 +85,19 @@ public sealed partial class NetworkGear : BackgroundService
 
     private void Set(string id, string name, string state, string detail)
     {
-        lock (_status) _status[id] = new SourceStatus(id, name, state, detail, DateTime.UtcNow.ToString("o"));
+        lock (_status)
+        {
+            _status[id] = new SourceStatus(id, name, state, detail, DateTime.UtcNow.ToString("o"));
+            if (state == "ok") _lastOk[id] = DateTime.UtcNow;
+        }
     }
+
+    /// <summary>When a source's status last said it was fine. For a source read live each time (OPNsense), that is when it was last really read.</summary>
+    public DateTime? LastOk(string id) { lock (_status) return _lastOk.TryGetValue(id, out var at) ? at : null; }
 
     private void Forget(string idPrefix)
     {
-        lock (_status) foreach (var k in _status.Keys.Where(k => k.StartsWith(idPrefix)).ToList()) _status.Remove(k);
+        lock (_status) foreach (var k in _status.Keys.Where(k => k.StartsWith(idPrefix)).ToList()) { _status.Remove(k); _lastOk.Remove(k); }
     }
 
     /// <summary>Takes back what a feature made, when it's switched off.</summary>
