@@ -11,7 +11,8 @@ namespace LanWatch.Services;
 /// </summary>
 public partial class HostStore
 {
-    public sealed record AlertRow(long Id, string At, string Kind, string Title, string Detail);
+    /// <summary>One alert. HostId is the device it was about when it was about exactly one (0 when not), so the dashboard can open it and the device's history can list it.</summary>
+    public sealed record AlertRow(long Id, string At, string Kind, string Title, string Detail, long HostId = 0);
     public sealed record PortRow(int Port, string Service, string FirstSeen, string LastSeen, bool Open);
     public sealed record TrafficHour(string Hour, long Rx, long Tx);
 
@@ -49,17 +50,33 @@ public partial class HostStore
             );
             """;
         cmd.ExecuteNonQuery();
+
+        // Added in 2.55: which device an alert was about, when it was one. Alerts kept from before have none (0), and are read as they were.
+        var cols = new HashSet<string>();
+        using (var info = conn.CreateCommand())
+        {
+            info.CommandText = "PRAGMA table_info(alerts)";
+            using var r = info.ExecuteReader();
+            while (r.Read()) cols.Add(r.GetString(1));
+        }
+        if (!cols.Contains("host_id"))
+        {
+            using var alter = conn.CreateCommand();
+            alter.CommandText = "ALTER TABLE alerts ADD COLUMN host_id INTEGER NOT NULL DEFAULT 0";
+            alter.ExecuteNonQuery();
+        }
     }
 
     // ------------------------------------------------------------ alerts
 
-    public void AddAlert(string kind, string title, string detail)
+    public void AddAlert(string kind, string title, string detail, long hostId = 0)
     {
         lock (_lock)
         {
             using var conn = Open();
             using var cmd = conn.CreateCommand();
-            cmd.CommandText = "INSERT INTO alerts (at, kind, title, detail) VALUES ($at, $k, $t, $d)";
+            cmd.CommandText = "INSERT INTO alerts (at, kind, title, detail, host_id) VALUES ($at, $k, $t, $d, $h)";
+            cmd.Parameters.AddWithValue("$h", hostId);
             cmd.Parameters.AddWithValue("$at", DateTime.UtcNow.ToString("o"));
             cmd.Parameters.AddWithValue("$k", kind);
             cmd.Parameters.AddWithValue("$t", title.Length > 200 ? title[..200] : title);
@@ -86,12 +103,12 @@ public partial class HostStore
         {
             using var conn = Open();
             using var cmd = conn.CreateCommand();
-            cmd.CommandText = "SELECT id, at, kind, title, detail FROM alerts WHERE at >= $since ORDER BY id DESC LIMIT $n";
+            cmd.CommandText = "SELECT id, at, kind, title, detail, host_id FROM alerts WHERE at >= $since ORDER BY id DESC LIMIT $n";
             cmd.Parameters.AddWithValue("$since", (sinceUtc ?? DateTime.MinValue).ToString("o"));
             cmd.Parameters.AddWithValue("$n", limit);
             var list = new List<AlertRow>();
             using var r = cmd.ExecuteReader();
-            while (r.Read()) list.Add(new AlertRow(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4)));
+            while (r.Read()) list.Add(new AlertRow(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetInt64(5)));
             return list;
         }
     }
@@ -308,11 +325,19 @@ public partial class HostStore
             }
             using (var cmd = conn.CreateCommand())
             {
-                cmd.CommandText = "SELECT at, kind, title FROM alerts WHERE detail LIKE $ip OR detail LIKE $mac OR title LIKE $ip ORDER BY id DESC LIMIT 50";
+                // An alert that says which device it was about is that device's, exactly, and tells its detail; the others are found by the
+                // address or MAC in their words, as before.
+                cmd.CommandText = "SELECT at, kind, title, detail, host_id FROM alerts WHERE host_id = $h OR (host_id = 0 AND (detail LIKE $ip OR detail LIKE $mac OR title LIKE $ip)) ORDER BY id DESC LIMIT 50";
+                cmd.Parameters.AddWithValue("$h", hostId);
                 cmd.Parameters.AddWithValue("$ip", "%" + h.Ip + "%");
                 cmd.Parameters.AddWithValue("$mac", "%" + h.Mac + "%");
                 using var r = cmd.ExecuteReader();
-                while (r.Read()) items.Add((r.GetString(0), "alert:" + r.GetString(1), r.GetString(2)));
+                while (r.Read())
+                {
+                    var detail = r.GetString(3);
+                    var text = r.GetInt64(4) == hostId && detail != "" ? r.GetString(2) + ". " + (detail.Length > 240 ? detail[..240] + "…" : detail) : r.GetString(2);
+                    items.Add((r.GetString(0), "alert:" + r.GetString(1), text));
+                }
             }
         }
         return items.OrderByDescending(i => i.Item1).Take(limit).ToList();

@@ -309,7 +309,7 @@ public sealed partial class NetworkGear
     {
         var alertKind = kind == "threat" ? "security" : "internet";
         _log.LogWarning("Gateway event: {Title}. {Detail}", title, detail);
-        _store.AddAlert(alertKind, title, detail);
+        _store.AddAlert(alertKind, title, detail, hostId ?? 0);
         _store.LogGearEvent(kind, title, at);
         await _scanner.SendGenericAlert(title, detail, alertKind, ct, hostId: hostId);
     }
