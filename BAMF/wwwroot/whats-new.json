@@ -2,6 +2,14 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.53.0",
+      "date": "2026-12-19",
+      "items": [
+        "Firewalls: a Firewalla's names for your devices can now be used for the devices BAMF scans itself, with a Device names switch under Firewalls (off until you switch it on). They match by MAC address, so nothing is duplicated, and a device with a name of its own keeps it: a Firewalla name only shows for a device that has none, after a name you set and the name the device calls itself. It needs nothing under Devices on other networks, so it works for a single-network home, or BAMF running on the Firewalla itself.",
+        "Use as names for unnamed devices, under Names from your router, copies them into BAMF's own names. Switching Device names off takes back the names it supplied; names you set or copied stay."
+      ]
+    },
+    {
       "version": "2.52.1",
       "date": "2026-12-19",
       "items": [
