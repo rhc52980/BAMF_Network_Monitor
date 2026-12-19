@@ -321,6 +321,7 @@ Everything BAMF initiates on its own, and how it's protected:
 | One IPv6 ping to the all-nodes address on each scanned network | none | Every five minutes, with the IPv6 watch on |
 | A UPnP search (SSDP multicast) for an internet gateway | none | The health check, and daily with the port watch |
 | Reading devices' HTTPS certificates | TLS, trusting whatever is shown, because it's reading the certificate rather than relying on it | Daily with the certificate watch, and the health check |
+| Your pfSense firewall (the address you typed, on your own network) | **HTTP or HTTPS**, as you typed it; the certificate isn't checked unless you tick it, since firewalls are usually self-signed | Every minute, only if you add it under **Firewalls**, switch it on and switch on **Devices on other networks**: one read-only request for its ARP table, with your API key in a header. After a failure it waits five minutes, and fifteen when the key is refused. Nothing leaves your network |
 | Your OPNsense firewall (the address you typed, on your own network) | **HTTP or HTTPS**, as you typed it; the certificate isn't checked unless you tick it, since firewalls are usually self-signed | Every minute, only if you add it under **Firewalls**, switch it on and switch on **Devices on other networks** or **Gateway events**: read-only requests for its ARP table, its gateways and its intrusion detection alerts. Nothing leaves your network |
 | Your router, for device names | **HTTPS** if your `Url` uses it; the router's certificate isn't checked unless `VerifyCertificate` is true, since routers are usually self-signed | Hourly, only if `RouterImport` is set up |
 | Your MQTT broker, and other BAMF servers | whatever you configured | Only if set up |
@@ -4608,7 +4609,7 @@ network with nothing special on it is unchanged:
   like any other alert; each kind can be taken by one destination and not another. The
   Settings card lists the last few it told you about.
 
-**Where it reads from.** Four kinds of source, and a feature uses whichever can give it:
+**Where it reads from.** Five kinds of source, and a feature uses whichever can give it:
 
 - **A UniFi controller**: a Cloud Gateway, Dream Machine, Cloud Key or a classic
   controller. It gives all three. Give BAMF its address (the console's own, such as
@@ -4624,7 +4625,10 @@ network with nothing special on it is unchanged:
   holds every device on every network it routes) and **gateway events** (its gateway
   status, and the intrusion detection alerts it has logged, if Suricata is on). Its user
   needs the privileges for those pages.
-- **A Firewalla**, added under [Firewalls](#firewalls-a-firewalla-and-an-opnsense-firewall)
+- **A pfSense firewall**, added under [Firewalls](#firewalls-a-firewalla-an-opnsense-and-a-pfsense-firewall) or already
+  given to Router import (`Kind` `pfsense`), through the pfSense REST API package. It gives **other networks** (its ARP
+  table) only: it has no gateway connection state or intrusion alerts here, so no gateway events.
+- **A Firewalla**, added under [Firewalls](#firewalls-a-firewalla-an-opnsense-and-a-pfsense-firewall)
   and read through Firewalla's cloud service. It gives **other networks** (the devices it lists
   as online) and, for **Threats**, its security alarms; it has no gateway connection state, so
   it gives no connection-change events.
@@ -4693,15 +4697,38 @@ and the last few alerts told); `GET /api/hosts` lists a network read from the ga
 `scanModes` as `gateway`. `GET /api/hosts` gives each device `switchAuto` (`unifi`, `snmp` or empty
 for one you recorded) and `wifi` when there's a reading.
 
-### Firewalls: a Firewalla, and an OPNsense firewall
+### Firewalls: a Firewalla, an OPNsense and a pfSense firewall
 
 Under **Settings → Your network → Firewalls** you can add a firewall BAMF asks which
 devices it knows about, including ones on networks BAMF can't scan from where it runs, and
 what alarms it has raised.
 **Nothing is connected until you add one and switch it on**, and BAMF only ever reads: it
-never changes anything on the firewall. Two are here, **Firewalla** and **OPNsense**; the card is
+never changes anything on the firewall. Three are here, **Firewalla**, **OPNsense** and **pfSense**; the card is
 made so that others can follow, each with its own switch and login. UniFi and a router over SNMP
 keep their own settings (Network gear above, and Switches and routers), and are unchanged.
+
+**pfSense** is read over your own network, through the **pfSense REST API package**: a community add-on that
+you install on the firewall yourself (its own install guide is at pfrest.org). It is not part of pfSense and Netgate doesn't support it.
+Give BAMF the firewall's address (`https://192.168.1.1`) and an **API key** (System, REST API, Keys). **A key has the
+privileges of the user who makes it**, so make it as a user allowed only to read the ARP table, not as admin: the
+package gives each of its pages a privilege of its own. BAMF reads `GET /api/v2/diagnostics/arp_table`, which holds every
+device on every network the firewall routes, VLANs included, and uses it for the networks you add under **Devices on
+other networks** (which must be switched on), as it does an OPNsense's: a device is online while the table lists it,
+and an entry that isn't resolved yet (no MAC address) or that has only an IPv6 address is skipped. It gives devices
+and nothing else, with no alerts and no connection events. The key is kept like a webhook's: never shown again, not in
+the settings export, and not in the log. A firewall on a home network has a certificate it signed itself, so **check
+its certificate** is off until you tick it.
+
+**pfSense counts a wrong key against its login protection**, which blocks an address that keeps sending one. So when
+a read fails BAMF waits **five minutes** before it tries again, and when the key is refused (401 or 403) **fifteen**,
+and the card says what happened; a new address or key starts afresh, and **Test connection**, which only runs when you
+press it, doesn't start the wait. It is off until you switch it on, and **Remove pfSense** forgets it. A login already
+in `appsettings.json` under Router import (`Kind` `pfsense`) is used and shown here as such until you save one here,
+which then wins. Device names from its DHCP leases still come from Router import.
+
+**It was written from the package's published API reference (`pfrest.org`), and tried against a stand-in, not a
+real pfSense.** The field names are the ARP table's own (`ip_address`, `mac_address`, `hostname`); if a real answer
+reads differently the card shows the error.
 
 **OPNsense** is read over your own network, not through a cloud. Give it the firewall's address
 (`https://192.168.1.1`), and the API key and secret of a user: in OPNsense, open **System, Access,

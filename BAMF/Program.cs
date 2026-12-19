@@ -112,6 +112,8 @@ builder.Services.AddSingleton<AlertEscalation>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<AlertEscalation>());
 builder.Services.AddSingleton<FirewallaGear>();
 builder.Services.AddSingleton<IGatewaySource>(sp => sp.GetRequiredService<FirewallaGear>());
+builder.Services.AddSingleton<PfSenseGear>();
+builder.Services.AddSingleton<IGatewaySource>(sp => sp.GetRequiredService<PfSenseGear>());
 builder.Services.AddSingleton<NetworkGear>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<NetworkGear>());
 builder.Services.AddSingleton<SegmentationCheck>();

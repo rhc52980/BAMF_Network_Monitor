@@ -10,10 +10,31 @@ namespace LanWatch.Api;
 internal static class FirewallEndpoints
 {
     private const string OpnId = "opnsense";
+    private const string PfId = "pfsense";
     private static DateTime _lastTest = DateTime.MinValue;
 
     /// <summary>Lets the next Test connection through at once. For tests, which share the limit of one every ten seconds.</summary>
     internal static void ForgetLastTest() => _lastTest = DateTime.MinValue;
+
+    /// <summary>The pfSense entry: what is saved under Firewalls, or the login Router import already has, and what it last said.</summary>
+    private static object PfJson(HostStore store, NetworkGear gear, PfSenseGear pf)
+    {
+        var saved = pf.Saved();
+        var live = pf.Current();                                  // the saved one while its switch is on, else Router import's
+        var fromFile = saved is null && live is not null;
+        var shown = saved ?? live;
+        var on = fromFile || pf.On;
+        var status = gear.Statuses().FirstOrDefault(x => x.Id == PfId);
+        var waiting = on && pf.Enabled && status is null;
+        return new
+        {
+            id = PfId, name = "pfSense", configured = shown is not null, on, fromRouterImport = fromFile,
+            url = shown?.Url ?? "", hasKey = (shown?.Key ?? "") != "", verify = shown?.Verify ?? false,
+            state = status?.State ?? (waiting ? "waiting" : "off"),
+            detail = status?.Detail ?? (waiting && !store.GearVlansOn ? "Waiting for Devices on other networks to be switched on." : waiting ? "Not read yet." : ""),
+            at = status?.At,
+        };
+    }
 
     /// <summary>The OPNsense entry: what is saved under Firewalls, or the login Router import already has, and what it last said.</summary>
     private static object OpnJson(HostStore store, NetworkGear gear)
@@ -36,7 +57,7 @@ internal static class FirewallEndpoints
         };
     }
 
-    private static object Json(HostStore store, NetworkGear gear, FirewallaGear firewalla)
+    private static object Json(HostStore store, NetworkGear gear, FirewallaGear firewalla, PfSenseGear pf)
     {
         var status = gear.Statuses().FirstOrDefault(s => s.Id == firewalla.Id);
         var alarmStatus = gear.Statuses().FirstOrDefault(s => s.Id == firewalla.Id + ":alarms");
@@ -48,7 +69,7 @@ internal static class FirewallEndpoints
         var alarmsWaiting = firewalla.Enabled && firewalla.Alarms && alarmStatus is null;
         return new
         {
-            available = new[] { new { id = firewalla.Id, name = firewalla.Name }, new { id = OpnId, name = "OPNsense" } },
+            available = new[] { new { id = firewalla.Id, name = firewalla.Name }, new { id = OpnId, name = "OPNsense" }, new { id = PfId, name = "pfSense" } },
             // Devices are only used for networks read from the gateway, so that switch has to be on for a firewall to be read at all.
             devicesOn = store.GearVlansOn,
             // Alarms are sent as security alerts through Gateway events, so its threats switch has to be on too.
@@ -77,21 +98,23 @@ internal static class FirewallEndpoints
                     totalAt = totalStatus?.At,
                 },
                 OpnJson(store, gear),
+                PfJson(store, gear, pf),
             },
         };
     }
 
     public static void Map(WebApplication app)
     {
-        app.MapGet("/api/firewalls", (HostStore store, NetworkGear gear, FirewallaGear firewalla) => Results.Json(Json(store, gear, firewalla)));
+        app.MapGet("/api/firewalls", (HostStore store, NetworkGear gear, FirewallaGear firewalla, PfSenseGear pf) => Results.Json(Json(store, gear, firewalla, pf)));
 
         // What each device moved in the last 24 hours, as Firewalla counted it, for the card on Activity: the busiest first, each matched to BAMF's own record of the device.
         app.MapGet("/api/firewalls/totals", (HostStore store, FirewallaGear firewalla) => Results.Json(TotalsJson(store, firewalla)));
 
         // Any of it can be left out. The token is only ever sent in; "" forgets it. Remove forgets all of it.
-        app.MapPost("/api/settings/firewalls", async (FirewallRequest body, HostStore store, NetworkGear gear, FirewallaGear firewalla, CancellationToken ct) =>
+        app.MapPost("/api/settings/firewalls", async (FirewallRequest body, HostStore store, NetworkGear gear, FirewallaGear firewalla, PfSenseGear pf, CancellationToken ct) =>
         {
-            if (body.Id == OpnId) return await SaveOpn(body, store, gear, firewalla, ct);
+            if (body.Id == OpnId) return await SaveOpn(body, store, gear, firewalla, pf, ct);
+            if (body.Id == PfId) return await SavePf(body, store, gear, firewalla, pf, ct);
             if (body.Id != firewalla.Id) return Results.BadRequest(new { error = "That firewall isn't one BAMF can read yet." });
 
             if (body.Remove == true)
@@ -100,7 +123,7 @@ internal static class FirewallEndpoints
                 store.SetSetting("firewallaOn", "false"); store.SetSetting("firewallaAlarms", "false"); store.SetSetting("firewallaNames", "false"); store.SetSetting("firewallaTotals", "false");
                 gear.TakeBackNames(firewalla.Id); gear.TakeBackTotals(firewalla.Id);
                 firewalla.Reset(); gear.ForgetSource(firewalla.Id);
-                return Results.Json(Json(store, gear, firewalla));
+                return Results.Json(Json(store, gear, firewalla, pf));
             }
 
             var changed = false;
@@ -165,16 +188,17 @@ internal static class FirewallEndpoints
             if (changed) { firewalla.Reset(); gear.ForgetSource(firewalla.Id); }
             // Switched on, or changed while on, reads at once so there is an answer to show.
             if (changed && firewalla.Enabled && (store.GearVlansOn || store.GearEventThreats || firewalla.Names || firewalla.Totals)) await gear.Refresh(true, ct);
-            return Results.Json(Json(store, gear, firewalla));
+            return Results.Json(Json(store, gear, firewalla, pf));
         });
 
         // Tries an address and token without saving them (an empty one uses the saved one), once every ten seconds at most.
-        app.MapPost("/api/firewalls/test", async (FirewallTestRequest body, NetworkGear gear, FirewallaGear firewalla, CancellationToken ct) =>
+        app.MapPost("/api/firewalls/test", async (FirewallTestRequest body, NetworkGear gear, FirewallaGear firewalla, PfSenseGear pf, CancellationToken ct) =>
         {
-            if (body.Id != firewalla.Id && body.Id != OpnId) return Results.BadRequest(new { error = "That firewall isn't one BAMF can read yet." });
+            if (body.Id != firewalla.Id && body.Id != OpnId && body.Id != PfId) return Results.BadRequest(new { error = "That firewall isn't one BAMF can read yet." });
             if (DateTime.UtcNow - _lastTest < TimeSpan.FromSeconds(10)) return Results.Json(new { error = "Just tried. Give it a moment." }, statusCode: 429);
             _lastTest = DateTime.UtcNow;
             if (body.Id == OpnId) return await TestOpn(body, gear, ct);
+            if (body.Id == PfId) return await TestPf(body, pf, ct);
             try
             {
                 var r = await firewalla.Test(body.Url, body.Token, ct);
@@ -205,16 +229,84 @@ internal static class FirewallEndpoints
         return new { enabled = true, at = (string?)snap.At, count = snap.Devices.Count, down = snap.Devices.Sum(d => d.DownBytes), up = snap.Devices.Sum(d => d.UpBytes), devices = rows.Cast<object>().ToArray() };
     }
 
+    // ------------------------------------------------------------ pfSense
+
+    private static async Task<IResult> SavePf(FirewallRequest body, HostStore store, NetworkGear gear, FirewallaGear firewalla, PfSenseGear pf, CancellationToken ct)
+    {
+        if (body.Remove == true)
+        {
+            foreach (var key in new[] { "firewallPfUrl", "firewallPfKey" }) store.SetSetting(key, "");
+            store.SetSetting("firewallPfVerify", "false"); store.SetSetting("firewallPfOn", "false");
+            pf.Reset(); gear.ForgetSource(PfId);
+            return Results.Json(Json(store, gear, firewalla, pf));
+        }
+        var changed = false;
+        if (body.Url is { } u)
+        {
+            if (u.Trim() == "") { store.SetSetting("firewallPfUrl", ""); store.SetSetting("firewallPfOn", "false"); }
+            else
+            {
+                var (clean, error) = PfSenseGear.CleanUrl(u);
+                if (clean is null) return Results.BadRequest(new { error });
+                store.SetSetting("firewallPfUrl", clean);
+            }
+            changed = true;
+        }
+        if (body.Key is { } k)
+        {
+            if (k.Trim() == "") { store.SetSetting("firewallPfKey", ""); store.SetSetting("firewallPfOn", "false"); }
+            else
+            {
+                var (clean, error) = PfSenseGear.CleanKey(k);
+                if (clean is null) return Results.BadRequest(new { error });
+                store.SetSetting("firewallPfKey", clean);
+            }
+            changed = true;
+        }
+        if (body.Verify is { } verify) { store.SetSetting("firewallPfVerify", verify ? "true" : "false"); changed = true; }
+        if (body.On is { } on)
+        {
+            if (on && ((store.GetSetting("firewallPfUrl") ?? "") == "" || (store.GetSetting("firewallPfKey") ?? "") == ""))
+                return Results.BadRequest(new { error = "Give it the address and the API key first." });
+            var was = store.GetSetting("firewallPfOn") == "true";
+            store.SetSetting("firewallPfOn", on ? "true" : "false");
+            if (on != was) changed = true;
+        }
+        // A new address or key starts afresh: whatever failed before says nothing about it, and no waiting is owed.
+        if (changed) { pf.Reset(); gear.ForgetSource(PfId); }
+        // Switched on, or changed while on, reads at once so there is an answer to show.
+        if (changed && pf.Enabled && store.GearVlansOn) await gear.Refresh(true, ct);
+        return Results.Json(Json(store, gear, firewalla, pf));
+    }
+
+    /// <summary>Tries the typed address and key, or the saved ones where one is left empty, without saving anything.</summary>
+    private static async Task<IResult> TestPf(FirewallTestRequest body, PfSenseGear pf, CancellationToken ct)
+    {
+        var saved = pf.Saved() ?? pf.Current();
+        string url = saved?.Url ?? "", key = saved?.Key ?? "";
+        var verify = body.Verify ?? saved?.Verify ?? false;
+        if (body.Url is { Length: > 0 } typedUrl) { var (c, e) = PfSenseGear.CleanUrl(typedUrl); if (c is null) return Results.BadRequest(new { error = e }); url = c; }
+        if (body.Key is { Length: > 0 } typedKey) { var (c, e) = PfSenseGear.CleanKey(typedKey); if (c is null) return Results.BadRequest(new { error = e }); key = c; }
+        if (url == "") return Results.BadRequest(new { error = "Type the firewall's address first." });
+        if (key == "") return Results.BadRequest(new { error = "Paste the API key first." });
+        try
+        {
+            var r = await pf.Test(new PfSenseGear.Settings(url, key, verify), ct);
+            return Results.Json(new { ok = true, entries = r.Entries, devices = r.Devices });
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or TimeoutException) { return Results.BadRequest(new { error = ex.Message }); }
+    }
+
     // ------------------------------------------------------------ OPNsense
 
-    private static async Task<IResult> SaveOpn(FirewallRequest body, HostStore store, NetworkGear gear, FirewallaGear firewalla, CancellationToken ct)
+    private static async Task<IResult> SaveOpn(FirewallRequest body, HostStore store, NetworkGear gear, FirewallaGear firewalla, PfSenseGear pf, CancellationToken ct)
     {
         if (body.Remove == true)
         {
             foreach (var key in new[] { "firewallOpnUrl", "firewallOpnKey", "firewallOpnSecret" }) store.SetSetting(key, "");
             store.SetSetting("firewallOpnVerify", "false"); store.SetSetting("firewallOpnOn", "false");
             gear.ForgetSource(OpnId);
-            return Results.Json(Json(store, gear, firewalla));
+            return Results.Json(Json(store, gear, firewalla, pf));
         }
         var changed = false;
         if (body.Url is { } u)
@@ -252,7 +344,7 @@ internal static class FirewallEndpoints
         if (changed) gear.ForgetSource(OpnId);
         // Switched on, or changed while on, reads at once so there is an answer to show.
         if (changed && gear.OpnSenseSettings() is not null) await gear.Refresh(true, ct);
-        return Results.Json(Json(store, gear, firewalla));
+        return Results.Json(Json(store, gear, firewalla, pf));
     }
 
     /// <summary>Tries the typed address, key and secret, or the saved ones where one is left empty, without saving anything.</summary>

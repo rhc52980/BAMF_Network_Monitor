@@ -1140,7 +1140,7 @@
         </label>
         <label class="set-row">
           <span class="set-label">Devices on other networks
-            <span class="set-hint">For VLANs and guest networks BAMF can't scan from where it runs. Instead of scanning, BAMF asks your gateway or router which devices it has on each network you add below, and a device is online while the gateway still lists it. Needs a UniFi controller, an OPNsense firewall or a Firewalla (the last two are added under <strong>Firewalls</strong> below), or a router that answers SNMP (switch on its <strong>Counters</strong> above). A network BAMF scans itself can't be added.</span>
+            <span class="set-hint">For VLANs and guest networks BAMF can't scan from where it runs. Instead of scanning, BAMF asks your gateway or router which devices it has on each network you add below, and a device is online while the gateway still lists it. Needs a UniFi controller, an OPNsense firewall, a pfSense firewall or a Firewalla (the last three are added under <strong>Firewalls</strong> below), or a router that answers SNMP (switch on its <strong>Counters</strong> above). A network BAMF scans itself can't be added.</span>
             <span class="set-hint" id="setGearVlanStatus"></span>
           </span>
           <span class="set-field"><button type="button" class="arp-toggle" id="setGearVlan" aria-label="Read other networks from the gateway" aria-pressed="false"><span class="pill"></span><span class="tstate"></span></button></span>
@@ -1248,6 +1248,23 @@
               <span class="set-hint" id="opnTestResult" role="status" aria-live="polite"></span>
             </span>
             <span class="set-field"><input class="modal-input" id="opnUrl" size="22" placeholder="https://192.168.1.1" autocomplete="off" spellcheck="false" aria-label="Address of the OPNsense firewall"> <input class="modal-input" id="opnKey" type="password" size="14" autocomplete="new-password" aria-label="API key"> <input class="modal-input" id="opnSecret" type="password" size="14" autocomplete="new-password" aria-label="API secret"> <label class="inline-check"><input type="checkbox" id="opnVerify"> check its certificate</label> <button type="button" class="export-btn" id="opnSave">Save</button> <button type="button" class="toggle" id="opnTest">Test connection</button> <button type="button" class="toggle" id="opnRemove">Remove OPNsense</button></span>
+          </label>
+        </div>
+        <div id="pfBox" hidden>
+          <label class="set-row">
+            <span class="set-label">pfSense
+              <span class="set-hint">Reads the devices in the firewall's ARP table, which holds every device on every network it routes, for <em>Devices on other networks</em> above, which must be switched on. It stays on your own network, and only reads. It needs the <strong>pfSense REST API package</strong>, a community add-on you install on the firewall: it is not part of pfSense and Netgate doesn't support it. Device names from its DHCP leases still come from Router import.</span>
+              <span class="set-hint" id="pfNote"></span>
+              <span class="set-hint" id="pfStatus"></span>
+            </span>
+            <span class="set-field"><button type="button" class="arp-toggle" id="pfOn" aria-label="Read pfSense" aria-pressed="false"><span class="pill"></span><span class="tstate"></span></button></span>
+          </label>
+          <label class="set-row set-stack">
+            <span class="set-label">Address and API key
+              <span class="set-hint">The firewall's address, like <code>https://192.168.1.1</code>. In pfSense, open System, REST API, Keys and make a key. <strong>A key has the privileges of the user who makes it</strong>, so make it as a user who may only read the ARP table, not as admin. The key is kept like a webhook's: never shown again, and not in the settings export. pfSense blocks an address that keeps sending a wrong key, so if BAMF is refused it waits 15 minutes before trying again.</span>
+              <span class="set-hint" id="pfTestResult" role="status" aria-live="polite"></span>
+            </span>
+            <span class="set-field"><input class="modal-input" id="pfUrl" size="22" placeholder="https://192.168.1.1" autocomplete="off" spellcheck="false" aria-label="Address of the pfSense firewall"> <input class="modal-input" id="pfKey" type="password" size="18" autocomplete="new-password" aria-label="API key"> <label class="inline-check"><input type="checkbox" id="pfVerify"> check its certificate</label> <button type="button" class="export-btn" id="pfSave">Save</button> <button type="button" class="toggle" id="pfTest">Test connection</button> <button type="button" class="toggle" id="pfRemove">Remove pfSense</button></span>
           </label>
         </div>
       </div>
