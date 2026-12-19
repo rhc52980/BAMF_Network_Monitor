@@ -12,16 +12,37 @@ namespace LanWatch.Services;
 /// to give. The token is kept like a webhook's, never shown again and not in the settings export.
 ///
 /// Off until switched on. What it gives so far: the devices Firewalla lists as online, on any network it manages, which
-/// BAMF can then read as networks it doesn't scan itself (Devices on other networks). Alarms and per-device totals come next.
+/// BAMF can then read as networks it doesn't scan itself (Devices on other networks); and, if you tick it, the security
+/// alarms Firewalla raises, which go out as security alerts through Gateway events. Per-device totals come next.
 ///
-/// MSP's API is documented at https://docs.firewalla.net. Used here: GET /v2/boxes and GET /v2/devices, with the header
-/// "Authorization: Token ...". It names no rate limit, so BAMF asks every five minutes by default, and after a failure
-/// waits a whole interval before it tries again.
+/// MSP's API is documented at https://docs.firewalla.net. Used here: GET /v2/boxes, GET /v2/devices and GET /v2/alarms, with
+/// the header "Authorization: Token ...". It names no rate limit, so BAMF asks every five minutes by default, and after a
+/// failure waits a whole interval before it tries again.
 /// </summary>
 public sealed class FirewallaGear : IGatewaySource
 {
     public sealed record TestResult(int Boxes, List<string> BoxNames, int Devices, int Online);
     internal sealed record DeviceRead(List<GearHost> Online, int Listed);
+
+    /// <summary>
+    /// The alarms BAMF turns into security alerts, by Firewalla's alarm type number. The rest (a new or offline device, which BAMF
+    /// alerts on itself; video, gaming or porn activity, which is content filtering; bandwidth and data plan) are left out.
+    /// </summary>
+    internal static readonly Dictionary<int, string> AlarmTypes = new()
+    {
+        [1] = "Security activity", [2] = "Abnormal upload", [14] = "Open port", [16] = "Large upload",
+    };
+    private const int AlarmPageSize = 500, MostAlarmPages = 5, MostAlarmText = 300;
+    private static readonly TimeSpan AlarmWindow = TimeSpan.FromHours(24);
+
+    private sealed class Cache<T>
+    {
+        public T Value;
+        public DateTime ReadAt = DateTime.MinValue, RetryAt = DateTime.MinValue;
+        public string? Error;
+        public Cache(T empty) => Value = empty;
+        public void Reset(T empty) { Value = empty; ReadAt = RetryAt = DateTime.MinValue; Error = null; }
+    }
 
     public const string SourceId = "firewalla";
     public static readonly int[] IntervalChoices = { 1, 5, 15 };
@@ -34,10 +55,8 @@ public sealed class FirewallaGear : IGatewaySource
     private readonly ILogger<FirewallaGear> _log;
     private readonly SemaphoreSlim _busy = new(1, 1);
     private readonly object _lock = new();
-    private List<GearHost> _hosts = new();
-    private DateTime _readAt = DateTime.MinValue;
-    private DateTime _retryAt = DateTime.MinValue;
-    private string? _lastError;
+    private readonly Cache<List<GearHost>> _hosts = new(new());
+    private readonly Cache<List<GearEvent>> _alarms = new(new());
 
     /// <summary>Sends a request and returns the status and body. Swapped out by tests.</summary>
     internal Func<HttpRequestMessage, CancellationToken, Task<(int Status, string Body)>>? Send { get; set; }
@@ -55,6 +74,9 @@ public sealed class FirewallaGear : IGatewaySource
     public string Token => _store.GetSetting("firewallaToken") ?? "";
     public bool Enabled => On && Url != "" && Token != "";
 
+    /// <summary>Whether to read Firewalla's security alarms. They are only turned into alerts while Gateway events' threats are on too.</summary>
+    public bool Alarms => _store.GetSetting("firewallaAlarms") == "true";
+
     public int Minutes
     {
         get
@@ -67,8 +89,7 @@ public sealed class FirewallaGear : IGatewaySource
     /// <summary>Forgets what the last read said, so the next one asks again: after the address, the token or the switch changes.</summary>
     public void Reset()
     {
-        _readAt = DateTime.MinValue; _retryAt = DateTime.MinValue; _lastError = null;
-        lock (_lock) _hosts = new();
+        lock (_lock) { _hosts.Reset(new()); _alarms.Reset(new()); }
     }
 
     // ------------------------------------------------------------ the address and the token
@@ -185,31 +206,91 @@ public sealed class FirewallaGear : IGatewaySource
 
     // ------------------------------------------------------------ what BAMF uses
 
-    public async Task<List<GearHost>> ReadHosts(CancellationToken ct)
+    /// <summary>One read per interval; between reads the last answer stands, and after a failure the same failure, until the interval is up.</summary>
+    private async Task<T> Cached<T>(Cache<T> c, Func<Task<T>> read, CancellationToken ct)
     {
         await _busy.WaitAsync(ct);
         try
         {
             var now = DateTime.UtcNow;
             var every = TimeSpan.FromMinutes(Minutes);
-            // After a failure, wait out the interval rather than asking again every minute.
-            if (_lastError is not null && now < _retryAt) throw new InvalidOperationException(_lastError);
-            if (_lastError is null && now - _readAt < every) lock (_lock) return _hosts.ToList();
+            if (c.Error is not null && now < c.RetryAt) throw new InvalidOperationException(c.Error);
+            if (c.Error is null && now - c.ReadAt < every) return c.Value;
             try
             {
-                var read = ParseDevices(await Get(Url, Token, "/v2/devices", ct));
-                lock (_lock) _hosts = read.Online;
-                _readAt = now; _lastError = null;
-                _log.LogDebug("Firewalla: {Online} of {Listed} devices online", read.Online.Count, read.Listed);
-                return read.Online.ToList();
+                var fresh = await read();
+                lock (_lock) { c.Value = fresh; c.ReadAt = now; c.Error = null; }
+                return fresh;
             }
             catch (Exception ex) when (ex is InvalidOperationException or TimeoutException)
             {
-                _lastError = ex.Message; _retryAt = now + every;
+                lock (_lock) { c.Error = ex.Message; c.RetryAt = now + every; }
                 throw;
             }
         }
         finally { _busy.Release(); }
+    }
+
+    public async Task<List<GearHost>> ReadHosts(CancellationToken ct)
+    {
+        var hosts = await Cached(_hosts, async () =>
+        {
+            var read = ParseDevices(await Get(Url, Token, "/v2/devices", ct));
+            _log.LogDebug("Firewalla: {Online} of {Listed} devices online", read.Online.Count, read.Listed);
+            return read.Online;
+        }, ct);
+        return hosts.ToList();
+    }
+
+    /// <summary>The alarms Firewalla raised in the last day that BAMF cares about, newest first; null while they aren't switched on.</summary>
+    public async Task<List<GearEvent>?> ReadAlarms(CancellationToken ct)
+    {
+        if (!Alarms) return null;
+        var alarms = await Cached(_alarms, async () =>
+        {
+            var since = (DateTimeOffset.UtcNow - AlarmWindow).ToUnixTimeMilliseconds() / 1000.0;
+            var query = Uri.EscapeDataString($"ts:>{since.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)} type:{string.Join(",", AlarmTypes.Keys)}");
+            var all = new List<GearEvent>();
+            string? cursor = null;
+            for (var page = 0; page < MostAlarmPages; page++)
+            {
+                var path = $"/v2/alarms?query={query}&limit={AlarmPageSize}" + (cursor is null ? "" : "&cursor=" + Uri.EscapeDataString(cursor));
+                var (events, next) = ParseAlarms(await Get(Url, Token, path, ct));
+                all.AddRange(events);
+                if (string.IsNullOrEmpty(next)) break;
+                cursor = next;
+            }
+            _log.LogDebug("Firewalla: {Count} alarms in the last day", all.Count);
+            return all.OrderByDescending(e => e.At, StringComparer.Ordinal).ToList();
+        }, ct);
+        return alarms.ToList();
+    }
+
+    /// <summary>
+    /// One page of alarms: those of a kind BAMF alerts on, as threat events, and the cursor for the next page (null on the last).
+    /// An alarm's list entry has its type, a plain-language message and the time; the device and the rest need a call of their
+    /// own, which the message makes unnecessary here. Firewalla doesn't say whether it blocked anything, so nothing is claimed.
+    /// </summary>
+    internal static (List<GearEvent> Events, string? Next) ParseAlarms(string body)
+    {
+        using var d = Parse(body);
+        var rows = Rows(d) ?? throw new InvalidOperationException("Firewalla's alarm list wasn't what BAMF expected. Its API may have changed.");
+        var events = new List<GearEvent>();
+        foreach (var e in rows.EnumerateArray())
+        {
+            if (e.ValueKind != JsonValueKind.Object || !e.TryGetProperty("type", out var t) || !t.TryGetInt32(out var type) || !AlarmTypes.TryGetValue(type, out var title)) continue;
+            double ts;
+            if (!e.TryGetProperty("ts", out var tv)) continue;
+            if (tv.ValueKind == JsonValueKind.Number) ts = tv.GetDouble();
+            else if (!(tv.ValueKind == JsonValueKind.String && double.TryParse(tv.GetString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out ts))) continue;
+            if (ts <= 0 || ts > 4_000_000_000) continue;
+            var at = DateTimeOffset.FromUnixTimeMilliseconds((long)(ts * 1000)).UtcDateTime.ToString("o");
+            var message = Text(e, "message");
+            events.Add(new GearEvent(SourceId, at, "threat", title, message.Length > MostAlarmText ? message[..MostAlarmText] : message, Blocked: false, BlockKnown: false));
+        }
+        string? next = null;
+        if (d.RootElement.ValueKind == JsonValueKind.Object) next = Text(d.RootElement, "next_cursor");
+        return (events, next == "" ? null : next);
     }
 
     /// <summary>

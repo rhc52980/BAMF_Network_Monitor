@@ -30,4 +30,12 @@ public interface IGatewaySource
     /// show when it can't be read.
     /// </summary>
     Task<List<GearHost>> ReadHosts(CancellationToken ct);
+
+    /// <summary>
+    /// What it raised in the last day, as "threat" events, newest first, for BAMF to turn into security alerts (the way a gateway's
+    /// intrusion events are: a batch at a time, never the same one twice, and what was there when it was first switched on is
+    /// history, not news). Null when the source has none to give or the person hasn't asked for them. Same rules as ReadHosts for
+    /// the interval and for failing.
+    /// </summary>
+    Task<List<GearEvent>?> ReadAlarms(CancellationToken ct) => Task.FromResult<List<GearEvent>?>(null);
 }

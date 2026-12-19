@@ -63,8 +63,9 @@ function run(state) {
   return { els, render: () => ctx.renderFirewalls(), ctx };
 }
 
-const base = { available: [{ id: "firewalla", name: "Firewalla" }], devicesOn: true, intervals: [1, 5, 15] };
-const source = (extra = {}) => ({ id: "firewalla", name: "Firewalla", configured: true, on: true, url: "https://mydomain.firewalla.net", hasToken: true, minutes: 5, state: "ok", detail: "3 online devices", at: "2026-12-19T12:00:00Z", ...extra });
+const base = { available: [{ id: "firewalla", name: "Firewalla" }], devicesOn: true, alertsOn: true, intervals: [1, 5, 15] };
+const source = (extra = {}) => ({ id: "firewalla", name: "Firewalla", configured: true, on: true, url: "https://mydomain.firewalla.net", hasToken: true, minutes: 5, state: "ok", detail: "3 online devices", at: "2026-12-19T12:00:00Z",
+  alarms: false, alarmState: "off", alarmDetail: "", alarmAt: null, ...extra });
 
 test("with nothing added it says so and offers to add one", () => {
   const { els, render } = run({ ...base, sources: [source({ configured: false, on: false, url: "", hasToken: false, state: "off", detail: "" })] });
@@ -103,4 +104,25 @@ test("with no address or token saved, the switch says why it can't go on", () =>
   render();
   assert.match(els.fwOn.title, /address and the token/);
   assert.match(els.fwToken.placeholder, /Read Only/);
+});
+
+test("the alarms switch says what it needs and what it read", () => {
+  let r = run({ ...base, sources: [source()] }); r.render();
+  assert.equal(r.els.fwAlarms.on, false);
+  assert.equal(r.els.fwAlarmStatus.textContent, "Off.");
+  r = run({ ...base, sources: [source({ alarms: true, on: false, state: "off", detail: "" })] }); r.render();
+  assert.match(r.els.fwAlarmStatus.textContent, /switch Firewalla on/);
+  r = run({ ...base, alertsOn: false, sources: [source({ alarms: true, alarmState: "waiting", alarmDetail: "Waiting for Gateway events, Threats to be switched on." })] }); r.render();
+  assert.match(r.els.fwAlarmStatus.textContent, /switch on Gateway events and tick Threats/);
+  r = run({ ...base, sources: [source({ alarms: true, alarmState: "ok", alarmDetail: "2 alarms in the last day", alarmAt: "2026-12-19T12:00:00Z" })] }); r.render();
+  assert.equal(r.els.fwAlarms.on, true);
+  assert.match(r.els.fwAlarmStatus.textContent, /^On\. 2 alarms in the last day/);
+  r = run({ ...base, sources: [source({ alarms: true, alarmState: "error", alarmDetail: "Firewalla refused that token." })] }); r.render();
+  assert.match(r.els.fwAlarmStatus.textContent, /^Problem: Firewalla refused that token/);
+});
+
+test("the alarms row says which alarms are left out and that old ones are not alerts", () => {
+  assert.match(card, /id="fwAlarms"[^>]*aria-label="[^"]+"/);
+  assert.match(card, /history, not alerts/);
+  assert.match(card, /<em>Threats<\/em>/);
 });

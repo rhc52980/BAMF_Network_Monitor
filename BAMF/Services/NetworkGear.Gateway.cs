@@ -118,16 +118,36 @@ public sealed partial class NetworkGear
         // ----- the firewalls set up under Firewalls (Firewalla, and whatever comes after it): the devices each lists as online
         foreach (var src in _sources)
         {
-            if (!src.Enabled) { Forget(src.Id); continue; }
-            if (!vlans) continue;       // devices are all it gives so far, and they are only used for networks read from the gateway
-            try
+            if (!src.Enabled) { Forget(src.Id); Forget(src.Id + ":alarms"); continue; }
+            // Its devices are only used for networks read from the gateway.
+            if (vlans)
             {
-                var h = await src.ReadHosts(ct);
-                listed.AddRange(h); hostSources.Add(src.Id);
-                Set(src.Id, src.Name, "ok", Plural(h.Count, "online device"));
+                try
+                {
+                    var h = await src.ReadHosts(ct);
+                    listed.AddRange(h); hostSources.Add(src.Id);
+                    Set(src.Id, src.Name, "ok", Plural(h.Count, "online device"));
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+                catch (Exception ex) { Set(src.Id, src.Name, "error", Why(ex)); }
             }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-            catch (Exception ex) { Set(src.Id, src.Name, "error", Why(ex)); }
+            // Its alarms go the way a gateway's intrusion events do: a security alert, in a batch, at most one every ten minutes.
+            if (threatsOn)
+            {
+                try
+                {
+                    var a = await src.ReadAlarms(ct);
+                    if (a is null) Forget(src.Id + ":alarms");      // not asked for: the card has its switch for them off
+                    else
+                    {
+                        threats.AddRange(a); threatSources.Add(src.Id);
+                        Set(src.Id + ":alarms", src.Name + " alarms", "ok", a.Count == 0 ? "None in the last day." : $"{Plural(a.Count, "alarm")} in the last day");
+                    }
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+                catch (Exception ex) { Set(src.Id + ":alarms", src.Name + " alarms", "error", Why(ex)); }
+            }
+            else Forget(src.Id + ":alarms");
         }
 
         // ----- any router over SNMP: its ARP table, as of its last read
@@ -245,8 +265,12 @@ public sealed partial class NetworkGear
         var batch = _pendingThreats.ToList();
         _pendingThreats.Clear();
         _store.SetSetting("gearThreatAt", DateTime.UtcNow.ToString("o"));
-        var (title, detail) = GatewayEvents.Summarize(batch);
-        await RaiseGatewayEvent("threat", title, detail, DateTime.UtcNow.ToString("o"), ct);
+        // Intrusion events and a firewall's alarms are told apart: "blocked" means something for one and nothing for the other.
+        foreach (var kind in batch.GroupBy(e => e.BlockKnown).OrderByDescending(g => g.Key))
+        {
+            var (title, detail) = GatewayEvents.Summarize(kind.ToList());
+            await RaiseGatewayEvent("threat", title, detail, DateTime.UtcNow.ToString("o"), ct);
+        }
     }
 
     /// <summary>Forgets where a kind of event had got to, so switching it on again starts from now rather than from a backlog.</summary>
@@ -255,6 +279,7 @@ public sealed partial class NetworkGear
         if (kind == "threats")
         {
             _store.SetSetting("gearThreatMark:unifi", ""); _store.SetSetting("gearThreatMark:opnsense", "");
+            foreach (var src in _sources) _store.SetSetting("gearThreatMark:" + src.Id, "");
             _pendingThreats.Clear();
         }
         else if (kind == "wan") _store.SetSetting("gearWanState", "");

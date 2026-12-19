@@ -306,7 +306,7 @@ Everything BAMF initiates on its own, and how it's protected:
 | Cloudflare, for a change of public address (`speed.cloudflare.com`) | **HTTPS** | Every 15 minutes, only if you switch on **Alert when your public IP address changes**. One request for a file of no bytes. Cloudflare sees your public address, as any website does |
 | Your DNS server, asked about `dns.google`, `one.one.one.one` and `dns.quad9.net` and one name that doesn't exist | **plain DNS (UDP 53)**, to the server this machine is set to use, which is usually your router and passes it on | Every hour, only if you switch on the DNS watch. Nothing about your network is in the question |
 | Your DNS server, asked for `dns.google` | **plain DNS (UDP 53)** | Once a reading, with the internet watch on and **Internet quality alerts** on, to time a lookup |
-| Firewalla MSP (`<your domain>.firewalla.net`, or `firewalla.net`) | **HTTPS**, and only Firewalla's own addresses | Every one, five or fifteen minutes (your choice), only if you add a Firewalla under **Firewalls** and switch it on. A read-only request for its device list, with your token in a header. Firewalla sees BAMF's public address and the token you gave it |
+| Firewalla MSP (`<your domain>.firewalla.net`, or `firewalla.net`) | **HTTPS**, and only Firewalla's own addresses | Every one, five or fifteen minutes (your choice), only if you add a Firewalla under **Firewalls** and switch it on. A read-only request for its device list and, with security alarms on, its alarms of the last day, with your token in a header. Firewalla sees BAMF's public address and the token you gave it |
 | Your Pi-hole or AdGuard Home (the address you typed, on your own network) | **HTTP or HTTPS**, as you typed it | Every five minutes, only if you switch on **Read a Pi-hole or AdGuard Home**: a login (Pi-hole) and three small read-only requests for its totals and busiest clients. Nothing leaves your network |
 | Cloudflare, then your own update URL (`speed.cloudflare.com`, then whatever you saved) | **HTTPS** (or HTTP, if that is what you typed) | Every 15 minutes, only if you switch on **Dynamic DNS update**: one request to Cloudflare for a file of no bytes, to learn this network's public address, and, when it isn't the one last updated, one request to the URL you saved, with the address filled in. Your provider sees this network's public address and the name you update |
 | A time server (the one you name, else one your DHCP hands out, else `pool.ntp.org`) | **plain SNTP (UDP 123)**: a 48-byte request, a 48-byte answer | Every six hours, only if you switch on the **Clock check**, and when you press Check now. The server sees this machine's public address, as any server does, and nothing else |
@@ -4657,10 +4657,11 @@ and the last few alerts told); `GET /api/hosts` lists a network read from the ga
 `scanModes` as `gateway`. `GET /api/hosts` gives each device `switchAuto` (`unifi`, `snmp` or empty
 for one you recorded) and `wifi` when there's a reading.
 
-### Firewalls: a Firewalla's devices
+### Firewalls: a Firewalla's devices and alarms
 
 Under **Settings → Your network → Firewalls** you can add a firewall BAMF asks which
-devices it knows about, including ones on networks BAMF can't scan from where it runs.
+devices it knows about, including ones on networks BAMF can't scan from where it runs, and
+what alarms it has raised.
 **Nothing is connected until you add one and switch it on**, and BAMF only ever reads: it
 never changes anything on the firewall. The first one is **Firewalla**; the card is made so
 that others can follow, and each would have its own switch and login. UniFi, OPNsense and a
@@ -4687,6 +4688,16 @@ raises the usual new-device alert, and a network BAMF scans itself can't be adde
 is read twice. A device on a network you haven't added is left alone. VPN clients, which have no
 MAC address, and devices with only an IPv6 address are skipped.
 
+**Security alarms** (a switch of its own, off until you switch it on) are Firewalla's alarms for
+**security activity, abnormal upload, large upload and open ports**, from the last day. They are
+sent as **security alerts** the way a gateway's intrusion events are, so they go through your alert
+destinations, quiet hours and digest, in a batch of at most one alert every ten minutes, and need
+**Gateway events** above switched on with **Threats** ticked. Alarms already there when you switch
+them on are history, not alerts, and none is told twice. Left out on purpose: a new device, a device
+back online or offline (BAMF alerts on devices itself), video, gaming and porn activity (that is
+content filtering, not security), and bandwidth and data-plan alarms. Firewalla doesn't say whether
+it stopped what it saw, so the alert says it raised an alarm and claims nothing about blocking.
+
 BAMF asks every five minutes by default (one, five or fifteen), because Firewalla names no
 rate limit; after a failure it waits a whole interval before trying again, and a read that fails
 never makes every device look offline. **Test connection** tries an address and token without
@@ -4698,8 +4709,8 @@ against stand-ins, not against a real Firewalla.** If it says something BAMF rea
 differently, the card shows the error. An issue with what it said helps.
 
 The API is `GET /api/firewalls` (what can be added, and each one's address, interval, state and
-whether a token is saved, never the token), `POST /api/settings/firewalls` (`id`, and any of `on`,
-`url`, `token`, `minutes` and `remove`) and `POST /api/firewalls/test` (`id`, and a `url` and
+whether a token is saved, never the token, and how its alarms are doing), `POST /api/settings/firewalls`
+(`id`, and any of `on`, `alarms`, `url`, `token`, `minutes` and `remove`) and `POST /api/firewalls/test` (`id`, and a `url` and
 `token` to try instead of the saved ones; 429 within ten seconds of the last).
 
 ### Checks on your network: before and after a change, segmentation, address pools
