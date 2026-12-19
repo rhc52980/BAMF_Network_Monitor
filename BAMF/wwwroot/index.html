@@ -1140,7 +1140,7 @@
         </label>
         <label class="set-row">
           <span class="set-label">Devices on other networks
-            <span class="set-hint">For VLANs and guest networks BAMF can't scan from where it runs. Instead of scanning, BAMF asks your gateway or router which devices it has on each network you add below, and a device is online while the gateway still lists it. Needs a UniFi controller, an OPNsense firewall (the one in Router import) or a router that answers SNMP (switch on its <strong>Counters</strong> above). A network BAMF scans itself can't be added.</span>
+            <span class="set-hint">For VLANs and guest networks BAMF can't scan from where it runs. Instead of scanning, BAMF asks your gateway or router which devices it has on each network you add below, and a device is online while the gateway still lists it. Needs a UniFi controller, an OPNsense firewall or a Firewalla (the last two are added under <strong>Firewalls</strong> below), or a router that answers SNMP (switch on its <strong>Counters</strong> above). A network BAMF scans itself can't be added.</span>
             <span class="set-hint" id="setGearVlanStatus"></span>
           </span>
           <span class="set-field"><button type="button" class="arp-toggle" id="setGearVlan" aria-label="Read other networks from the gateway" aria-pressed="false"><span class="pill"></span><span class="tstate"></span></button></span>
@@ -1153,7 +1153,7 @@
         </div>
         <label class="set-row">
           <span class="set-label">Gateway events
-            <span class="set-hint">What the gateway itself reports. Tick the kinds you want: none is sent until you do. They go through your alert destinations, quiet hours and digest like any other alert. Needs a UniFi controller or an OPNsense firewall; other gateways can't be asked yet.</span>
+            <span class="set-hint">What the gateway itself reports. Tick the kinds you want: none is sent until you do. They go through your alert destinations, quiet hours and digest like any other alert. Connection changes need a UniFi controller or an OPNsense firewall. Threats come from a UniFi controller, an OPNsense firewall's intrusion detection, or a Firewalla's security alarms (switch those on under <strong>Firewalls</strong> below). Other gateways can't be asked yet.</span>
             <span class="set-hint" id="setGearEventStatus"></span>
           </span>
           <span class="set-field"><button type="button" class="arp-toggle" id="setGearEvent" aria-label="Read the gateway's events" aria-pressed="false"><span class="pill"></span><span class="tstate"></span></button></span>
