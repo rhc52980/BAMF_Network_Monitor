@@ -86,6 +86,51 @@ public sealed partial class NetworkGear
         return found.OrderByDescending(f => f.Value).ThenBy(f => f.Key, StringComparer.Ordinal).Take(8).Select(f => (f.Key, f.Value)).ToList();
     }
 
+    /// <summary>A device a gateway lists that BAMF has no record of. <see cref="Scanned"/> is true when it is on a network BAMF scans itself.</summary>
+    public sealed record UnseenDevice(string Mac, string Ip, string Name, string Vendor, string Network, bool Scanned);
+
+    /// <summary>How many devices the gateways listed in the last read; zero before the first one.</summary>
+    public int GatewayListed => _gatewayHosts.Select(h => h.Mac.ToUpperInvariant()).Distinct().Count();
+
+    /// <summary>The most devices of this kind the card lists; the rest are counted.</summary>
+    public const int MostUnseen = 50;
+
+    /// <summary>
+    /// Devices the gateway lists as online whose MAC BAMF has no record of at all (a device you forgot or ignored is a record, so it isn't
+    /// here). Either they are on a network BAMF scans and its scans didn't find them, which happens to a device that is asleep when BAMF
+    /// looks or that ignores ARP, or they are on a network BAMF neither scans nor reads, which the suggestions above offer to read.
+    /// A network you have added to read from the gateway isn't listed: its devices are taken in on the same pass.
+    /// </summary>
+    public (int Total, List<UnseenDevice> Devices) UnseenByBamf()
+    {
+        var scanned = _scanner.CurrentNetworks();
+        var chosen = _store.GearVlanNetworkList();
+        var known = _store.GetAll().Select(h => h.Mac.ToUpperInvariant()).ToHashSet();
+        var found = new List<UnseenDevice>();
+        foreach (var g in _gatewayHosts.GroupBy(h => h.Mac.ToUpperInvariant()))
+        {
+            if (known.Contains(g.Key)) continue;
+            var h = g.OrderByDescending(x => x.Name != "").First();
+            if (!IPAddress.TryParse(h.Ip, out var ip) || ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork) continue;
+            if (chosen.Any(n => ScannerService.NetworkContains(n, h.Ip))) continue;
+            var own = scanned.FirstOrDefault(n => ScannerService.NetworkContains(n, h.Ip));
+            string net;
+            if (own is not null) net = own;
+            else
+            {
+                var b = ip.GetAddressBytes();
+                if (ScannerService.CheckNetwork($"{b[0]}.{b[1]}.{b[2]}.0/24", out var label) is not null) continue;     // not a private address
+                net = label;
+            }
+            var name = g.Select(x => x.Name).FirstOrDefault(n => n != "") ?? "";
+            var vendor = g.Select(x => x.Vendor).FirstOrDefault(v => v != "") ?? _oui.Lookup(g.Key);
+            found.Add(new UnseenDevice(g.Key, h.Ip, name, vendor, net, own is not null));
+        }
+        var ordered = found.OrderBy(d => d.Network, StringComparer.Ordinal)
+            .ThenBy(d => IPAddress.Parse(d.Ip).GetAddressBytes(), Comparer<byte[]>.Create((a, b) => a.AsSpan().SequenceCompareTo(b))).ToList();
+        return (ordered.Count, ordered.Take(MostUnseen).ToList());
+    }
+
     /// <summary>How many devices each network read from the gateway has, and how many are online.</summary>
     public List<(string Network, int Devices, int Online)> VlanSummary()
     {
