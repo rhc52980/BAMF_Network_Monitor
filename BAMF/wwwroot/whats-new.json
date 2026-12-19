@@ -2,6 +2,17 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.59.0",
+      "date": "2026-12-19",
+      "items": [
+        "Alerts about one device now keep the device, so on Activity they get a Show device button: takeovers, new open ports, off hours, certificate expiry, address-range and segmentation findings, scans, new destinations, spikes, and the service watch's alerts. One change to know about: an alert that names its device is routed by that device's tags, so an alert destination set to only devices tagged X now gets these alerts when the device has the tag. It used to drop them.",
+        "Each firewall on the Firewalls card has a last read line: when it was last really asked and answered, and how often it should be. The time beside the status was BAMF looking at an answer it was holding, so a firewall that had gone quiet could still say just now. A read that is long overdue says so.",
+        "Under Devices on other networks, a new list shows devices the gateway lists that BAMF has no record of, either on a network BAMF scans where its scan missed them, or on one it doesn't read. It only reads; it changes nothing and sends no alerts.",
+        "With Firewalla's daily history on, a device's History panel draws the firewall's day-by-day figures for it (a dashed outline where BAMF wasn't reading), and the scheduled report names the week's busiest devices.",
+        "The README has a table of what each kind of gear can give."
+      ]
+    },
+    {
       "version": "2.58.0",
       "date": "2026-12-19",
       "items": [
