@@ -2,6 +2,14 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.51.0",
+      "date": "2026-12-19",
+      "items": [
+        "Firewalls: a new card under Settings, Your network. Add a Firewalla and BAMF reads the devices it lists as online, through Firewalla's cloud service with a Read Only token, onto the networks you read from the gateway. Nothing is connected until you add one and switch it on, BAMF only reads, and the token is never shown again.",
+        "The README now starts with a quick start for Windows, Linux and Docker, and its Install section covers Docker and Home Assistant."
+      ]
+    },
+    {
       "version": "2.50.2",
       "date": "2026-12-17",
       "items": [
