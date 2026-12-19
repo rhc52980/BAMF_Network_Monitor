@@ -21,8 +21,8 @@ internal static class AlertEndpoints
             var marks = store.AlertMarks();
             string? Ack(string key) => marks.TryGetValue(key, out var m) ? m.AckedAt : null;
             string? Esc(string key) => marks.TryGetValue(key, out var m) ? m.EscalatedAt : null;
-            var mine = store.GetAlerts(50).Select(a => new { at = a.At, kind = a.Kind, title = a.Title, detail = a.Detail, key = AlertEscalation.KeyOf(a.Id), acked = Ack(AlertEscalation.KeyOf(a.Id)), escalated = Esc(AlertEscalation.KeyOf(a.Id)) });
-            var watch = scanner.Traffic.Alerts().Select(a => new { at = a.At, kind = a.Kind, title = a.Title, detail = a.Detail, key = AlertEscalation.KeyOf(a), acked = Ack(AlertEscalation.KeyOf(a)), escalated = Esc(AlertEscalation.KeyOf(a)) });
+            var mine = store.GetAlerts(50).Select(a => new { at = a.At, kind = a.Kind, title = a.Title, detail = a.Detail, hostId = a.HostId, key = AlertEscalation.KeyOf(a.Id), acked = Ack(AlertEscalation.KeyOf(a.Id)), escalated = Esc(AlertEscalation.KeyOf(a.Id)) });
+            var watch = scanner.Traffic.Alerts().Select(a => new { at = a.At, kind = a.Kind, title = a.Title, detail = a.Detail, hostId = 0L, key = AlertEscalation.KeyOf(a), acked = Ack(AlertEscalation.KeyOf(a)), escalated = Esc(AlertEscalation.KeyOf(a)) });
             return Results.Json(mine.Concat(watch).OrderByDescending(a => a.at).Take(50));
         });
 

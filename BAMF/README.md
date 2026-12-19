@@ -4757,6 +4757,15 @@ any other alert about one device. If a lookup fails the alert goes out as Firewa
 BAMF tries that alarm again on the next reads, up to three times. A Read Only token can read an alarm's
 record.
 
+An alert about exactly one device is **kept with that device**. On **Activity**, its row has a **Show
+device** button that opens it, and in that device's **History** it is listed with its detail (where it was
+talking to, and which way), not only its title. A device's history matches such an alert exactly, so a
+neighbour whose address merely begins the same way (`192.168.1.1` and `192.168.1.11`) no longer picks it
+up. An alert about several devices, or about one BAMF hasn't seen, is on no device's row, but each
+device it names is still found in its history by the address in its words, as every alert always was.
+Alerts kept before this are read as they were. `GET /api/alerts` gives each alert a `hostId` (0 when it
+was about no one device).
+
 **Device names** (a switch of its own, off until you switch it on) uses the names you gave your devices
 in the Firewalla app as the name BAMF shows for a device that has none of its own. It works for devices on
 networks BAMF **scans itself**, which is the usual single-network home and BAMF running on the Firewalla

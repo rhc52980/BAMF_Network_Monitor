@@ -235,6 +235,8 @@ function renderAlertsCard() {
   const esc_ = typeof escCache !== "undefined" && escCache && escCache.enabled ? escCache : null;
   const shown = list.slice(0, 12);
   const waiting = a => esc_ && !a.acked && !a.escalated && a.key;
+  // An alert that was about one device says which, so it can open it.
+  const showDevice = a => a.hostId ? ` <button type="button" class="toggle ack-btn" data-host="${Number(a.hostId)}" title="Show the device this alert was about">Show device</button>` : "";
   $("alertsAckAll").hidden = !esc_ || role === "viewer" || !shown.some(waiting);
   const note = $("alertsEscNote");
   note.hidden = !esc_;
@@ -245,7 +247,7 @@ function renderAlertsCard() {
   body.innerHTML = list.length ? newNote(newAll) + shown.map(a => {
     const state = a.acked ? `<span class="when">acknowledged ${esc(fmtAgo(a.acked))}</span>` : a.escalated ? `<span class="when">sent on ${esc(fmtAgo(a.escalated))}</span>`
       : waiting(a) && role !== "viewer" ? `<button type="button" class="toggle ack-btn" data-ack="${esc(a.key)}">Acknowledge</button>` : "";
-    return `<div class="alert-item k-${esc(a.kind)}${fresh(a) ? " is-new" : ""}"><div>${fresh(a) ? `<span class="new-tag">new</span>` : ""}<b>${esc(a.title)}</b><span class="when">${esc(fmtAgo(a.at))}</span>${state}</div><div class="det">${esc(a.detail)}</div></div>`;
+    return `<div class="alert-item k-${esc(a.kind)}${fresh(a) ? " is-new" : ""}"><div>${fresh(a) ? `<span class="new-tag">new</span>` : ""}<b>${esc(a.title)}</b><span class="when">${esc(fmtAgo(a.at))}</span>${state}${showDevice(a)}</div><div class="det">${esc(a.detail)}</div></div>`;
   }).join("") + (newAll > newShown ? `<div class="watch-note">And ${newAll - newShown} more new, older than these.</div>` : "")
     : `<div class="watch-note">Nothing yet. Rules, the port watch and the DHCP/DNS watch put their alerts here.</div>`;
 }
@@ -258,7 +260,10 @@ async function ackAlerts(body) {
     if (typeof loadEscalation === "function") loadEscalation();
   } catch { toast("Couldn't acknowledge that"); }
 }
-$("alertsBody").addEventListener("click", ev => { const b = ev.target.closest("[data-ack]"); if (b) ackAlerts({ key: b.dataset.ack }); });
+$("alertsBody").addEventListener("click", ev => {
+  const b = ev.target.closest("[data-ack]"); if (b) { ackAlerts({ key: b.dataset.ack }); return; }
+  const d = ev.target.closest("[data-host]"); if (d && typeof jumpToHost === "function") jumpToHost(Number(d.dataset.host));
+});
 $("alertsAckAll").onclick = () => ackAlerts({ all: true });
 
 $("alertsClear").onclick = async () => {
