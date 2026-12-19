@@ -4612,6 +4612,24 @@ network with nothing special on it is unchanged:
   like any other alert; each kind can be taken by one destination and not another. The
   Settings card lists the last few it told you about.
 
+**At a glance.** What each kind of gear can give. A dash means it can't (or not yet); every
+feature is still off until you switch it on, and each source has its own switch and login.
+
+| Source | Map | Wi-Fi quality | Gear health | Devices on other networks | Gateway events | Names | Totals |
+|---|---|---|---|---|---|---|---|
+| **UniFi controller** | Yes | Yes | Yes | Yes | Internet connection changes, threats | From Router import | Each client's bytes (Router import, *Traffic*) |
+| **Firewalla** (cloud) | - | - | - | Yes | Threats (its alarms, linked to the device they were about) | Its own, if you switch them on | Bandwidth over the last 24 hours, with an optional daily history |
+| **OPNsense** | - | - | - | Yes | Internet connection changes, threats | From Router import | - |
+| **pfSense** (REST API package) | - | - | - | Yes | - | From Router import | - |
+| **Managed switch** (SNMP) | Yes | - | Yes | - | - | - | Port counters |
+| **Router with SNMP** | - | - | - | Yes | - | - | - |
+| **OpenWrt** | - | - | - | - | - | From Router import | - |
+
+A **Pi-hole** or **AdGuard Home** isn't network gear: it has its own card (see
+[Reading a Pi-hole or AdGuard Home](#reading-a-pi-hole-or-adguard-home)) and gives each device's
+DNS lookups. Where the table says a feature is there, it was written from the maker's documentation
+and tried against stand-ins unless a section below says it was tried on real gear.
+
 **Where it reads from.** Five kinds of source, and a feature uses whichever can give it:
 
 - **A UniFi controller**: a Cloud Gateway, Dream Machine, Cloud Key or a classic
