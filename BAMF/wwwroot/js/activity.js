@@ -448,6 +448,39 @@ if ($("notesText")) {
   $("notesMine").onclick = () => { const c = notesConflict; if (!c) return; notesStamp = c.updatedAt || ""; notesResolved(); saveNotes(); };
 }
 
+// ---- Bandwidth, last 24 hours (Firewalla) ----
+// What each device downloaded and uploaded over the last day, as a Firewalla counted it. A rolling total, not a rate, so it has a card of
+// its own beside Top talkers rather than a column in it. Only there when the totals are switched on.
+async function loadFwTotals() {
+  try { const r = await fetch("/api/firewalls/totals"); if (r.ok) fwTotalsCache = await r.json(); } catch { /* keep what it had */ }
+  renderFwTotalsCard();
+}
+function renderFwTotalsCard() {
+  const card = $("fwTotalsCard"), body = $("fwTotalsBody"), d = fwTotalsCache;
+  if (!card || !body) return;
+  card.hidden = !d || !d.enabled;
+  if (card.hidden) return;
+  body.innerHTML = "";
+  if (!d.at) {
+    $("fwTotalsSub").textContent = "Waiting for the first read from Firewalla.";
+    $("fwTotalsNote").textContent = "";
+    return;
+  }
+  $("fwTotalsSub").textContent = `${d.count} device${d.count === 1 ? "" : "s"} moved data in the last 24 hours: ${fmtBytes(d.down)} down, ${fmtBytes(d.up)} up, as Firewalla counted it. Read ${fmtAgo(d.at)}.`;
+  const max = Math.max(1, ...d.devices.map(x => x.down + x.up));
+  for (const x of d.devices) {
+    const row = document.createElement("div");
+    row.className = "talker fwt";
+    row.innerHTML = `<span class="nm" title="${esc(x.mac)}">${esc(x.name)}<small>${esc(x.ip || x.mac)}</small></span>` +
+      `<span class="amt" title="Down ${fmtBytes(x.down)} \u00b7 up ${fmtBytes(x.up)}"><b>${fmtBytes(x.down + x.up)}</b><br>\u2193 ${fmtBytes(x.down)} \u2191 ${fmtBytes(x.up)}</span>` +
+      `<span class="fwt-bar" aria-hidden="true"><i style="width:${Math.max(2, Math.round(100 * (x.down + x.up) / max))}%"></i></span>`;
+    if (x.hostId) { row.style.cursor = "pointer"; row.title = "Show this device"; row.onclick = () => jumpToHost(x.hostId); }
+    body.appendChild(row);
+  }
+  if (!d.devices.length) body.innerHTML = `<div class="watch-note">Firewalla counted no traffic for any device.</div>`;
+  $("fwTotalsNote").textContent = d.count > d.devices.length ? `The busiest ${d.devices.length} of ${d.count}. Down is what the device received.` : "Down is what the device received.";
+}
+
 // ---- DNS filter (Pi-hole or AdGuard Home) ----
 // What the filter says each device asked and had blocked over the last day. Only there when the reader is switched on.
 function renderDnsFilterCard() {

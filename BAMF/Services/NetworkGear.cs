@@ -53,10 +53,10 @@ public sealed partial class NetworkGear : BackgroundService
     /// <summary>Forgets what a firewall said, and its status line, when its settings change.</summary>
     public void ForgetSource(string id) => Forget(id);
 
-    public bool AnyOn => _store.GearMapOn || _store.GearWifiOn || _store.GearHealthOn || _store.GearVlansOn || _store.GearEventsOn || WantsNames;
+    public bool AnyOn => _store.GearMapOn || _store.GearWifiOn || _store.GearHealthOn || _store.GearVlansOn || _store.GearEventsOn || WantsFirewallData;
 
-    /// <summary>A firewall that is switched on and has been asked for its names for devices. Those are used for devices on any network, so this runs without the other features.</summary>
-    private bool WantsNames => _sources.Any(s => s.Enabled && s.WantsNames);
+    /// <summary>A firewall that is switched on and has been asked for its names or its bandwidth totals. Those are used for devices on any network, so this runs without the other features.</summary>
+    private bool WantsFirewallData => _sources.Any(s => s.Enabled && (s.WantsNames || s.WantsTotals));
 
     // ------------------------------------------------------------ where the controller is
 
@@ -145,7 +145,7 @@ public sealed partial class NetworkGear : BackgroundService
         {
             var map = _store.GearMapOn; var wifi = _store.GearWifiOn; var health = _store.GearHealthOn;
             var vlans = _store.GearVlansOn; var threatsOn = _store.GearEventThreats; var wanOn = _store.GearEventWan;
-            var gateway = vlans || threatsOn || wanOn || WantsNames;
+            var gateway = vlans || threatsOn || wanOn || WantsFirewallData;
             if (!map && !wifi && !health && !gateway) return true;
 
             var hosts = _store.GetAll().Where(h => !h.Forgotten && h.Mac != "").ToList();
