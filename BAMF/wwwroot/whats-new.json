@@ -2,6 +2,14 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.54.0",
+      "date": "2026-12-19",
+      "items": [
+        "Firewalls: a Firewalla's bandwidth totals. A new Bandwidth totals switch (off until you switch it on) adds a card on Activity, Bandwidth, last 24 hours, with how much each device downloaded and uploaded as Firewalla counted it, the busiest first, and a line in the scheduled report naming the busiest three. It is a rolling day's total, so it has a card of its own and isn't mixed into Top talkers. It matches devices by MAC address, so it works for devices BAMF scans itself and needs nothing under Devices on other networks.",
+        "Switching it off, or switching Firewalla off, takes the card and the report line back."
+      ]
+    },
+    {
       "version": "2.53.0",
       "date": "2026-12-19",
       "items": [
