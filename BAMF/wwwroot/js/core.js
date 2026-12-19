@@ -107,6 +107,7 @@ let latencyCache = {};       // hostId -> [{at, ms}] oldest first, last 24 h
 let portsCache = {};         // hostId -> [{port, service, firstSeen, lastSeen, open}]
 let timelineCache = {};      // hostId -> [{at, kind, text}] newest first
 let weekCache = {};          // hostId -> [{hour, rx, tx}] over 7 days
+let fwDaysCache = {};        // hostId -> the firewall's day-by-day figures for it ({enabled, days, daysRead, down, up, series}), or null
 let feedCache = [];          // network-wide activity feed
 
 function fmtExact(iso) {

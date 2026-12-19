@@ -92,6 +92,25 @@ async function loadLatency(id) {
   if (!r.ok) throw new Error("API " + r.status);
   return r.json();
 }
+// A device's day-by-day figures from the firewall (only while its daily history is kept): one bar a day, and a dashed
+// outline, not a bar, for a day nobody was reading, so a gap isn't mistaken for a quiet day.
+function buildFirewallDays(d) {
+  if (!d || !d.enabled || !d.daysRead) return "";
+  const day = s => new Date(s + "T00:00:00").toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
+  const total = s => s.down + s.up;
+  const max = Math.max(1, ...d.series.map(s => s.read ? total(s) : 0));
+  const bars = d.series.map(s => {
+    const tip = s.read ? `${day(s.day)}: ${fmtBytes(s.down)} down, ${fmtBytes(s.up)} up` : `${day(s.day)}: not read`;
+    return s.read
+      ? `<i style="height:${Math.max(3, Math.round(100 * total(s) / max))}%" title="${esc(tip)}"></i>`
+      : `<i class="gap" title="${esc(tip)}"></i>`;
+  }).join("");
+  const busiest = d.series.filter(s => s.read).reduce((a, s) => total(s) > total(a) ? s : a, d.series.find(s => s.read));
+  const partial = d.daysRead < d.days ? ` (${d.daysRead} of the last ${d.days} days read; the dashed ones weren't)` : "";
+  return `<div class="lat-sum">From the firewall, last ${d.days} days: <b>${fmtBytes(d.down)}</b> down, <b>${fmtBytes(d.up)}</b> up${partial}</div>` +
+    `<div class="traf-days" role="img" aria-label="${esc(`Bytes per day from the firewall, last ${d.days} days. Busiest: ${day(busiest.day)}, ${fmtBytes(total(busiest))}.`)}">${bars}</div>` +
+    `<div class="traf-days-axis"><span>${esc(day(d.series[0].day))}</span><span>Busiest ${esc(day(busiest.day))}: ${fmtBytes(total(busiest))}</span><span>today</span></div>`;
+}
 // The last 24 hours of round-trip times as a small chart, with a red tick
 // where an echo went unanswered.
 function buildLatencyChart(samples) {
@@ -1163,6 +1182,7 @@ function render() {
         inner += `<div class="lat-sum">Traffic this week: <b>${fmtBytes(total)}</b> (${fmtBytes(rx)} in, ${fmtBytes(total - rx)} out), by hour</div>` +
           `<div class="traf-week" title="Bytes per hour over the last 7 days">${bars.map(b => `<i class="${b.day ? "day" : ""}" style="height:${Math.max(2, Math.round(100 * b.v / max))}%"></i>`).join("")}</div>`;
       }
+      inner += buildFirewallDays(fwDaysCache[h.id]);
       if (h.dns && h.dns.length) inner += `<div class="lat-sum">DNS: asks <b>${esc(h.dns[0])}</b>${h.dns.length > 1 ? " (also " + esc(h.dns.slice(1).join(", ")) + ")" : ""}</div>`;
       if (sessions.length === 0) {
         inner += `<div class="history-empty">No history recorded yet. Sessions appear as this host comes and goes.</div>`;

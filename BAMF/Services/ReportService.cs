@@ -291,6 +291,23 @@ public sealed class ReportService : BackgroundService
                     sb.AppendLine("Busiest by Firewalla, last 24 hours: " + string.Join("; ", busiest));
                     fields.Add(("Busiest by Firewalla, last 24 hours", string.Join("; ", busiest)));
                 }
+                // With the daily history kept, the week as well: the days read are added up, and it says how many that is so a thin week isn't mistaken for a full one.
+                if (_store.GetSetting("firewallaTotalsHistory") == "true")
+                {
+                    var from = DateTime.Now.Date.AddDays(-6).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+                    var week = _store.GetTotalsHistory("firewalla", from);
+                    if (week.DaysRecorded >= 2)
+                    {
+                        var weekBusiest = week.Devices.OrderByDescending(d => d.DownBytes + d.UpBytes).Take(3)
+                            .Select(d => $"{(byMac.TryGetValue(d.Mac, out var bh) ? Name(bh) : d.Name != "" ? d.Name : d.Ip != "" ? d.Ip : d.Mac)} (down {Bytes(d.DownBytes)}, up {Bytes(d.UpBytes)})").ToList();
+                        if (weekBusiest.Count > 0)
+                        {
+                            var label = $"Busiest by Firewalla, last 7 days ({week.DaysRecorded} of 7 days read)";
+                            sb.AppendLine(label + ": " + string.Join("; ", weekBusiest));
+                            fields.Add((label, string.Join("; ", weekBusiest)));
+                        }
+                    }
+                }
             }
         }
         return (title, sb.ToString().TrimEnd(), fields);

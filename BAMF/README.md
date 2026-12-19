@@ -4868,6 +4868,15 @@ and the card goes back to the last 24 hours; what was kept stays until it ages o
 if you switch it back on. Removing Firewalla forgets it. It lives in its own table, so older databases
 need nothing done to them.
 
+With the history on, a device's **History** panel also draws **what the firewall counted for it, day by day**
+over the last 14 days: one bar a day, sized against its busiest day, with each day's download and upload in the
+bar's tooltip and the busiest day named under it. A day BAMF wasn't reading is a **dashed outline, not a bar**,
+and the line says how many of the days were read, so a gap isn't mistaken for a quiet day; a day it was read
+and the device isn't in is a sliver, because it moved nothing. The scheduled report gains **Busiest by
+Firewalla, last 7 days (4 of 7 days read)** beside the 24-hour line, from two days on. Neither shows while the
+history is off. The panel's figures are `GET /api/hosts/{id}/bandwidth` (`?days=7`, `14` or `30`; any other
+value is 14), which gives `series` with `day`, `read`, `down` and `up`, and says `enabled: false` with the history off.
+
 BAMF asks every five minutes by default (one, five or fifteen), because Firewalla names no
 rate limit; after a failure it waits a whole interval before trying again, and a read that fails
 never makes every device look offline. **Test connection** tries an address and token without
