@@ -2,6 +2,15 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.55.0",
+      "date": "2026-12-19",
+      "items": [
+        "Firewalla alarms now say which device they were about. For each new alarm BAMF asks Firewalla for that alarm's own record, and the alert names the device by your name for it, with its address, and says where it was talking to and which way (for example: Device: Lounge TV (192.168.1.11). Remote: example.com (US), outbound). A batch of several alarms lists the devices it was about, and a batch about one device is routed by that device's tags.",
+        "An alert about exactly one device is now kept with that device. On Activity it has a Show device button that opens it, and the device's History lists it with its detail. A device's History also no longer picks up an alert that merely mentions an address that starts the same way as its own.",
+        "Settings: the hints for Devices on other networks and Gateway events now mention Firewalla, and the README describes the notification priorities as they really are."
+      ]
+    },
+    {
       "version": "2.54.0",
       "date": "2026-12-19",
       "items": [
