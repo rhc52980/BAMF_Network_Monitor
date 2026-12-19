@@ -110,6 +110,27 @@ internal static class FirewallEndpoints
         app.MapGet("/api/firewalls", (HostStore store, NetworkGear gear, FirewallaGear firewalla, PfSenseGear pf) => Results.Json(Json(store, gear, firewalla, pf)));
 
         // What each device moved in the last 24 hours, as Firewalla counted it, for the card on Activity: the busiest first, each matched to BAMF's own record of the device.
+        // One device's day-by-day figures from the firewall, for its History panel. Empty while the history isn't being kept.
+        app.MapGet("/api/hosts/{id:long}/bandwidth", (long id, int? days, HostStore store, NetworkGear gear, FirewallaGear firewalla) =>
+        {
+            var host = store.GetAll().FirstOrDefault(h => h.Id == id);
+            if (host is null) return Results.NotFound();
+            var span = days is 7 or 14 or 30 ? days.Value : 14;
+            var keeping = firewalla.Enabled && firewalla.Totals && firewalla.KeepsTotalsHistory;
+            if (!keeping || host.Mac == "") return Results.Json(new { enabled = keeping, days = span, daysRead = 0, down = 0L, up = 0L, series = Array.Empty<object>() });
+            var today = DateTime.ParseExact(gear.Today(), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+            var from = today.AddDays(1 - span);
+            var (read, rows) = store.GetDeviceTotalsDays(firewalla.Id, host.Mac, from.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+            var byDay = rows.ToDictionary(r => r.Day);
+            var series = Enumerable.Range(0, span).Select(i =>
+            {
+                var day = from.AddDays(i).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+                byDay.TryGetValue(day, out var r);
+                return new { day, read = read.Contains(day), down = r?.Down ?? 0L, up = r?.Up ?? 0L };
+            }).ToList();
+            return Results.Json(new { enabled = true, days = span, daysRead = series.Count(s => s.read), down = series.Sum(s => s.down), up = series.Sum(s => s.up), series });
+        });
+
         app.MapGet("/api/firewalls/totals", (int? days, HostStore store, NetworkGear gear, FirewallaGear firewalla) => Results.Json(TotalsJson(store, gear, firewalla, days ?? 1)));
 
         // Any of it can be left out. The token is only ever sent in; "" forgets it. Remove forgets all of it.

@@ -94,6 +94,41 @@ public partial class HostStore
         }
     }
 
+    /// <summary>One device's download and upload on one day, as the firewall's last reading that day counted it.</summary>
+    public sealed record DeviceDay(string Day, long Down, long Up);
+
+    /// <summary>
+    /// The days from <paramref name="fromDay"/> on that the firewall was read at all, and one device's figure on each (a day it was read
+    /// but the device isn't in has no row: it moved nothing). Telling the two apart is what lets a day nobody was reading stay a gap.
+    /// </summary>
+    public (HashSet<string> DaysRead, List<DeviceDay> Days) GetDeviceTotalsDays(string source, string mac, string fromDay)
+    {
+        lock (_lock)
+        {
+            using var conn = Open();
+            var read = new HashSet<string>(StringComparer.Ordinal);
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = "SELECT DISTINCT day FROM gear_totals_daily WHERE source = $s AND day >= $f";
+                cmd.Parameters.AddWithValue("$s", source);
+                cmd.Parameters.AddWithValue("$f", fromDay);
+                using var r = cmd.ExecuteReader();
+                while (r.Read()) read.Add(r.GetString(0));
+            }
+            var days = new List<DeviceDay>();
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = "SELECT day, down, up FROM gear_totals_daily WHERE source = $s AND mac = $m AND day >= $f ORDER BY day";
+                cmd.Parameters.AddWithValue("$s", source);
+                cmd.Parameters.AddWithValue("$m", mac.ToUpperInvariant());
+                cmd.Parameters.AddWithValue("$f", fromDay);
+                using var r = cmd.ExecuteReader();
+                while (r.Read()) days.Add(new DeviceDay(r.GetString(0), r.GetInt64(1), r.GetInt64(2)));
+            }
+            return (read, days);
+        }
+    }
+
     /// <summary>How many different days a firewall has a reading kept for.</summary>
     public int TotalsHistoryDays(string source)
     {
