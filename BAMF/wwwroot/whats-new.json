@@ -2,6 +2,14 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.52.0",
+      "date": "2026-12-19",
+      "items": [
+        "Firewalls: OPNsense can now be added under Settings, Your network, Firewalls, with its address, API key and secret saved in the dashboard instead of appsettings.json. It is off until you switch it on, the secret is never shown again, and Test connection tries a login without saving it. It reads what it always has: its ARP table, internet connections and intrusion alerts, for the features you switch on under Network gear.",
+        "A login already in appsettings.json under Router import is still used and shown as such, until you save one in the card, which then wins."
+      ]
+    },
+    {
       "version": "2.51.1",
       "date": "2026-12-19",
       "items": [
