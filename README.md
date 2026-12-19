@@ -26,8 +26,10 @@ serves a dashboard on port 8840.
 extract it and run `BAMF.exe`. The file isn't code-signed, so Windows may warn
 about an unknown publisher: choose **More info, then Run anyway**.
 
-**Linux:** download `BAMF-*-linux-x64.tar.gz` from the same page, then
-`tar xzf BAMF-*-linux-x64.tar.gz && cd BAMF-*-linux-x64 && ./BAMF`.
+**Linux (x86-64):** download `BAMF-*-linux-x64.tar.gz` from the same page, then
+`tar xzf BAMF-*-linux-x64.tar.gz && cd BAMF-*-linux-x64 && ./BAMF`. On a Raspberry Pi or another
+64-bit ARM board that download won't run: use the Docker image below, or the installer, which
+builds for the machine it is on (`linux/install.sh`, see the full documentation).
 
 **Docker** (amd64 and arm64), on the host's network because ARP can't cross
 Docker's own:
@@ -419,7 +421,8 @@ what the evidence suggests and names the evidence, so you can judge it.
 
 ## Requirements
 
-- **Windows** Server 2022, or Windows 10/11 · **Linux** Debian 12 / Ubuntu 22.04+
+- **Windows** Server 2022, or Windows 10/11 · **Linux** Debian 12 / Ubuntu 22.04+, x86-64 for the
+  download, and x86-64 or 64-bit ARM (a Raspberry Pi 4 or 5 on a 64-bit OS) for the installer and the Docker image
 - Optional, for raw ARP scanning: [Npcap](https://npcap.com) on Windows,
   `libpcap` on Linux — without it BAMF falls back to a sweep
 - A network interface on each subnet you want to watch

@@ -172,7 +172,19 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "${GITHUB_REF#refs/tags/}" "${{ steps.pack.outputs.asset }}" --clobber
+        # Uploading a 50 MB file to GitHub sometimes times out (v2.54.0's Windows zip did, with HTTP 408), which
+        # left a release with one download missing until someone re-ran the job by hand. So it is tried again,
+        # waiting a little longer each time. --clobber replaces a half-uploaded file rather than stopping at it.
+        run: |
+          TAG="${GITHUB_REF#refs/tags/}"
+          ASSET="${{ steps.pack.outputs.asset }}"
+          for attempt in 1 2 3 4; do
+            if gh release upload "$TAG" "$ASSET" --clobber; then exit 0; fi
+            echo "::warning::Attaching $ASSET failed (try $attempt of 4)"
+            [ "$attempt" -lt 4 ] && sleep $((attempt * 20))
+          done
+          echo "::error::Couldn't attach $ASSET to $TAG after 4 tries. Re-run this job from the Actions tab."
+          exit 1
 
   # The container image, for anyone who would rather `docker run` than unpack a
   # zip. Pushed to GHCR under the repo owner as ghcr.io/<owner>/bamf, tagged with

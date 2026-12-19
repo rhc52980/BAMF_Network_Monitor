@@ -28,7 +28,10 @@ The dashboard at `http://<server>:8840` polls `/api/hosts` every 10 seconds.
 
 - **Windows**: Server 2022 (also fine on Win 10/11 and Server 2019).
 - **Linux**: any Debian-based distro (Debian 12 / Ubuntu 22.04+), bare metal,
-  VM, or LXC container.
+  VM, or LXC container, on x86-64 or on 64-bit ARM (a Raspberry Pi 4 or 5 running a 64-bit OS).
+  The installer (`linux/install.sh`) builds for whichever it finds and refuses a 32-bit
+  system before changing anything; the downloadable tarball is x86-64 only, and the
+  Docker image covers both.
 - .NET 10 SDK to build (https://dotnet.microsoft.com/download/dotnet/10.0)
   — the published output can be fully self-contained, so the *server* needs
   nothing installed if you publish that way.
@@ -83,7 +86,7 @@ dotnet publish -c Release -o publish
 
 # OR fully self-contained single file (no runtime needed on the server):
 dotnet publish -c Release -r win-x64   -p:PublishSingleFile=true --self-contained true -o publish   # Windows
-dotnet publish -c Release -r linux-x64 -p:PublishSingleFile=true --self-contained true -o publish   # Linux
+dotnet publish -c Release -r linux-x64 -p:PublishSingleFile=true --self-contained true -o publish   # Linux (use -r linux-arm64 on a 64-bit ARM board)
 ```
 
 > **Rebuilding over a folder you already run from?** `dotnet publish` overwrites
