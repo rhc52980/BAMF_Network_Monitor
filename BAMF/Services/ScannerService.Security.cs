@@ -115,7 +115,7 @@ public partial class ScannerService
     public async Task RaiseSecurity(string title, string detail, CancellationToken ct, string style = "security", long? hostId = null)
     {
         _log.LogWarning("Security: {Title}. {Detail}", title, detail);
-        _store.AddAlert("security", title, detail);
+        _store.AddAlert("security", title, detail, hostId ?? 0);
         // The internet watch's alerts are listed with the security ones on
         // Activity, but go to the destinations that take internet alerts.
         await SendGenericAlert(title, detail, style, ct, hostId: hostId);
@@ -158,7 +158,7 @@ public partial class ScannerService
         if (prev is null || prev.Ip != gw) return;   // first sight of this gateway: just remember it
         await RaiseSecurity($"Gateway MAC changed on {_store.AlertNetName(subnet)}",
             $"The gateway {gw} answered from {DescribeMac(mac)}, not {DescribeMac(prev.Mac)} as before. " +
-            "If you replaced the router or its network card, that's expected. If not, something else may be answering for your gateway.", ct);
+            "If you replaced the router or its network card, that's expected. If not, something else may be answering for your gateway.", ct, hostId: _store.HostIdOfMac(mac));
     }
 
     /// <summary>
@@ -185,7 +185,7 @@ public partial class ScannerService
                 await RaiseSecurity($"Possible ARP spoofing on {_store.AlertNetName(subnet)}: another device claims the gateway {senderIp}",
                     $"{DescribeMac(senderMac)} sent ARP for the gateway's address, which belongs to {DescribeMac(known.Mac)}. " +
                     "A device doing this is putting itself between the rest of the network and the router. If you just replaced the router, the next scan will learn its new MAC.",
-                    CancellationToken.None);
+                    CancellationToken.None, hostId: _store.HostIdOfMac(senderMac));
             }
             catch (Exception ex) { _log.LogWarning(ex, "ARP watch alert failed"); }
         });

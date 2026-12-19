@@ -178,6 +178,7 @@ public class ChecksTests
         await seg.Run(default);
         var alert = Assert.Single(store.GetAlerts(50));
         Assert.Equal(("security", "porch-cam is on 192.168.30.0/24, outside your \"Cameras\" rule"), (alert.Kind, alert.Title));
+        Assert.Equal(store.GetAll().Single(h => h.Mac == "AA:00:00:00:00:02").Id, alert.HostId);
         await seg.Run(default);
         Assert.Single(store.GetAlerts(50));                                                       // not again while it stays so
 

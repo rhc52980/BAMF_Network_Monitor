@@ -24,7 +24,7 @@ public partial class ScannerService
             var detail = $"It answered at {local:HH:mm}. You said it should be off {OffHours.Describe(w)}. " +
                          "Set or clear a device's off hours from its menu (⋯), under Off hours.";
             _log.LogWarning("Off hours: {Title}. {Detail}", title, detail);
-            _store.AddAlert("schedule", title, detail);
+            _store.AddAlert("schedule", title, detail, id);
             await SendGenericAlert(title, detail, "status", ct, hostId: id);
         }
     }

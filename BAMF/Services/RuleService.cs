@@ -163,7 +163,7 @@ public sealed class RuleService : BackgroundService
                             var ok = await WakeOnLan.WakeHostAsync(h);
                             _log.LogInformation("Scheduled wake of {Name} ({Mac}): {Result}", name, h.Mac, ok ? "sent" : "failed");
                             _store.AddAlert("wake", ok ? $"Woke {name} at {local:HH:mm}" : $"Couldn't wake {name}",
-                                ok ? $"Sent a Wake-on-LAN packet to {name} ({h.Mac}). Rule: {Describe(rule)}." : $"The Wake-on-LAN packet to {name} ({h.Mac}) couldn't be sent. Rule: {Describe(rule)}.");
+                                ok ? $"Sent a Wake-on-LAN packet to {name} ({h.Mac}). Rule: {Describe(rule)}." : $"The Wake-on-LAN packet to {name} ({h.Mac}) couldn't be sent. Rule: {Describe(rule)}.", h.Id);
                             break;
                         }
                         case "hours":
@@ -265,8 +265,8 @@ public sealed class RuleService : BackgroundService
     {
         _log.LogWarning("Rule {Name}: {Title}", rule.Name == "" ? rule.Id : rule.Name, title);
         // A snoozed device's alert is kept on Activity but not sent.
-        if (_store.IsSnoozed(h.Id)) { _store.AddAlert("rule", title, detail + " Not sent: it's snoozed."); return; }
-        _store.AddAlert("rule", title, detail);
+        if (_store.IsSnoozed(h.Id)) { _store.AddAlert("rule", title, detail + " Not sent: it's snoozed.", h.Id); return; }
+        _store.AddAlert("rule", title, detail, h.Id);
         await _scanner.SendGenericAlert(title, detail, "rule", ct, hostId: h.Id);
     }
 
@@ -305,8 +305,8 @@ public sealed class RuleService : BackgroundService
         var title = $"New open port{(newly.Count == 1 ? "" : "s")} on {name}: {list}";
         var detail = $"{name} ({h.Ip}) is now listening on {list}, which it wasn't the last time BAMF scanned it." +
             (closed.Count > 0 ? $" Closed since then: {string.Join(", ", closed)}." : "");
-        if (_store.IsSnoozed(h.Id)) { _store.AddAlert("port", title, detail + " Not sent: it's snoozed."); return newly.Count; }
-        _store.AddAlert("port", title, detail);
+        if (_store.IsSnoozed(h.Id)) { _store.AddAlert("port", title, detail + " Not sent: it's snoozed.", h.Id); return newly.Count; }
+        _store.AddAlert("port", title, detail, h.Id);
         await _scanner.SendGenericAlert(title, detail, "port", ct, hostId: h.Id);
         return newly.Count;
     }

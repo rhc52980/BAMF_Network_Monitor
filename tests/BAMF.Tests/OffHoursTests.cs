@@ -93,6 +93,7 @@ public class OffHoursTests
         Assert.Contains("living-room-tv is on in its off hours", a.Title);
         Assert.Contains("03:12", a.Detail);
         Assert.Contains("23:00 to 07:00, every day", a.Detail);
+        Assert.Equal(id, a.HostId);
         await scanner.RaiseOffHours(CancellationToken.None, Day(1, 3, 17));                  // the next scan, same night
         Assert.Single(Mine(s));
         await scanner.RaiseOffHours(CancellationToken.None, Day(1, 23, 40));                 // the next night
