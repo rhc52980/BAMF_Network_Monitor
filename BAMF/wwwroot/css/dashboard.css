@@ -1057,6 +1057,9 @@
   .gear-net .rm { font: inherit; cursor: pointer; color: var(--text-dim); background: none; border: 1px solid transparent; border-radius: 6px; padding: 1px 7px; }
   .gear-net .rm:hover { color: var(--text); border-color: var(--line); }
   .gear-add { display: flex; gap: 8px; align-items: center; margin-top: 4px; }
+  .gear-add select, .gear-add button { flex: none; white-space: nowrap; }
+  .gear-add select { min-width: 140px; }
+  .gear-add[hidden] { display: none; }      /* display: flex above would otherwise win over the hidden attribute */
   .gear-sugg { font-size: 12px; color: var(--text-dim); margin: 8px 0 4px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
   .gear-sugg button { font: inherit; font-size: 12px; cursor: pointer; color: var(--text); background: none; border: 1px dashed var(--line); border-radius: 12px; padding: 2px 10px; }
   .gear-sugg button:hover { border-style: solid; }

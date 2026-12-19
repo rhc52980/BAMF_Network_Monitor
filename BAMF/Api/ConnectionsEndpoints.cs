@@ -59,6 +59,14 @@ internal static class ConnectionsEndpoints
             foreach (var src in sources) o.Add(new($"gear:{src.Id}", Reads, src.Name, src.State, src.Detail, At(src.At), "network"));
         }
 
+        // The firewalls under Settings → Firewalls. One that is asked over the internet is listed with the other calls out.
+        foreach (var src in gear.Sources.Where(s => s.Enabled))
+        {
+            var said = gear.Statuses().FirstOrDefault(s => s.Id == src.Id);
+            o.Add(new($"firewall:{src.Id}", src.Cloud ? Internet : Reads, src.Cloud ? $"{src.Name} (its cloud service)" : src.Name,
+                said?.State ?? "waiting", said?.Detail ?? "Not read yet.", At(said?.At), "network"));
+        }
+
         var rem = remotes.Statuses;
         if (rem.Count == 0) o.Add(new("remotes", Reads, "Other BAMF servers", "off", "Shows another site's devices here, read-only.", null, "system"));
         foreach (var r in rem)

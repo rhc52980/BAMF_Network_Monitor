@@ -1701,6 +1701,7 @@ async function loadSettings() {
   loadEscalation();
   loadDnsFilter();
   loadGear();
+  loadFirewalls();
   loadChecks();
   if (typeof e.takeoverAlert === "boolean") takeoverAlert = e.takeoverAlert;
   if (typeof e.dnsWatch === "boolean") dnsWatch = e.dnsWatch;
@@ -2941,6 +2942,7 @@ async function postGear(path, body, busy, ok) {
     const d = await r.json().catch(() => ({}));
     if (!r.ok) { toast(d.error || "Couldn't do that"); renderGear(); return false; }
     gearCache = d; renderGear(); renderOtherNetworks(); if (typeof refresh === "function") refresh();
+    if (typeof loadFirewalls === "function") loadFirewalls();      // the Firewalls card says whether Devices on other networks is on
     if (ok) toast(ok);
     return true;
   } catch (e) { console.error(e); toast("Couldn't do that - see the server log"); renderGear(); return false; }
@@ -2959,6 +2961,73 @@ $("setGearUnifiForget").onclick = async () => {
   if (!confirm("Forget the controller's address and password? What it drew on the Map, and its Wi-Fi and health readings, go with it. Anything you recorded yourself stays.")) return;
   if (await postGear("/api/settings/gear", { unifiUrl: "", unifiUser: "", unifiSecret: "", unifiSite: "", unifiVerify: false }, "", "Forgotten")) $("setGearUnifiSecret").value = "";
 };
+
+// ---- Settings → Your network → Firewalls ----
+let fwCache = null, fwAdding = null;
+async function loadFirewalls() {
+  try { const r = await fetch("/api/firewalls"); if (r.ok) fwCache = await r.json(); } catch { /* keep what it had */ }
+  renderFirewalls();
+}
+function renderFirewalls() {
+  const f = fwCache;
+  if (!f || !$("firewallsCard")) return;
+  const src = f.sources.find(s => s.configured) || (fwAdding && f.sources.find(s => s.id === fwAdding)) || null;
+  const addable = f.available.filter(a => !f.sources.some(s => s.id === a.id && s.configured));
+  $("fwKind").innerHTML = addable.map(a => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join("");
+  $("fwAddRow").hidden = !addable.length || !!src;
+  $("fwEmpty").hidden = !!src;
+  $("fwBox").hidden = !src;
+  if (!src) return;
+  setToggleState($("fwOn"), src.on);
+  if (document.activeElement !== $("fwUrl")) $("fwUrl").value = src.url || "";
+  $("fwToken").placeholder = src.hasToken ? "saved (type to replace)" : "Read Only token";
+  $("fwMinutes").innerHTML = f.intervals.map(m => `<option value="${m}"${m === src.minutes ? " selected" : ""}>${m}</option>`).join("");
+  const waitingOn = src.on && !f.devicesOn;
+  $("fwStatus").textContent = !src.on ? "Off." : waitingOn ? "On, but waiting: switch on Devices on other networks above." :
+    src.detail ? `${src.state === "error" ? "Problem: " : "On. "}${src.detail}${src.at ? " · " + fmtAgo(src.at) : ""}` : "On.";
+  $("fwOn").title = src.url && src.hasToken ? "" : "Give it the address and the token first";
+}
+async function postFirewalls(path, body, busy, ok) {
+  if (busy) $("fwStatus").textContent = busy;
+  try {
+    const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { toast(d.error || "Couldn't do that"); renderFirewalls(); return null; }
+    if (path === "/api/settings/firewalls") { fwCache = d; renderFirewalls(); if (typeof loadGear === "function") loadGear(); if (typeof refresh === "function") refresh(); }
+    if (ok) toast(ok);
+    return d;
+  } catch (e) { console.error(e); toast("Couldn't do that - see the server log"); renderFirewalls(); return null; }
+}
+$("fwAdd").onclick = () => { fwAdding = $("fwKind").value; renderFirewalls(); $("fwUrl").focus(); };
+$("fwSave").onclick = async () => {
+  const body = { id: fwCurrentId(), minutes: +$("fwMinutes").value };
+  const url = $("fwUrl").value.trim();
+  if (!url) { toast("Type the address you sign in to Firewalla MSP with"); return; }
+  body.url = url;
+  if ($("fwToken").value !== "") body.token = $("fwToken").value;
+  else if (!(fwCache && fwCache.sources.some(s => s.hasToken))) { toast("Paste the Read Only token first"); return; }
+  if (await postFirewalls("/api/settings/firewalls", body, "Saving\u2026", "Saved")) { $("fwToken").value = ""; fwAdding = null; renderFirewalls(); }
+};
+$("fwOn").onclick = () => {
+  const src = fwCache && fwCache.sources.find(s => s.id === fwCurrentId());
+  const on = !(src && src.on);
+  postFirewalls("/api/settings/firewalls", { id: fwCurrentId(), on }, on ? "Reading\u2026" : "", on ? "Reading Firewalla" : "Firewalla switched off");
+};
+$("fwTest").onclick = async () => {
+  const body = { id: fwCurrentId() };
+  if ($("fwUrl").value.trim()) body.url = $("fwUrl").value.trim();
+  if ($("fwToken").value !== "") body.token = $("fwToken").value;
+  const out = $("fwTestResult");
+  $("fwTest").disabled = true; out.textContent = "Testing\u2026";
+  const d = await postFirewalls("/api/firewalls/test", body, "", "");
+  $("fwTest").disabled = false;
+  out.textContent = d ? `Connected: ${d.boxes === 1 ? "1 box" : d.boxes + " boxes"}${d.boxNames.length ? " (" + d.boxNames.join(", ") + ")" : ""}, ${d.devices} devices listed, ${d.online} online.` : "";
+};
+$("fwRemove").onclick = async () => {
+  if (!confirm("Remove Firewalla? BAMF forgets its address and token and stops reading it. Devices it already found stay until you take their network off the list under Devices on other networks.")) return;
+  if (await postFirewalls("/api/settings/firewalls", { id: fwCurrentId(), remove: true }, "", "Firewalla removed")) { $("fwToken").value = ""; $("fwTestResult").textContent = ""; fwAdding = null; renderFirewalls(); }
+};
+function fwCurrentId() { return (fwCache && (fwCache.sources.find(s => s.configured) || {}).id) || fwAdding || "firewalla"; }
 
 // Networks read from the gateway, and the gateway's own events. Both off until switched on, the events kind by kind.
 function renderGearGateway() {

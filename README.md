@@ -57,7 +57,9 @@ It also stays out of your business: **no cloud, no account, no telemetry**. The
 dashboard has no external dependencies at all — fonts are served locally, there
 are no CDN scripts and no analytics. The only connections BAMF makes are
 scanning your own subnets, an optional one-time vendor-list download, an
-optional daily update check you have to switch on, and your own webhook.
+optional daily update check you have to switch on, your own webhook, and
+whatever else you switch on yourself, each listed in the full documentation:
+a Firewalla firewall, for one, is read through Firewalla's own cloud service.
 
 ## What it does
 
