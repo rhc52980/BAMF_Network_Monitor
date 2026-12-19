@@ -201,7 +201,7 @@ public sealed partial class NetworkGear
         // ----- the firewalls set up under Firewalls (Firewalla, and whatever comes after it): the devices each lists as online
         foreach (var src in _sources)
         {
-            if (!src.Enabled) { Forget(src.Id); Forget(src.Id + ":alarms"); Forget(src.Id + ":names"); Forget(src.Id + ":totals"); continue; }
+            if (!src.Enabled) { Forget(src.Id); Forget(src.Id + ":alarms"); Forget(src.Id + ":names"); Forget(src.Id + ":totals"); Forget(src.Id + ":countries"); _countryRead.Remove(src.Id); continue; }
             // Its devices are only used for networks read from the gateway.
             if (vlans)
             {
@@ -283,6 +283,10 @@ public sealed partial class NetworkGear
                 catch (Exception ex) { Set(src.Id + ":totals", src.Name + " bandwidth", "error", Why(ex)); }
             }
             else { Forget(src.Id + ":totals"); _lastTotals.Remove(src.Id); _historyKept.Remove(src.Id); }
+
+            // Traffic to the countries being watched: kept per device and day, and a first contact is an alert.
+            if (src.WantsCountries) await ReadCountries(src, ct);
+            else { Forget(src.Id + ":countries"); _countryRead.Remove(src.Id); }
         }
 
         // ----- any router over SNMP: its ARP table, as of its last read

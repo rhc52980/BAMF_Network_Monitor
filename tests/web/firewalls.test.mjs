@@ -52,13 +52,13 @@ test("the token box is a password box that is never filled in, and the controls 
 // ---- what the card shows
 
 function run(state) {
-  const els = new Proxy({}, { get(t, id) { return t[id] ??= { id, hidden: false, textContent: "", value: "", innerHTML: "", placeholder: "", title: "" }; } });
+  const els = new Proxy({}, { get(t, id) { return t[id] ??= { id, hidden: false, textContent: "", value: "", innerHTML: "", placeholder: "", title: "", querySelectorAll: () => [] }; } });
   const ctx = vm.createContext({
     $: id => els[id], document: { activeElement: null }, esc: s => String(s),
-    setToggleState: (el, on) => { el.on = on; }, fmtAgo: () => "just now",
+    setToggleState: (el, on) => { el.on = on; }, fmtAgo: () => "just now", dispName: h => h.name, hosts: [],
     fwAdding: null, fwCache: state,
   });
-  vm.runInContext([take(js, "function renderFirewalls("), take(js, "function renderFirewalla("), take(js, "function renderOpnsense("), take(js, "function renderPfsense("), take(js, "function fwReadLine("),
+  vm.runInContext([take(js, "function renderFirewalls("), take(js, "function renderFirewalla("), take(js, "function renderOpnsense("), take(js, "function renderPfsense("), take(js, "function fwReadLine("), take(js, "function fwCtyLabel("), take(js, "function renderFwCountries("),
     "globalThis.renderFirewalls = renderFirewalls;"].join(";\n"), ctx);
   vm.runInContext(`var $c = (typeof $ !== "undefined");`, ctx);
   return { els, render: () => ctx.renderFirewalls(), ctx };

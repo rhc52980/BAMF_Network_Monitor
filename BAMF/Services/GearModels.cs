@@ -61,6 +61,17 @@ public sealed record GearName(string Source, string Mac, string Name, string Ip)
 /// <summary>How much a device downloaded and uploaded over the last 24 hours, as a firewall counted it. Bytes; "down" is to the device.</summary>
 public sealed record GearTotal(string Source, string Mac, string Name, string Ip, long DownBytes, long UpBytes);
 
+/// <summary>How much one device sent to and received from one country on one day (the server's calendar day), as a firewall counted it. Region is the two-letter country code.</summary>
+public sealed record GearCountry(string Source, string Day, string Mac, string Region, string Name, string Ip, long DownBytes, long UpBytes);
+
+/// <summary>
+/// One read of the watched countries. Days are the rows to keep (today's, and yesterday's again just after midnight so its last stretch isn't lost).
+/// Earlier are the device and country pairs seen over the past week, which is only for learning what already happened: a country being watched
+/// for the first time is learned quietly. Regions are the countries that were asked for; Learned are the ones whose past week was read, so
+/// from the next read on a new pair in them is news.
+/// </summary>
+public sealed record CountryRead(List<GearCountry> Days, List<(string Mac, string Region)> Earlier, List<string> Regions, List<string> Learned);
+
 /// <summary>What one firewall last said about every device's last 24 hours, kept so the Activity card and the report can show it. At is ISO 8601.</summary>
 public sealed record TotalsSnapshot(string Source, string At, List<GearTotal> Devices)
 {

@@ -1234,6 +1234,34 @@
             </span>
             <span class="set-field"><button type="button" class="arp-toggle" id="fwTotalsHistory" aria-label="Keep a daily history of Firewalla's bandwidth totals" aria-pressed="false"><span class="pill"></span><span class="tstate"></span></button></span>
           </label>
+          <label class="set-row">
+            <span class="set-label">Watch countries
+              <span class="set-hint">Watches how much each device sends to and receives from the countries you pick below, and keeps one total per device, country and day: no addresses, no domains, no individual connections. Firewalla already does the sums; BAMF asks for them once every 15 minutes, and a day's total is set from Firewalla's figure for the whole day so far, so reading twice never counts anything twice. Shown on Activity. Switch it off and what it kept goes.</span>
+              <span class="set-hint" id="fwCountryStatus"></span>
+              <span class="set-hint" id="fwCountryRead"></span>
+            </span>
+            <span class="set-field"><button type="button" class="arp-toggle" id="fwCountries" aria-label="Watch traffic to some countries" aria-pressed="false"><span class="pill"></span><span class="tstate"></span></button></span>
+          </label>
+          <div class="set-row set-stack" id="fwCtyRows">
+            <span class="set-label">Countries to watch
+              <span class="set-hint">Two-letter codes, separated by commas, like <code>CN, RU</code>: up to 10. They are Firewalla's own codes, so the United Kingdom is <code>GB</code>. Adding a country learns what has talked to it over the past week quietly, so only what happens after counts as news.</span>
+            </span>
+            <span class="set-field"><input class="modal-input" id="fwCtyList" size="24" placeholder="CN, RU" autocomplete="off" spellcheck="false" aria-label="Countries to watch, as two-letter codes"> <button type="button" class="export-btn" id="fwCtySave">Save countries</button></span>
+          </div>
+          <label class="set-row">
+            <span class="set-label">Alert on first contact
+              <span class="set-hint">A security alert the first time a device talks to one of those countries, naming the device and how much it moved. At most one alert for each read, listing every device. Off by default; the totals are kept either way.</span>
+              <span class="set-hint" id="fwCtyFirstStatus"></span>
+            </span>
+            <span class="set-field"><button type="button" class="arp-toggle" id="fwCtyFirst" aria-label="Alert when a device first talks to a watched country" aria-pressed="false"><span class="pill"></span><span class="tstate"></span></button></span>
+          </label>
+          <div class="set-row set-stack">
+            <span class="set-label">Leave out
+              <span class="set-hint">Devices, or every device with a tag, that don't count: left off the card and never an alert. They are still read, so taking one off this list later doesn't raise a flood.</span>
+            </span>
+            <span class="set-field"><select class="modal-input" id="fwCtyDevice" aria-label="Device to leave out"></select> <button type="button" class="toggle" id="fwCtyDevAdd">Leave out device</button> <select class="modal-input" id="fwCtyTag" aria-label="Tag to leave out"></select> <button type="button" class="toggle" id="fwCtyTagAdd">Leave out tag</button></span>
+            <span class="tag-pick" id="fwCtyLeft" aria-live="polite"></span>
+          </div>
           <label class="set-row set-stack">
             <span class="set-label">Address and token
               <span class="set-hint">The address you sign in to MSP with, like <code>https://mydomain.firewalla.net</code>. In MSP, open your account name, MSP Settings, MSP API, Create New Token, and choose <em>Read Only</em>. The token is kept like a webhook's: never shown again, and not in the settings export.</span>
@@ -1843,6 +1871,18 @@
       <div class="sub" id="fwTotalsSub"></div>
       <div class="talkers" id="fwTotalsBody"></div>
       <div class="watch-note" id="fwTotalsNote"></div>
+    </div>
+    <div class="act-card" id="fwCountriesCard" hidden>
+      <h3><span id="fwCountriesTitle">Countries, today</span>
+        <span class="fw-range" id="fwCountriesRange" role="group" aria-label="How far back">
+          <button type="button" class="toggle" data-days="1" aria-pressed="true">Today</button>
+          <button type="button" class="toggle" data-days="7" aria-pressed="false">7 days</button>
+          <button type="button" class="toggle" data-days="30" aria-pressed="false">30 days</button>
+        </span>
+      </h3>
+      <div class="sub" id="fwCountriesSub"></div>
+      <div class="talkers" id="fwCountriesBody"></div>
+      <div class="watch-note" id="fwCountriesNote"></div>
     </div>
     <div class="act-card" id="alertsCard">
       <h3>Alerts <button type="button" class="toggle" id="alertsAckAll" hidden>Acknowledge all</button> <button type="button" class="toggle" id="alertsClear" hidden>Clear</button></h3>

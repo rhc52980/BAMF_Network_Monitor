@@ -57,7 +57,7 @@ public sealed partial class NetworkGear : BackgroundService
     public bool AnyOn => _store.GearMapOn || _store.GearWifiOn || _store.GearHealthOn || _store.GearVlansOn || _store.GearEventsOn || WantsFirewallData;
 
     /// <summary>A firewall that is switched on and has been asked for its names or its bandwidth totals. Those are used for devices on any network, so this runs without the other features.</summary>
-    private bool WantsFirewallData => _sources.Any(s => s.Enabled && (s.WantsNames || s.WantsTotals));
+    private bool WantsFirewallData => _sources.Any(s => s.Enabled && (s.WantsNames || s.WantsTotals || s.WantsCountries));
 
     // ------------------------------------------------------------ where the controller is
 

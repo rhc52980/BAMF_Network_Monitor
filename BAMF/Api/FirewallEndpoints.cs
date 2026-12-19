@@ -41,6 +41,9 @@ internal static class FirewallEndpoints
     /// <summary>A time as the dashboard reads it, or null.</summary>
     private static string? Iso(DateTime? at) => at?.ToUniversalTime().ToString("o");
 
+    /// <summary>BAMF's own name for a device: the one you gave it, else the one it calls itself, else its address.</summary>
+    private static string HostLabel(HostRecord h) => h.CustomName != "" ? h.CustomName : h.Hostname is { Length: > 0 } and not "—" ? h.Hostname : h.Ip != "" ? h.Ip : h.Mac;
+
     /// <summary>The OPNsense entry: what is saved under Firewalls, or the login Router import already has, and what it last said.</summary>
     private static object OpnJson(HostStore store, NetworkGear gear)
     {
@@ -72,6 +75,9 @@ internal static class FirewallEndpoints
         var namesWaiting = firewalla.Enabled && firewalla.Names && nameStatus is null;
         var totalStatus = gear.Statuses().FirstOrDefault(s => s.Id == firewalla.Id + ":totals");
         var totalsWaiting = firewalla.Enabled && firewalla.Totals && totalStatus is null;
+        var countryStatus = gear.Statuses().FirstOrDefault(x => x.Id == firewalla.Id + ":countries");
+        var countriesWaiting = firewalla.Enabled && firewalla.Countries && countryStatus is null;
+        var hostsByMac = store.GetAll().Where(h => !h.Forgotten && h.Mac != "").GroupBy(h => h.Mac.ToUpperInvariant()).ToDictionary(g => g.Key, g => g.First());
         var waiting = firewalla.Enabled && status is null;
         var alarmsWaiting = firewalla.Enabled && firewalla.Alarms && alarmStatus is null;
         return new
@@ -108,6 +114,19 @@ internal static class FirewallEndpoints
                     totalAt = totalStatus?.At,
                     totalsHistory = firewalla.TotalsHistory,
                     totalsHistoryDays = firewalla.TotalsHistory ? store.TotalsHistoryDays(firewalla.Id) : 0,
+                    countries = firewalla.Countries,
+                    countryList = firewalla.CountryList,
+                    countryFirst = gear.CountryFirstOn(firewalla.Id),
+                    countryExcludedDevices = (store.GetSetting(firewalla.Id + "CountryExcludedMacs") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                        .Select(m => m.ToUpperInvariant()).Select(m => new { mac = m, name = hostsByMac.TryGetValue(m, out var eh) ? HostLabel(eh) : m }).ToList(),
+                    countryExcludedTags = (store.GetSetting(firewalla.Id + "CountryExcludedTags") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList(),
+                    countryState = countryStatus?.State ?? (countriesWaiting ? "waiting" : "off"),
+                    countryDetail = countryStatus?.Detail ?? (countriesWaiting ? "Not read yet." : ""),
+                    countryAt = countryStatus?.At,
+                    countriesLastRead = Iso(firewalla.CountriesLastRead),
+                    countryEvery = FirewallaGear.CountryMinutes * 60,
+                    countryDays = firewalla.Countries ? store.CountryDaysKept(firewalla.Id) : 0,
+                    tags = store.GetTags().Values.SelectMany(t => t).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(t => t, StringComparer.OrdinalIgnoreCase).ToList(),
                 },
                 OpnJson(store, gear),
                 PfJson(store, gear, pf),
@@ -141,6 +160,9 @@ internal static class FirewallEndpoints
             return Results.Json(new { enabled = true, days = span, daysRead = series.Count(s => s.read), down = series.Sum(s => s.down), up = series.Sum(s => s.up), series });
         });
 
+        // What each device sent to and received from the watched countries, for the card on Activity: today, or the days kept, busiest first.
+        app.MapGet("/api/firewalls/countries", (int? days, HostStore store, NetworkGear gear, FirewallaGear firewalla) => Results.Json(CountriesJson(store, gear, firewalla, days ?? 1)));
+
         app.MapGet("/api/firewalls/totals", (int? days, HostStore store, NetworkGear gear, FirewallaGear firewalla) => Results.Json(TotalsJson(store, gear, firewalla, days ?? 1)));
 
         // Any of it can be left out. The token is only ever sent in; "" forgets it. Remove forgets all of it.
@@ -154,7 +176,9 @@ internal static class FirewallEndpoints
             {
                 foreach (var key in new[] { "firewallaUrl", "firewallaToken", "firewallaMinutes", "gearThreatMark:firewalla" }) store.SetSetting(key, "");
                 store.SetSetting("firewallaOn", "false"); store.SetSetting("firewallaAlarms", "false"); store.SetSetting("firewallaNames", "false"); store.SetSetting("firewallaTotals", "false"); store.SetSetting("firewallaTotalsHistory", "false");
-                gear.TakeBackNames(firewalla.Id); gear.TakeBackTotals(firewalla.Id);
+                gear.TakeBackNames(firewalla.Id); gear.TakeBackTotals(firewalla.Id); gear.TakeBackCountries(firewalla.Id);
+                foreach (var key in new[] { "firewallaCountryList", "firewallaCountryFirst", "firewallaCountryExcludedMacs", "firewallaCountryExcludedTags" }) store.SetSetting(key, "");
+                store.SetSetting("firewallaCountries", "false");
                 store.ClearTotalsHistory(firewalla.Id);                  // removing a firewall forgets what it said, days included
                 firewalla.Reset(); gear.ForgetSource(firewalla.Id);
                 return Results.Json(Json(store, gear, firewalla, pf));
@@ -218,6 +242,47 @@ internal static class FirewallEndpoints
                 store.SetSetting("firewallaTotalsHistory", keep ? "true" : "false");
                 if (keep != was) changed = true;
             }
+            if (body.Countries is { } watch)
+            {
+                var was = firewalla.Countries;
+                store.SetSetting("firewallaCountries", watch ? "true" : "false");
+                // Switched off, what it kept goes: on again it starts fresh and learns what is already happening quietly.
+                if (!watch) gear.TakeBackCountries(firewalla.Id);
+                if (watch != was) changed = true;
+            }
+            if (body.CountryList is { } list)
+            {
+                var (regions, error) = FirewallaGear.CleanRegions(list);
+                if (regions is null) return Results.BadRequest(new { error });
+                var before = firewalla.CountryList;
+                store.SetSetting("firewallaCountryList", string.Join(",", regions));
+                // A country taken off the list is forgotten as learned, so adding it again learns what is there quietly.
+                store.SetCountryLearned(firewalla.Id, store.CountryLearned(firewalla.Id).Intersect(regions));
+                if (!before.SequenceEqual(regions)) changed = true;
+            }
+            if (body.CountryFirst is { } first) store.SetSetting("firewallaCountryFirst", first ? "true" : "false");
+            if (body.ExcludeMacs is { } macs)
+            {
+                var clean = new List<string>();
+                foreach (var mac in macs.Select(x => (x ?? "").Trim().ToUpperInvariant()).Where(x => x != ""))
+                {
+                    if (!System.Text.RegularExpressions.Regex.IsMatch(mac, "^[0-9A-F]{2}(:[0-9A-F]{2}){5}$")) return Results.BadRequest(new { error = "That isn't a device BAMF can leave out." });
+                    if (!clean.Contains(mac)) clean.Add(mac);
+                }
+                if (clean.Count > MostExcluded) return Results.BadRequest(new { error = $"Leave out at most {MostExcluded} devices; use a tag for a group." });
+                store.SetSetting("firewallaCountryExcludedMacs", string.Join(",", clean));
+            }
+            if (body.ExcludeTags is { } tags)
+            {
+                var clean = new List<string>();
+                foreach (var tag in tags.Select(x => (x ?? "").Trim()).Where(x => x != ""))
+                {
+                    if (tag.Length > HostStore.MaxTagLength || tag.Contains(',')) return Results.BadRequest(new { error = "That isn't a tag." });
+                    if (!clean.Contains(tag, StringComparer.OrdinalIgnoreCase)) clean.Add(tag);
+                }
+                if (clean.Count > HostStore.MaxTagsPerHost) return Results.BadRequest(new { error = $"Leave out at most {HostStore.MaxTagsPerHost} tags." });
+                store.SetSetting("firewallaCountryExcludedTags", string.Join(",", clean));
+            }
             if (body.On is { } on)
             {
                 if (on && (firewalla.Url == "" || firewalla.Token == "")) return Results.BadRequest(new { error = "Give it the address and the token first." });
@@ -228,7 +293,7 @@ internal static class FirewallEndpoints
             }
             if (changed) { firewalla.Reset(); gear.ForgetSource(firewalla.Id); }
             // Switched on, or changed while on, reads at once so there is an answer to show.
-            if (changed && firewalla.Enabled && (store.GearVlansOn || store.GearEventThreats || firewalla.Names || firewalla.Totals)) await gear.Refresh(true, ct);
+            if (changed && firewalla.Enabled && (store.GearVlansOn || store.GearEventThreats || firewalla.Names || firewalla.Totals || firewalla.WantsCountries)) await gear.Refresh(true, ct);
             return Results.Json(Json(store, gear, firewalla, pf));
         });
 
@@ -249,7 +314,29 @@ internal static class FirewallEndpoints
         });
     }
 
-    private const int MostTotals = 25;
+    private const int MostTotals = 25, MostExcluded = 100;
+
+    private static object CountriesJson(HostStore store, NetworkGear gear, FirewallaGear firewalla, int days)
+    {
+        var on = firewalla.Enabled && firewalla.WantsCountries;
+        days = TotalsRanges.Contains(days) ? days : 1;
+        var regions = on ? firewalla.CountryList : new List<string>();
+        var lastRead = firewalla.CountriesLastRead;
+        if (!on) return new { enabled = false, days, regions, at = (string?)null, daysKept = 0, count = 0, down = 0L, up = 0L, rows = Array.Empty<object>() };
+
+        var from = DateTime.ParseExact(gear.Today(), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture).AddDays(1 - days).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        var (daysKept, all) = store.GetCountryTotals(firewalla.Id, from);
+        var left = gear.CountryExcluded(firewalla.Id);
+        var shown = all.Where(r => regions.Contains(r.Region) && !left.Contains(r.Mac)).ToList();
+        var hosts = store.GetAll().Where(h => !h.Forgotten && h.Mac != "").GroupBy(h => h.Mac.ToUpperInvariant()).ToDictionary(g => g.Key, g => g.First());
+        var rows = shown.OrderByDescending(r => r.Down + r.Up).ThenBy(r => r.Mac, StringComparer.Ordinal).Take(MostTotals).Select(r =>
+        {
+            hosts.TryGetValue(r.Mac, out var h);
+            var name = h is not null ? HostLabel(h) : r.Name != "" ? r.Name : r.Ip != "" ? r.Ip : r.Mac;
+            return new { mac = r.Mac, hostId = h?.Id ?? 0, name, ip = h?.Ip is { Length: > 0 } ip ? ip : r.Ip, region = r.Region, country = CountryNames.Label(r.Region), down = r.Down, up = r.Up };
+        }).ToList();
+        return new { enabled = true, days, regions, at = Iso(lastRead), daysKept, count = shown.Count, down = shown.Sum(r => r.Down), up = shown.Sum(r => r.Up), rows = rows.Cast<object>().ToArray() };
+    }
 
     /// <summary>The ranges the card offers, in days. 1 is the rolling 24 hours Firewalla last said; the others add up the days kept.</summary>
     private static readonly int[] TotalsRanges = { 1, 7, 30 };
@@ -428,5 +515,5 @@ internal static class FirewallEndpoints
     }
 }
 
-internal sealed record FirewallRequest(string? Id, bool? On, string? Url, string? Token, int? Minutes, bool? Remove, bool? Alarms = null, string? Key = null, string? Secret = null, bool? Verify = null, bool? Names = null, bool? Totals = null, bool? TotalsHistory = null);
+internal sealed record FirewallRequest(string? Id, bool? On, string? Url, string? Token, int? Minutes, bool? Remove, bool? Alarms = null, string? Key = null, string? Secret = null, bool? Verify = null, bool? Names = null, bool? Totals = null, bool? TotalsHistory = null, bool? Countries = null, string[]? CountryList = null, bool? CountryFirst = null, string[]? ExcludeMacs = null, string[]? ExcludeTags = null);
 internal sealed record FirewallTestRequest(string? Id, string? Url, string? Token, string? Key = null, string? Secret = null, bool? Verify = null);

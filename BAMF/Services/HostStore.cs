@@ -187,6 +187,7 @@ public partial class HostStore
         InitChecks(conn);
         InitServiceWatch(conn);
         InitTotalsHistory(conn);
+        InitCountries(conn);
     }
 
     /// <summary>Every address a host has been seen at, oldest first, with when each began.</summary>
@@ -325,6 +326,7 @@ public partial class HostStore
         PruneLatency(conn, cutoff);
         PruneAlertsAndTraffic(conn, cutoff);
         PruneTotalsHistory(conn, cutoff);
+        PruneCountries(conn, cutoff);
         PruneSettingsLog(conn, cutoff);
         PruneUnusual(conn, cutoff);
     }

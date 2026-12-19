@@ -3067,6 +3067,36 @@ function renderFirewalla(f, src) {
   setToggleState($("fwAlarms"), !!src.alarms);
   $("fwAlarmStatus").textContent = !src.alarms ? "Off." : !src.on ? "On, but waiting: switch Firewalla on above." : !f.alertsOn ? "On, but waiting: switch on Gateway events and tick Threats above." :
     src.alarmDetail ? `${src.alarmState === "error" ? "Problem: " : "On. "}${src.alarmDetail}${src.alarmAt ? " · " + fmtAgo(src.alarmAt) : ""}` : "On.";
+  renderFwCountries(f, src);
+}
+// Watching countries: the switch, the list, the first-contact alert, and what is left out. Everything below the switch waits for it.
+function fwCtyLabel(h) { const n = dispName(h); return (n && n !== "\u2014" ? n : h.ip) + (h.ip && n && n !== h.ip && n !== "\u2014" ? " \u00b7 " + h.ip : ""); }
+function renderFwCountries(f, src) {
+  const on = !!src.countries, list = src.countryList || [], left = src.countryExcludedDevices || [], leftTags = src.countryExcludedTags || [];
+  setToggleState($("fwCountries"), on);
+  const waiting = !src.on ? "On, but waiting: switch Firewalla on above." : !list.length ? "On, but waiting: add a country below." : "";
+  $("fwCountryStatus").textContent = !on ? "Off." : waiting ||
+    (src.countryDetail ? `${src.countryState === "error" ? "Problem: " : "On. "}${src.countryDetail}${src.countryAt ? " \u00b7 " + fmtAgo(src.countryAt) : ""}` : "On.");
+  $("fwCountryRead").textContent = on && !waiting ? fwReadLine({ lastRead: src.countriesLastRead, every: src.countryEvery }, "Firewalla") : "";
+  const why = on ? "" : "Switch on Watch countries first";
+  if (document.activeElement !== $("fwCtyList")) $("fwCtyList").value = list.join(", ");
+  setToggleState($("fwCtyFirst"), !!src.countryFirst);
+  $("fwCtyFirstStatus").textContent = !src.countryFirst ? "Off." : !on ? "On, but waiting: switch on Watch countries above." : !list.length ? "On, but waiting: add a country above." : "On.";
+  const mine = new Set(left.map(d => d.mac));
+  const seen = new Set();
+  const devs = (typeof hosts !== "undefined" ? hosts : []).filter(h => h.mac && !mine.has(h.mac.toUpperCase()) && !seen.has(h.mac.toUpperCase()) && seen.add(h.mac.toUpperCase()))
+    .sort((a, b) => fwCtyLabel(a).localeCompare(fwCtyLabel(b)));
+  $("fwCtyDevice").innerHTML = devs.length ? devs.map(h => `<option value="${esc(h.mac.toUpperCase())}">${esc(fwCtyLabel(h))}</option>`).join("") : `<option value="">No more devices</option>`;
+  const tags = (src.tags || []).filter(t => !leftTags.some(x => x.toLowerCase() === t.toLowerCase()));
+  $("fwCtyTag").innerHTML = tags.length ? tags.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join("") : `<option value="">${(src.tags || []).length ? "No more tags" : "No tags yet"}</option>`;
+  for (const id of ["fwCtyList", "fwCtySave", "fwCtyFirst", "fwCtyDevice", "fwCtyTag"]) { $(id).disabled = !on; $(id).title = why; }
+  $("fwCtyDevAdd").disabled = !on || !devs.length; $("fwCtyDevAdd").title = why;
+  $("fwCtyTagAdd").disabled = !on || !tags.length; $("fwCtyTagAdd").title = why;
+  $("fwCtyLeft").innerHTML = left.length || leftTags.length
+    ? left.map(d => `<button type="button" class="chip-btn" data-mac="${esc(d.mac)}" title="Count this device again" aria-label="Count ${esc(d.name)} again">${esc(d.name)} \u00d7</button>`).join("") +
+      leftTags.map(t => `<button type="button" class="chip-btn" data-tag="${esc(t)}" title="Count devices with this tag again" aria-label="Count devices tagged ${esc(t)} again">tag: ${esc(t)} \u00d7</button>`).join("")
+    : `<span class="set-hint">Nothing is left out: every device counts.</span>`;
+  for (const b of $("fwCtyLeft").querySelectorAll("button")) b.disabled = !on;
 }
 function renderOpnsense(f, src) {
   setToggleState($("opnOn"), !!src.on);
@@ -3091,6 +3121,7 @@ async function postFirewalls(path, body, busy, ok) {
       fwCache = d; renderFirewalls();
       if (typeof loadGear === "function") loadGear();
       if (typeof loadFwTotals === "function") loadFwTotals();      // the card on Activity follows the switch
+      if (typeof loadFwCountries === "function") loadFwCountries();
       if (typeof refresh === "function") refresh();
     }
     if (ok) toast(ok);
@@ -3133,6 +3164,32 @@ $("fwNames").onclick = () => {
 $("fwAlarms").onclick = () => {
   const on = !fwHas("firewalla", "alarms");
   postFirewalls("/api/settings/firewalls", { id: "firewalla", alarms: on }, "", on ? "Reading Firewalla's alarms" : "Alarms switched off");
+};
+$("fwCountries").onclick = () => {
+  const on = !fwHas("firewalla", "countries");
+  postFirewalls("/api/settings/firewalls", { id: "firewalla", countries: on }, "", on ? "Watching countries: add the ones to watch below" : "Country watching switched off, and what it kept is gone");
+};
+const fwCtySaveList = () => postFirewalls("/api/settings/firewalls", { id: "firewalla", countryList: $("fwCtyList").value.split(/[\s,;]+/).filter(Boolean) }, "", "Countries saved");
+$("fwCtySave").onclick = fwCtySaveList;
+$("fwCtyList").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); fwCtySaveList(); } };
+$("fwCtyFirst").onclick = () => {
+  const on = !fwHas("firewalla", "countryFirst");
+  postFirewalls("/api/settings/firewalls", { id: "firewalla", countryFirst: on }, "", on ? "You'll be alerted when a device first talks to a watched country" : "First-contact alert switched off");
+};
+const fwCtySource = () => (fwCache && fwCache.sources.find(s => s.id === "firewalla")) || {};
+$("fwCtyDevAdd").onclick = () => {
+  const mac = $("fwCtyDevice").value;
+  if (mac) postFirewalls("/api/settings/firewalls", { id: "firewalla", excludeMacs: [...(fwCtySource().countryExcludedDevices || []).map(d => d.mac), mac] }, "", "Left out");
+};
+$("fwCtyTagAdd").onclick = () => {
+  const tag = $("fwCtyTag").value;
+  if (tag) postFirewalls("/api/settings/firewalls", { id: "firewalla", excludeTags: [...(fwCtySource().countryExcludedTags || []), tag] }, "", "Left out");
+};
+$("fwCtyLeft").onclick = e => {
+  const b = e.target.closest("button"); if (!b) return;
+  const s = fwCtySource();
+  if (b.dataset.mac) postFirewalls("/api/settings/firewalls", { id: "firewalla", excludeMacs: (s.countryExcludedDevices || []).map(d => d.mac).filter(m => m !== b.dataset.mac) }, "", "Counted again");
+  else if (b.dataset.tag) postFirewalls("/api/settings/firewalls", { id: "firewalla", excludeTags: (s.countryExcludedTags || []).filter(t => t !== b.dataset.tag) }, "", "Counted again");
 };
 $("fwTest").onclick = async () => {
   const body = { id: "firewalla" };

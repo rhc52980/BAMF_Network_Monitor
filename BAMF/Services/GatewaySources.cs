@@ -69,4 +69,16 @@ public interface IGatewaySource
     /// ever true while <see cref="WantsTotals"/> is.
     /// </summary>
     bool KeepsTotalsHistory => false;
+
+    /// <summary>Whether the person asked to watch traffic to some countries, and named at least one.</summary>
+    bool WantsCountries => false;
+
+    /// <summary>
+    /// How much each device sent to and received from the countries being watched, over today and (just after midnight) yesterday, and the
+    /// pairs that existed over the past week for countries not watched before. Null when not asked for. Same rules as ReadHosts for the interval and for failing.
+    /// </summary>
+    Task<CountryRead?> ReadCountries(CancellationToken ct) => Task.FromResult<CountryRead?>(null);
+
+    /// <summary>When the countries were last really read, in UTC, or null.</summary>
+    DateTime? CountriesLastRead => null;
 }

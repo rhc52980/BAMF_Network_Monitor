@@ -15,7 +15,7 @@ namespace LanWatch.Services;
 /// BAMF can then read as networks it doesn't scan itself (Devices on other networks); and, if you tick it, the security
 /// alarms Firewalla raises, which go out as security alerts through Gateway events. Per-device totals come next.
 ///
-/// MSP's API is documented at https://docs.firewalla.net. Used here: GET /v2/boxes, GET /v2/devices and GET /v2/alarms, with
+/// MSP's API is documented at https://docs.firewalla.net. Used here: GET /v2/boxes, GET /v2/devices, GET /v2/alarms and GET /v2/flows, with
 /// the header "Authorization: Token ...". It names no rate limit, so BAMF asks every five minutes by default, and after a
 /// failure waits a whole interval before it tries again.
 /// </summary>
@@ -60,6 +60,8 @@ public sealed class FirewallaGear : IGatewaySource
     private readonly object _lock = new();
     private readonly Cache<DeviceRead> _hosts = new(new DeviceRead(new(), 0, new(), new()));
     private readonly Cache<List<GearEvent>> _alarms = new(new());
+    private readonly Cache<CountryRead?> _countries = new(null);
+    private int _learnTries;
     private readonly Dictionary<(string Gid, long Aid), AlarmDetail?> _details = new();
     private readonly Dictionary<(string Gid, long Aid), int> _detailTries = new();
 
@@ -94,6 +96,19 @@ public sealed class FirewallaGear : IGatewaySource
     public bool TotalsHistory => _store.GetSetting("firewallaTotalsHistory") == "true";
     public bool KeepsTotalsHistory => Totals && TotalsHistory;
 
+    /// <summary>Whether to watch traffic to the countries on <see cref="CountryList"/>.</summary>
+    public bool Countries => _store.GetSetting("firewallaCountries") == "true";
+
+    /// <summary>The countries to watch, as two-letter codes, as saved.</summary>
+    public List<string> CountryList => SplitRegions(_store.GetSetting("firewallaCountryList") ?? "");
+    public bool WantsCountries => Countries && CountryList.Count > 0;
+
+    /// <summary>The server's own clock, which decides where a day starts and ends. Swapped out by tests.</summary>
+    internal Func<DateTime> LocalNow { get; set; } = () => DateTime.Now;
+
+    /// <summary>How often the countries are read, in minutes. Fixed, and not the shortest choice: it is one request, but the totals it keeps are daily.</summary>
+    public const int CountryMinutes = 15;
+
     public int Minutes
     {
         get
@@ -106,7 +121,7 @@ public sealed class FirewallaGear : IGatewaySource
     /// <summary>Forgets what the last read said, so the next one asks again: after the address, the token or the switch changes.</summary>
     public void Reset()
     {
-        lock (_lock) { _hosts.Reset(new DeviceRead(new(), 0, new(), new())); _alarms.Reset(new()); _details.Clear(); _detailTries.Clear(); }
+        lock (_lock) { _hosts.Reset(new DeviceRead(new(), 0, new(), new())); _alarms.Reset(new()); _countries.Reset(null); _details.Clear(); _detailTries.Clear(); }
     }
 
     // ------------------------------------------------------------ the address and the token
@@ -233,13 +248,13 @@ public sealed class FirewallaGear : IGatewaySource
     // ------------------------------------------------------------ what BAMF uses
 
     /// <summary>One read per interval; between reads the last answer stands, and after a failure the same failure, until the interval is up.</summary>
-    private async Task<T> Cached<T>(Cache<T> c, Func<Task<T>> read, CancellationToken ct)
+    private async Task<T> Cached<T>(Cache<T> c, Func<Task<T>> read, CancellationToken ct, int? minutes = null)
     {
         await _busy.WaitAsync(ct);
         try
         {
             var now = DateTime.UtcNow;
-            var every = TimeSpan.FromMinutes(Minutes);
+            var every = TimeSpan.FromMinutes(minutes ?? Minutes);
             if (c.Error is not null && now < c.RetryAt) throw new InvalidOperationException(c.Error);
             if (c.Error is null && now - c.ReadAt < every) return c.Value;
             try
@@ -262,6 +277,9 @@ public sealed class FirewallaGear : IGatewaySource
 
     /// <summary>When Firewalla last answered the alarm list, or null.</summary>
     public DateTime? AlarmsLastRead { get { lock (_lock) return _alarms.ReadAt == DateTime.MinValue ? null : _alarms.ReadAt; } }
+
+    /// <summary>When Firewalla last answered the countries, or null.</summary>
+    public DateTime? CountriesLastRead { get { lock (_lock) return _countries.ReadAt == DateTime.MinValue ? null : _countries.ReadAt; } }
 
     public async Task<List<GearHost>> ReadHosts(CancellationToken ct)
     {
@@ -351,6 +369,136 @@ public sealed class FirewallaGear : IGatewaySource
         string? next = null;
         if (d.RootElement.ValueKind == JsonValueKind.Object) next = Text(d.RootElement, "next_cursor");
         return (events, next == "" ? null : next);
+    }
+
+    // ------------------------------------------------------------ traffic to the countries being watched
+
+    private const int FlowPageSize = 500, MostFlowPages = 4, LearnDays = 7, MostLearnTries = 3;
+
+    /// <summary>Two-letter country codes from a comma-separated list: upper case, no repeats, anything else left out.</summary>
+    public static List<string> SplitRegions(string text) =>
+        (text ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(r => r.ToUpperInvariant()).Where(r => RegionPattern.IsMatch(r)).Distinct(StringComparer.Ordinal).Take(HostStore.MostCountries).ToList();
+
+    private static readonly Regex RegionPattern = new("^[A-Z]{2}$", RegexOptions.Compiled);
+
+    /// <summary>The countries as they will be saved, or an error to show. Firewalla names the United Kingdom GB, which people don't guess.</summary>
+    public static (List<string>? Regions, string? Error) CleanRegions(IEnumerable<string> codes)
+    {
+        var clean = new List<string>();
+        foreach (var raw in codes)
+            foreach (var part in (raw ?? "").Split(new[] { ',', ' ', ';' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                var code = part.ToUpperInvariant();
+                if (code == "UK") return (null, "Firewalla uses GB for the United Kingdom.");
+                if (!RegionPattern.IsMatch(code)) return (null, $"\"{(part.Length > 10 ? part[..10] : part)}\" isn't a country code. Use the two letters, like CN or RU.");
+                if (!clean.Contains(code)) clean.Add(code);
+            }
+        if (clean.Count > HostStore.MostCountries) return (null, $"Watch at most {HostStore.MostCountries} countries.");
+        return (clean, null);
+    }
+
+    /// <summary>A window as Firewalla's query language writes it: ts:START-END, in seconds, for the given regions.</summary>
+    internal static string CountryQuery(DateTime from, DateTime to, IEnumerable<string> regions)
+    {
+        static string Sec(DateTime t) => new DateTimeOffset(t).ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return $"ts:{Sec(from)}-{Sec(to)} region:{string.Join(",", regions)}";
+    }
+
+    /// <summary>
+    /// One page of a request grouped by device and country: a row for each, with what it sent and received. Rows for a device with no MAC (a VPN
+    /// client), a country that wasn't asked for, or no traffic are left out. Next is the cursor for the next page, null on the last; Count is how many rows came.
+    /// </summary>
+    internal static (List<GearCountry> Rows, string? Next, int Count) ParseCountries(string body, string day, string source, ICollection<string> regions)
+    {
+        using var d = Parse(body);
+        var rows = Rows(d) ?? throw new InvalidOperationException("Firewalla's flow list wasn't what BAMF expected. Its API may have changed.");
+        var list = new List<GearCountry>();
+        var count = 0;
+        foreach (var e in rows.EnumerateArray())
+        {
+            if (e.ValueKind != JsonValueKind.Object) continue;
+            count++;
+            var region = Text(e, "region").ToUpperInvariant();
+            if (region == "") region = Text(e, "country").ToUpperInvariant();
+            if (!RegionPattern.IsMatch(region) || !regions.Contains(region)) continue;
+            if (!e.TryGetProperty("device", out var dev) || dev.ValueKind != JsonValueKind.Object) continue;
+            var mac = Text(dev, "id");
+            if (!MacPattern.IsMatch(mac)) continue;
+            long down = Bytes(e, "download"), up = Bytes(e, "upload");
+            if (down + up == 0) continue;
+            var ip = Text(dev, "ip");
+            var name = RouterImport.CleanName(Text(dev, "name"));
+            if (name == ip || RouterImport.NormMac(name) == mac.ToUpperInvariant()) name = "";
+            list.Add(new GearCountry(source, day, mac.ToUpperInvariant(), region, name, ip, down, up));
+        }
+        string? next = d.RootElement.ValueKind == JsonValueKind.Object ? Text(d.RootElement, "next_cursor") : null;
+        return (list, next == "" ? null : next, count);
+    }
+
+    /// <summary>Every device and country row over a window, grouped by Firewalla itself, so a day is a few dozen rows however much traffic there was.</summary>
+    private async Task<List<GearCountry>> ReadWindow(DateTime from, DateTime to, string day, List<string> regions, CancellationToken ct)
+    {
+        var query = Uri.EscapeDataString(CountryQuery(from, to, regions));
+        var found = new Dictionary<(string, string), GearCountry>();
+        string? cursor = null;
+        for (var page = 0; page < MostFlowPages; page++)
+        {
+            var path = $"/v2/flows?query={query}&groupBy={Uri.EscapeDataString("device,region")}&sortBy={Uri.EscapeDataString("total:desc")}&limit={FlowPageSize}"
+                + (cursor is null ? "" : "&cursor=" + Uri.EscapeDataString(cursor));
+            var (rows, next, count) = ParseCountries(await Get(Url, Token, path, ct), day, SourceId, regions);
+            foreach (var r in rows)
+                found[(r.Mac, r.Region)] = found.TryGetValue((r.Mac, r.Region), out var before)
+                    ? r with { DownBytes = Math.Max(before.DownBytes, r.DownBytes), UpBytes = Math.Max(before.UpBytes, r.UpBytes) } : r;
+            if (next is null || count < FlowPageSize) break;
+            cursor = next;
+        }
+        return found.Values.ToList();
+    }
+
+    /// <summary>
+    /// Today's traffic to the watched countries (and, once after midnight, yesterday's again, so its last stretch is counted), and, for a country
+    /// not watched before, which devices talked to it over the past week, so that only what happens after is news. One request each, grouped by
+    /// Firewalla. Null while watching isn't switched on.
+    /// </summary>
+    public async Task<CountryRead?> ReadCountries(CancellationToken ct)
+    {
+        if (!WantsCountries) return null;
+        return await Cached(_countries, async () =>
+        {
+            var regions = CountryList;
+            var today = LocalNow().Date;
+            var days = new List<GearCountry>();
+            var fmt = System.Globalization.CultureInfo.InvariantCulture;
+            var last = _store.GetSetting("firewallaCountryDay") ?? "";
+            if (DateTime.TryParseExact(last, "yyyy-MM-dd", fmt, System.Globalization.DateTimeStyles.None, out var lastDay) && lastDay < today && (today - lastDay).TotalDays <= 7)
+                days.AddRange(await ReadWindow(lastDay, lastDay.AddDays(1), lastDay.ToString("yyyy-MM-dd", fmt), regions, ct));
+            days.AddRange(await ReadWindow(today, today.AddDays(1), today.ToString("yyyy-MM-dd", fmt), regions, ct));
+            _store.SetSetting("firewallaCountryDay", today.ToString("yyyy-MM-dd", fmt));
+
+            var learned = _store.CountryLearned(SourceId);
+            var fresh = regions.Where(r => !learned.Contains(r)).ToList();
+            var earlier = new List<(string, string)>();
+            var done = new List<string>();
+            if (fresh.Count > 0)
+            {
+                try
+                {
+                    var past = await ReadWindow(today.AddDays(-LearnDays), today.AddDays(1), "", fresh, ct);
+                    earlier = past.Select(r => (r.Mac, r.Region)).ToList();
+                    done = fresh; _learnTries = 0;
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or TimeoutException)
+                {
+                    // A failure to read the past week is tried again at the next read; after a few, the day's own rows are all there is to learn from.
+                    _learnTries++;
+                    _log.LogDebug("Firewalla: couldn't read the past week for {Regions}: {Message}", string.Join(",", fresh), ex.Message);
+                    if (_learnTries >= MostLearnTries) { done = fresh; _learnTries = 0; }
+                }
+            }
+            _log.LogDebug("Firewalla: {Rows} device and country rows today for {Regions}", days.Count, string.Join(",", regions));
+            return (CountryRead?)new CountryRead(days, earlier, regions, done);
+        }, ct, CountryMinutes);
     }
 
     // ------------------------------------------------------------ which device an alarm was about
