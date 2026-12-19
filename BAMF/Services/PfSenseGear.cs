@@ -168,6 +168,9 @@ public sealed class PfSenseGear : IGatewaySource
 
     // ------------------------------------------------------------ what BAMF uses
 
+    /// <summary>When pfSense last answered, or null.</summary>
+    public DateTime? LastRead { get { lock (_lock) return _readAt == DateTime.MinValue ? null : _readAt; } }
+
     public async Task<List<GearHost>> ReadHosts(CancellationToken ct)
     {
         await _busy.WaitAsync(ct);

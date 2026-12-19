@@ -58,7 +58,7 @@ function run(state) {
     setToggleState: (el, on) => { el.on = on; }, fmtAgo: () => "just now",
     fwAdding: null, fwCache: state,
   });
-  vm.runInContext([take(js, "function renderFirewalls("), take(js, "function renderFirewalla("), take(js, "function renderOpnsense("), take(js, "function renderPfsense("),
+  vm.runInContext([take(js, "function renderFirewalls("), take(js, "function renderFirewalla("), take(js, "function renderOpnsense("), take(js, "function renderPfsense("), take(js, "function fwReadLine("),
     "globalThis.renderFirewalls = renderFirewalls;"].join(";\n"), ctx);
   vm.runInContext(`var $c = (typeof $ !== "undefined");`, ctx);
   return { els, render: () => ctx.renderFirewalls(), ctx };
@@ -404,4 +404,44 @@ test("the pfSense row says it needs the community package, what the key may do, 
   assert.match(box, /Remove pfSense/);
   assert.match(box, /never shown again/);
   assert.match(html, /a pfSense firewall or a Firewalla \(the last three are added under/);        // and the other-networks hint says so
+});
+
+// ---- when it was last really read
+
+const ago = sec => new Date(Date.now() - sec * 1000).toISOString();
+
+test("each firewall says when it was last read, in words, and says so when it never has been", () => {
+  let r = run({ ...base, sources: [source({ lastRead: ago(120), alarmsLastRead: null, every: 300 })] }); r.render();
+  assert.equal(r.els.fwRead.textContent, "Last read from Firewalla: just now, about every 5 minutes.");
+  r = run({ ...base, sources: [source({ lastRead: null, every: 300 })] }); r.render();
+  assert.equal(r.els.fwRead.textContent, "Not read from Firewalla yet.");
+  r = run({ ...base, sources: [source({ lastRead: ago(30), every: 60 })] }); r.render();
+  assert.match(r.els.fwRead.textContent, /about every minute\.$/);
+});
+
+test("a read that is long overdue is called a problem and points at the status line, not a fine one", () => {
+  let r = run({ ...base, sources: [source({ lastRead: ago(3 * 3600), every: 300 })] }); r.render();
+  assert.match(r.els.fwRead.textContent, /^Last good read from Firewalla: just now\. It should be about every 5 minutes, so something is wrong: see the status above\./);
+  // A 15-minute Firewalla is not overdue after 20 minutes; a one-minute source is after ten.
+  r = run({ ...base, sources: [source({ lastRead: ago(20 * 60), every: 900 })] }); r.render();
+  assert.match(r.els.fwRead.textContent, /^Last read from/);
+  r = run({ ...base, sources: [source({ lastRead: ago(11 * 60), every: 60 })] }); r.render();
+  assert.match(r.els.fwRead.textContent, /^Last good read from/);
+});
+
+test("alarms get their own read time when they are on, and the line is empty while the firewall is off or waiting", () => {
+  let r = run({ ...base, sources: [source({ lastRead: ago(10), alarms: true, alarmsLastRead: ago(10), every: 300 })] }); r.render();
+  assert.match(r.els.fwRead.textContent, /Alarms last read just now\.$/);
+  r = run({ ...base, sources: [source({ on: false, state: "off", detail: "", lastRead: ago(10), every: 300 })] }); r.render();
+  assert.equal(r.els.fwRead.textContent, "");
+  r = run({ ...base, devicesOn: false, sources: [source({ state: "waiting", detail: "", lastRead: null, every: 300 })] }); r.render();
+  assert.equal(r.els.fwRead.textContent, "");
+});
+
+test("OPNsense and pfSense have the same line, under their own names", () => {
+  const opn = { id: "opnsense", name: "OPNsense", configured: true, on: true, url: "https://192.168.1.1", hasKey: true, hasSecret: true, verify: false, state: "ok", detail: "2 gateways", at: "2026-12-19T12:00:00Z", lastRead: ago(30), every: 60 };
+  const pf = { id: "pfsense", name: "pfSense", configured: true, on: true, url: "https://192.168.1.2", hasKey: true, verify: false, state: "ok", detail: "5 devices", at: "2026-12-19T12:00:00Z", lastRead: null, every: 60 };
+  const r = run({ ...base, sources: [source({ on: false, state: "off", detail: "" }), opn, pf] }); r.render();
+  assert.match(r.els.opnRead.textContent, /^Last read from OPNsense: /);
+  assert.equal(r.els.pfRead.textContent, "Not read from pfSense yet.");
 });

@@ -1201,6 +1201,7 @@
             <span class="set-label">Firewalla
               <span class="set-hint">Reads the devices Firewalla lists as online, on every network it manages. BAMF asks Firewalla's cloud service (MSP), not the box itself, so it needs a paid MSP plan. Those devices show up on the networks you add under <em>Devices on other networks</em> above, which must be switched on.</span>
               <span class="set-hint" id="fwStatus"></span>
+              <span class="set-hint" id="fwRead"></span>
             </span>
             <span class="set-field"><button type="button" class="arp-toggle" id="fwOn" aria-label="Read Firewalla" aria-pressed="false"><span class="pill"></span><span class="tstate"></span></button></span>
           </label>
@@ -1246,6 +1247,7 @@
               <span class="set-hint">Reads the devices in the firewall's ARP table, the state of its internet connections and its intrusion detection alerts, for the features you switch on above: <em>Devices on other networks</em> and <em>Gateway events</em>. It stays on your own network. Device names from its DHCP leases still come from Router import.</span>
               <span class="set-hint" id="opnNote"></span>
               <span class="set-hint" id="opnStatus"></span>
+              <span class="set-hint" id="opnRead"></span>
             </span>
             <span class="set-field"><button type="button" class="arp-toggle" id="opnOn" aria-label="Read OPNsense" aria-pressed="false"><span class="pill"></span><span class="tstate"></span></button></span>
           </label>
@@ -1263,6 +1265,7 @@
               <span class="set-hint">Reads the devices in the firewall's ARP table, which holds every device on every network it routes, for <em>Devices on other networks</em> above, which must be switched on. It stays on your own network, and only reads. It needs the <strong>pfSense REST API package</strong>, a community add-on you install on the firewall: it is not part of pfSense and Netgate doesn't support it. Device names from its DHCP leases still come from Router import.</span>
               <span class="set-hint" id="pfNote"></span>
               <span class="set-hint" id="pfStatus"></span>
+              <span class="set-hint" id="pfRead"></span>
             </span>
             <span class="set-field"><button type="button" class="arp-toggle" id="pfOn" aria-label="Read pfSense" aria-pressed="false"><span class="pill"></span><span class="tstate"></span></button></span>
           </label>

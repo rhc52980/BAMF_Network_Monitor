@@ -4710,6 +4710,14 @@ never changes anything on the firewall. Three are here, **Firewalla**, **OPNsens
 made so that others can follow, each with its own switch and login. UniFi and a router over SNMP
 keep their own settings (Network gear above, and Switches and routers), and are unchanged.
 
+Under each firewall's status a **last read** line says when it was last really asked and answered, and how often
+it should be: *Last read from Firewalla: 3 min ago, about every 5 minutes.* That is the time of the read itself,
+not of BAMF's last look at the answer it was holding, which happens every minute whatever the interval. A read
+that is overdue (three times its interval, and at least ten minutes) says **Last good read** instead, with
+*something is wrong*, so a firewall that has gone quiet shows, even if its status line still says it's on. A
+Firewalla's alarms have a time of their own on that line. `GET /api/firewalls` gives it as `lastRead` (and
+`alarmsLastRead`), with `every` in seconds.
+
 **pfSense** is read over your own network, through the **pfSense REST API package**: a community add-on that
 you install on the firewall yourself (its own install guide is at pfrest.org). It is not part of pfSense and Netgate doesn't support it.
 Give BAMF the firewall's address (`https://192.168.1.1`) and an **API key** (System, REST API, Keys). **A key has the

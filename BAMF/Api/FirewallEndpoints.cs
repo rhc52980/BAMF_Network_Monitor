@@ -33,8 +33,13 @@ internal static class FirewallEndpoints
             state = status?.State ?? (waiting ? "waiting" : "off"),
             detail = status?.Detail ?? (waiting && !store.GearVlansOn ? "Waiting for Devices on other networks to be switched on." : waiting ? "Not read yet." : ""),
             at = status?.At,
+            lastRead = Iso(pf.LastRead),
+            every = 60,
         };
     }
+
+    /// <summary>A time as the dashboard reads it, or null.</summary>
+    private static string? Iso(DateTime? at) => at?.ToUniversalTime().ToString("o");
 
     /// <summary>The OPNsense entry: what is saved under Firewalls, or the login Router import already has, and what it last said.</summary>
     private static object OpnJson(HostStore store, NetworkGear gear)
@@ -54,6 +59,8 @@ internal static class FirewallEndpoints
             state = status?.State ?? (waiting ? "waiting" : "off"),
             detail = status?.Detail ?? (waiting && !anyFeature ? "Waiting for Devices on other networks or Gateway events to be switched on." : waiting ? "Not read yet." : ""),
             at = status?.At,
+            lastRead = Iso(gear.LastOk(OpnId)),
+            every = 60,
         };
     }
 
@@ -84,6 +91,9 @@ internal static class FirewallEndpoints
                     state = status?.State ?? (waiting ? "waiting" : "off"),
                     detail = status?.Detail ?? (waiting && !store.GearVlansOn ? "Waiting for Devices on other networks to be switched on." : waiting ? "Not read yet." : ""),
                     at = status?.At,
+                    lastRead = Iso(firewalla.LastRead),
+                    alarmsLastRead = Iso(firewalla.AlarmsLastRead),
+                    every = firewalla.Minutes * 60,
                     alarms = firewalla.Alarms,
                     alarmState = alarmStatus?.State ?? (alarmsWaiting ? "waiting" : "off"),
                     alarmDetail = alarmStatus?.Detail ?? (alarmsWaiting && !store.GearEventThreats ? "Waiting for Gateway events, Threats to be switched on." : alarmsWaiting ? "Not read yet." : ""),

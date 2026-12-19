@@ -3018,6 +3018,18 @@ function renderFirewalls() {
   if (showOpn) renderOpnsense(f, f.sources.find(s => s.id === "opnsense") || {});
   if (showPf) renderPfsense(f, f.sources.find(s => s.id === "pfsense") || {});
 }
+// When a firewall was last really asked and answered: not when BAMF last looked at the answer it was holding, so a firewall that has gone
+// quiet is told from one that is fine. A read older than three times its interval (and at least ten minutes) is called a problem.
+function fwReadLine(src, who) {
+  const every = Number(src.every) || 60;
+  const when = every === 60 ? "minute" : every % 60 === 0 ? `${every / 60} minutes` : `${every} seconds`;
+  if (!src.lastRead) return `Not read from ${who} yet.`;
+  const stale = (Date.now() - new Date(src.lastRead)) / 1000 > Math.max(3 * every, 600);
+  const alarms = src.alarms && src.alarmsLastRead ? ` Alarms last read ${fmtAgo(src.alarmsLastRead)}.` : "";
+  return stale
+    ? `Last good read from ${who}: ${fmtAgo(src.lastRead)}. It should be about every ${when}, so something is wrong: see the status above.${alarms}`
+    : `Last read from ${who}: ${fmtAgo(src.lastRead)}, about every ${when}.${alarms}`;
+}
 function renderPfsense(f, src) {
   setToggleState($("pfOn"), !!src.on);
   if (document.activeElement !== $("pfUrl")) $("pfUrl").value = src.url || "";
@@ -3029,6 +3041,7 @@ function renderPfsense(f, src) {
   const waitingOn = src.on && !f.devicesOn;
   $("pfStatus").textContent = !src.on ? "Off." : waitingOn ? "On, but waiting: switch on Devices on other networks above." :
     src.detail ? `${src.state === "error" ? "Problem: " : "On. "}${src.detail}${src.at ? " \u00b7 " + fmtAgo(src.at) : ""}` : "On.";
+  $("pfRead").textContent = !src.on || waitingOn ? "" : fwReadLine(src, "pfSense");
   $("pfOn").title = src.url && src.hasKey ? "" : "Give it the address and the API key first";
 }
 function renderFirewalla(f, src) {
@@ -3039,6 +3052,7 @@ function renderFirewalla(f, src) {
   const waitingOn = src.on && !f.devicesOn;
   $("fwStatus").textContent = !src.on ? "Off." : waitingOn ? "On, but waiting: switch on Devices on other networks above." :
     src.detail ? `${src.state === "error" ? "Problem: " : "On. "}${src.detail}${src.at ? " · " + fmtAgo(src.at) : ""}` : "On.";
+  $("fwRead").textContent = !src.on || waitingOn ? "" : fwReadLine(src, "Firewalla");
   $("fwOn").title = src.url && src.hasToken ? "" : "Give it the address and the token first";
   setToggleState($("fwTotals"), !!src.totals);
   $("fwTotalStatus").textContent = !src.totals ? "Off." : !src.on ? "On, but waiting: switch Firewalla on above." :
@@ -3064,6 +3078,7 @@ function renderOpnsense(f, src) {
   $("opnNote").textContent = src.fromRouterImport ? `Using the OPNsense login from Router import (${src.url}). Saving one here uses that instead.` : "";
   $("opnRemove").hidden = !!src.fromRouterImport;           // nothing is saved here to remove
   $("opnStatus").textContent = !src.on ? "Off." : src.detail ? `${src.state === "error" ? "Problem: " : "On. "}${src.detail}${src.at ? " · " + fmtAgo(src.at) : ""}` : "On.";
+  $("opnRead").textContent = !src.on || src.state === "waiting" ? "" : fwReadLine(src, "OPNsense");
   $("opnOn").title = src.url && src.hasKey && src.hasSecret ? "" : "Give it the address, the API key and the secret first";
 }
 async function postFirewalls(path, body, busy, ok) {

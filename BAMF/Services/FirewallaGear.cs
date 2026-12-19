@@ -257,6 +257,12 @@ public sealed class FirewallaGear : IGatewaySource
         finally { _busy.Release(); }
     }
 
+    /// <summary>When Firewalla last answered the device list (which names and totals come from too), or null.</summary>
+    public DateTime? LastRead { get { lock (_lock) return _hosts.ReadAt == DateTime.MinValue ? null : _hosts.ReadAt; } }
+
+    /// <summary>When Firewalla last answered the alarm list, or null.</summary>
+    public DateTime? AlarmsLastRead { get { lock (_lock) return _alarms.ReadAt == DateTime.MinValue ? null : _alarms.ReadAt; } }
+
     public async Task<List<GearHost>> ReadHosts(CancellationToken ct)
     {
         return (await Devices(ct)).Online.ToList();
