@@ -2,6 +2,13 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.51.1",
+      "date": "2026-12-19",
+      "items": [
+        "Firewalls: a Firewalla's security alarms can now be read too, with a switch of their own under the Firewalls card (off until you switch it on). Security activity, abnormal and large uploads and open ports go out as security alerts, in a batch and at most one every ten minutes, through Gateway events with Threats ticked. Alarms already there when you switch it on are history, not alerts."
+      ]
+    },
+    {
       "version": "2.51.0",
       "date": "2026-12-19",
       "items": [
