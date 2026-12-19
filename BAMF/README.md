@@ -4746,6 +4746,17 @@ back online or offline (BAMF alerts on devices itself), video, gaming and porn a
 content filtering, not security), and bandwidth and data-plan alarms. Firewalla doesn't say whether
 it stopped what it saw, so the alert says it raised an alarm and claims nothing about blocking.
 
+The alarm list doesn't say which device an alarm was about, but each alarm's own record does, so for an
+alarm that is **news** (after the place BAMF had got to; what was there when you switched alarms on is
+history and costs no lookups) BAMF asks Firewalla for that one alarm, once, at most 20 in a read. The
+alert then names the device, **by BAMF's own name for it** (matched by MAC, then Firewalla's name, then its
+address) and says where it was talking to and which way, for example: *Device: Lounge TV (192.168.1.11).
+Remote: examplebotnetdomain.com (US), outbound.* A batch of several alarms lists the devices it was
+about. When a batch is about **one** device BAMF has seen, the alert is routed by that device's tags like
+any other alert about one device. If a lookup fails the alert goes out as Firewalla's own message, and
+BAMF tries that alarm again on the next reads, up to three times. A Read Only token can read an alarm's
+record.
+
 **Device names** (a switch of its own, off until you switch it on) uses the names you gave your devices
 in the Firewalla app as the name BAMF shows for a device that has none of its own. It works for devices on
 networks BAMF **scans itself**, which is the usual single-network home and BAMF running on the Firewalla

@@ -32,7 +32,10 @@ public sealed class FirewallaGear : IGatewaySource
     {
         [1] = "Security activity", [2] = "Abnormal upload", [14] = "Open port", [16] = "Large upload",
     };
-    private const int AlarmPageSize = 500, MostAlarmPages = 5, MostAlarmText = 300;
+    private const int AlarmPageSize = 500, MostAlarmPages = 5, MostAlarmText = 300, MostDetailsPerRead = 20, MostDetailTries = 3, MostAlertText = 500;
+
+    /// <summary>What an alarm's own record says about who it was about and where it was going: from the lookup of one alarm.</summary>
+    internal sealed record AlarmDetail(string Mac, string Name, string Ip, string RemoteDomain, string RemoteIp, string Region, string Direction);
     private static readonly TimeSpan AlarmWindow = TimeSpan.FromHours(24);
 
     private sealed class Cache<T>
@@ -57,6 +60,8 @@ public sealed class FirewallaGear : IGatewaySource
     private readonly object _lock = new();
     private readonly Cache<DeviceRead> _hosts = new(new DeviceRead(new(), 0, new(), new()));
     private readonly Cache<List<GearEvent>> _alarms = new(new());
+    private readonly Dictionary<(string Gid, long Aid), AlarmDetail?> _details = new();
+    private readonly Dictionary<(string Gid, long Aid), int> _detailTries = new();
 
     /// <summary>Sends a request and returns the status and body. Swapped out by tests.</summary>
     internal Func<HttpRequestMessage, CancellationToken, Task<(int Status, string Body)>>? Send { get; set; }
@@ -97,7 +102,7 @@ public sealed class FirewallaGear : IGatewaySource
     /// <summary>Forgets what the last read said, so the next one asks again: after the address, the token or the switch changes.</summary>
     public void Reset()
     {
-        lock (_lock) { _hosts.Reset(new DeviceRead(new(), 0, new(), new())); _alarms.Reset(new()); }
+        lock (_lock) { _hosts.Reset(new DeviceRead(new(), 0, new(), new())); _alarms.Reset(new()); _details.Clear(); _detailTries.Clear(); }
     }
 
     // ------------------------------------------------------------ the address and the token
@@ -293,17 +298,19 @@ public sealed class FirewallaGear : IGatewaySource
             var since = (DateTimeOffset.UtcNow - AlarmWindow).ToUnixTimeMilliseconds() / 1000.0;
             var query = Uri.EscapeDataString($"ts:>{since.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)} type:{string.Join(",", AlarmTypes.Keys)}");
             var all = new List<GearEvent>();
+            var keys = new List<(string Gid, long Aid)>();
             string? cursor = null;
             for (var page = 0; page < MostAlarmPages; page++)
             {
                 var path = $"/v2/alarms?query={query}&limit={AlarmPageSize}" + (cursor is null ? "" : "&cursor=" + Uri.EscapeDataString(cursor));
-                var (events, next) = ParseAlarms(await Get(Url, Token, path, ct));
+                var (events, next) = ParseAlarms(await Get(Url, Token, path, ct), keys);
                 all.AddRange(events);
                 if (string.IsNullOrEmpty(next)) break;
                 cursor = next;
             }
             _log.LogDebug("Firewalla: {Count} alarms in the last day", all.Count);
-            return all.OrderByDescending(e => e.At, StringComparer.Ordinal).ToList();
+            var ordered = all.Select((e, i) => (Event: e, Key: keys[i])).OrderByDescending(x => x.Event.At, StringComparer.Ordinal).ToList();
+            return await NameDevices(ordered, ct);
         }, ct);
         return alarms.ToList();
     }
@@ -313,7 +320,7 @@ public sealed class FirewallaGear : IGatewaySource
     /// An alarm's list entry has its type, a plain-language message and the time; the device and the rest need a call of their
     /// own, which the message makes unnecessary here. Firewalla doesn't say whether it blocked anything, so nothing is claimed.
     /// </summary>
-    internal static (List<GearEvent> Events, string? Next) ParseAlarms(string body)
+    internal static (List<GearEvent> Events, string? Next) ParseAlarms(string body, List<(string Gid, long Aid)>? keys = null)
     {
         using var d = Parse(body);
         var rows = Rows(d) ?? throw new InvalidOperationException("Firewalla's alarm list wasn't what BAMF expected. Its API may have changed.");
@@ -329,10 +336,96 @@ public sealed class FirewallaGear : IGatewaySource
             var at = DateTimeOffset.FromUnixTimeMilliseconds((long)(ts * 1000)).UtcDateTime.ToString("o");
             var message = Text(e, "message");
             events.Add(new GearEvent(SourceId, at, "threat", title, message.Length > MostAlarmText ? message[..MostAlarmText] : message, Blocked: false, BlockKnown: false));
+            keys?.Add((Text(e, "gid"), e.TryGetProperty("aid", out var a) && a.ValueKind == JsonValueKind.Number && a.TryGetInt64(out var aid) ? aid : 0));
         }
         string? next = null;
         if (d.RootElement.ValueKind == JsonValueKind.Object) next = Text(d.RootElement, "next_cursor");
         return (events, next == "" ? null : next);
+    }
+
+    // ------------------------------------------------------------ which device an alarm was about
+
+    /// <summary>
+    /// Looks up the alarms that are news, one by one, for the device they were about: the list doesn't say, a single alarm's record does.
+    /// News means after the place BAMF had got to (the mark the alerts keep), so what was there when alarms were first switched on, which
+    /// is only history, costs nothing; each alarm is looked up once, a lookup that fails is tried a few times and then given up on, and
+    /// no more than a few are asked for in one read. An alarm that can't be looked up is still told, as Firewalla's own message.
+    /// </summary>
+    private async Task<List<GearEvent>> NameDevices(List<(GearEvent Event, (string Gid, long Aid) Key)> ordered, CancellationToken ct)
+    {
+        var mark = _store.GetSetting("gearThreatMark:" + SourceId) ?? "";
+        var asked = 0;
+        var hosts = mark == "" ? null : _store.GetAll().Where(h => !h.Forgotten && h.Mac != "").GroupBy(h => h.Mac.ToUpperInvariant()).ToDictionary(g => g.Key, g => g.First());
+        var result = new List<GearEvent>();
+        foreach (var (ev, key) in ordered)
+        {
+            if (mark == "" || string.CompareOrdinal(ev.At, mark) <= 0 || key.Gid == "" || key.Aid == 0) { result.Add(ev); continue; }
+            AlarmDetail? detail;
+            bool known;
+            lock (_lock) known = _details.TryGetValue(key, out detail);
+            if (!known)
+            {
+                int tries;
+                lock (_lock) tries = _detailTries.GetValueOrDefault(key);
+                if (tries >= MostDetailTries || asked >= MostDetailsPerRead) { result.Add(ev); continue; }
+                asked++;
+                try
+                {
+                    detail = ParseAlarmDetail(await Get(Url, Token, $"/v2/alarms/{Uri.EscapeDataString(key.Gid)}/{key.Aid}", ct));
+                    lock (_lock) { if (_details.Count > 2000) _details.Clear(); _details[key] = detail; }      // a day's alarms are a few dozen: this is only a ceiling
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or TimeoutException)
+                {
+                    lock (_lock) _detailTries[key] = tries + 1;
+                    _log.LogDebug("Firewalla: couldn't look up alarm {Aid}: {Message}", key.Aid, ex.Message);
+                    result.Add(ev);
+                    continue;
+                }
+            }
+            if (detail is null) { result.Add(ev); continue; }
+            var mac = detail.Mac;
+            var host = mac != "" && hosts!.TryGetValue(mac, out var h) ? h : null;
+            var ownName = host is null ? "" : host.CustomName != "" ? host.CustomName : host.Hostname is { Length: > 0 } and not "—" ? host.Hostname : "";
+            var ip = host?.Ip is { Length: > 0 } hip ? hip : detail.Ip;
+            var label = ownName != "" ? ownName : detail.Name != "" ? detail.Name : ip != "" ? ip : mac;
+            var who = label == "" ? "" : ip != "" && ip != label ? $"{label} ({ip})" : label;
+            result.Add(ev with { Mac = mac, Who = who, Detail = Describe(ev.Detail, detail, who) });
+        }
+        return result;
+    }
+
+    /// <summary>The device, the remote end and the direction of one alarm, from its own record; null when it says none of them.</summary>
+    internal static AlarmDetail? ParseAlarmDetail(string body)
+    {
+        using var d = Parse(body);
+        var root = d.RootElement;
+        if (root.ValueKind != JsonValueKind.Object) return null;
+        string mac = "", name = "", ip = "", domain = "", rip = "", region = "";
+        if (root.TryGetProperty("device", out var dev) && dev.ValueKind == JsonValueKind.Object)
+        {
+            var id = Text(dev, "id");
+            mac = MacPattern.IsMatch(id) ? id.ToUpperInvariant() : "";       // a VPN client has no MAC
+            name = Clip(Text(dev, "name")); ip = Text(dev, "ip");
+        }
+        if (root.TryGetProperty("remote", out var rem) && rem.ValueKind == JsonValueKind.Object)
+        {
+            domain = Clip(Text(rem, "domain")); rip = Text(rem, "ip"); region = Text(rem, "region");
+        }
+        var direction = Text(root, "direction");
+        direction = direction is "inbound" or "outbound" or "local" ? direction : "";
+        return mac == "" && name == "" && ip == "" && domain == "" && rip == "" ? null : new AlarmDetail(mac, name, ip, domain, rip, region.Length == 2 ? region.ToUpperInvariant() : "", direction);
+    }
+
+    /// <summary>Firewalla's message, then who it was about and where it was going: "Device: Lounge TV (192.168.1.11). Remote: example.com (US), outbound."</summary>
+    internal static string Describe(string message, AlarmDetail d, string who)
+    {
+        var parts = new List<string>();
+        if (who != "") parts.Add($"Device: {who}.");
+        var remote = d.RemoteDomain != "" ? d.RemoteDomain : d.RemoteIp;
+        if (remote != "") parts.Add($"Remote: {remote}{(d.Region != "" ? $" ({d.Region})" : "")}{(d.Direction != "" ? ", " + d.Direction : "")}.");
+        else if (d.Direction != "") parts.Add($"Direction: {d.Direction}.");
+        var text = (message.Trim() + " " + string.Join(" ", parts)).Trim();
+        return text.Length > MostAlertText ? text[..MostAlertText] : text;
     }
 
     /// <summary>
