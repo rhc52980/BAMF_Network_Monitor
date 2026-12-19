@@ -2,6 +2,14 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.57.0",
+      "date": "2026-12-19",
+      "items": [
+        "The Linux installer (linux/install.sh) now builds for the machine it runs on, so it works on a Raspberry Pi or any other 64-bit ARM board instead of making a program that wouldn't start there. A machine it can't build for, such as a 32-bit system, is refused with a plain message before anything is changed. The downloadable Linux tarball is still x86-64 only; on ARM use the installer or the Docker image.",
+        "The README's quick start and requirements say which download suits which machine."
+      ]
+    },
+    {
       "version": "2.56.0",
       "date": "2026-12-19",
       "items": [
