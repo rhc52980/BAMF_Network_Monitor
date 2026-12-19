@@ -2,6 +2,14 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.58.0",
+      "date": "2026-12-19",
+      "items": [
+        "Firewalla's bandwidth totals can keep a daily history. Under Settings, Your network, Firewalls, Firewalla, switch on Daily history of the totals (it needs Bandwidth totals) and the card on Activity gets 24 hours, 7 days and 30 days buttons. Firewalla only counts a rolling 24 hours, so each day keeps the last reading BAMF took that day, and a day BAMF wasn't reading is left as a gap, never counted as zero. It starts when you switch it on, so a week fills in over a week. Off by default; switched off, nothing is recorded and the card is the last 24 hours as before.",
+        "The history is kept for the history window (90 days unless you changed it), and removing Firewalla forgets it."
+      ]
+    },
+    {
       "version": "2.57.0",
       "date": "2026-12-19",
       "items": [
