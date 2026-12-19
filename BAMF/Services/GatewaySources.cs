@@ -57,4 +57,10 @@ public interface IGatewaySource
     /// a rate, so BAMF shows it as what it is ("last 24 hours") and doesn't mix it with the traffic it measures itself. Null when not asked for.
     /// </summary>
     Task<List<GearTotal>?> ReadTotals(CancellationToken ct) => Task.FromResult<List<GearTotal>?>(null);
+
+    /// <summary>
+    /// Whether the person asked for each day's last reading of those totals to be kept, so the card can show a week or a month. Only
+    /// ever true while <see cref="WantsTotals"/> is.
+    /// </summary>
+    bool KeepsTotalsHistory => false;
 }

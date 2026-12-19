@@ -20,11 +20,19 @@ public sealed partial class NetworkGear
     private readonly Dictionary<long, List<(string Mac, string Ip)>> _lastArp = new();
     private readonly Dictionary<string, string> _lastNames = new();
     private readonly Dictionary<string, string> _lastTotals = new();      // the same for the bandwidth totals
+    private readonly HashSet<string> _historyKept = new();                // the sources whose totals have been written to the daily history since it was switched on or BAMF started
+
+    /// <summary>The clock the daily history reads its day from. The server's own calendar day, like the quiet hours and the reports. Swapped out by tests.</summary>
+    internal Func<DateTime> LocalNow { get; set; } = () => DateTime.Now;
+
+    /// <summary>Today's date as the daily history writes it, yyyy-MM-dd.</summary>
+    public string Today() => LocalNow().ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>Takes back the bandwidth totals a firewall supplied, so the Activity card and the report stop showing them.</summary>
     public void TakeBackTotals(string id)
     {
         _lastTotals.Remove(id);
+        _historyKept.Remove(id);
         Forget(id + ":totals");
         _store.SetSetting(TotalsSnapshot.Key(id), "");
     }      // what each firewall's names last said, so an unchanged list isn't written again
@@ -210,18 +218,26 @@ public sealed partial class NetworkGear
                     if (t is not null)
                     {
                         var key = string.Join("|", t.OrderBy(x => x.Mac, StringComparer.Ordinal).Select(x => $"{x.Mac}={x.DownBytes}/{x.UpBytes}"));
-                        if (!_lastTotals.TryGetValue(src.Id, out var before) || before != key)
+                        var changed = !_lastTotals.TryGetValue(src.Id, out var before) || before != key;
+                        if (changed)
                         {
                             _store.SetSetting(TotalsSnapshot.Key(src.Id), JsonSerializer.Serialize(new TotalsSnapshot(src.Id, DateTime.UtcNow.ToString("o"), t)));
                             _lastTotals[src.Id] = key;
                         }
+                        // The day's row is the last reading of the day. A reading that says what the last one did adds nothing, and writing it
+                        // after midnight would copy yesterday into today; so it is written when it changed, or the first time since it was switched on.
+                        if (src.KeepsTotalsHistory)
+                        {
+                            if (changed || _historyKept.Add(src.Id)) { _store.SaveTotalsDay(src.Id, Today(), t); _historyKept.Add(src.Id); }
+                        }
+                        else _historyKept.Remove(src.Id);
                         Set(src.Id + ":totals", src.Name + " bandwidth", "ok", Plural(t.Count, "device") + " moved data in the last 24 hours");
                     }
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
                 catch (Exception ex) { Set(src.Id + ":totals", src.Name + " bandwidth", "error", Why(ex)); }
             }
-            else { Forget(src.Id + ":totals"); _lastTotals.Remove(src.Id); }
+            else { Forget(src.Id + ":totals"); _lastTotals.Remove(src.Id); _historyKept.Remove(src.Id); }
         }
 
         // ----- any router over SNMP: its ARP table, as of its last read

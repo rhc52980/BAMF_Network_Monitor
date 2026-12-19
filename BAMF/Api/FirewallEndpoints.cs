@@ -96,6 +96,8 @@ internal static class FirewallEndpoints
                     totalState = totalStatus?.State ?? (totalsWaiting ? "waiting" : "off"),
                     totalDetail = totalStatus?.Detail ?? (totalsWaiting ? "Not read yet." : ""),
                     totalAt = totalStatus?.At,
+                    totalsHistory = firewalla.TotalsHistory,
+                    totalsHistoryDays = firewalla.TotalsHistory ? store.TotalsHistoryDays(firewalla.Id) : 0,
                 },
                 OpnJson(store, gear),
                 PfJson(store, gear, pf),
@@ -108,7 +110,7 @@ internal static class FirewallEndpoints
         app.MapGet("/api/firewalls", (HostStore store, NetworkGear gear, FirewallaGear firewalla, PfSenseGear pf) => Results.Json(Json(store, gear, firewalla, pf)));
 
         // What each device moved in the last 24 hours, as Firewalla counted it, for the card on Activity: the busiest first, each matched to BAMF's own record of the device.
-        app.MapGet("/api/firewalls/totals", (HostStore store, FirewallaGear firewalla) => Results.Json(TotalsJson(store, firewalla)));
+        app.MapGet("/api/firewalls/totals", (int? days, HostStore store, NetworkGear gear, FirewallaGear firewalla) => Results.Json(TotalsJson(store, gear, firewalla, days ?? 1)));
 
         // Any of it can be left out. The token is only ever sent in; "" forgets it. Remove forgets all of it.
         app.MapPost("/api/settings/firewalls", async (FirewallRequest body, HostStore store, NetworkGear gear, FirewallaGear firewalla, PfSenseGear pf, CancellationToken ct) =>
@@ -120,8 +122,9 @@ internal static class FirewallEndpoints
             if (body.Remove == true)
             {
                 foreach (var key in new[] { "firewallaUrl", "firewallaToken", "firewallaMinutes", "gearThreatMark:firewalla" }) store.SetSetting(key, "");
-                store.SetSetting("firewallaOn", "false"); store.SetSetting("firewallaAlarms", "false"); store.SetSetting("firewallaNames", "false"); store.SetSetting("firewallaTotals", "false");
+                store.SetSetting("firewallaOn", "false"); store.SetSetting("firewallaAlarms", "false"); store.SetSetting("firewallaNames", "false"); store.SetSetting("firewallaTotals", "false"); store.SetSetting("firewallaTotalsHistory", "false");
                 gear.TakeBackNames(firewalla.Id); gear.TakeBackTotals(firewalla.Id);
+                store.ClearTotalsHistory(firewalla.Id);                  // removing a firewall forgets what it said, days included
                 firewalla.Reset(); gear.ForgetSource(firewalla.Id);
                 return Results.Json(Json(store, gear, firewalla, pf));
             }
@@ -177,6 +180,13 @@ internal static class FirewallEndpoints
                 if (!totals) gear.TakeBackTotals(firewalla.Id);          // the card on Activity and the line in the report go
                 if (totals != was) changed = true;
             }
+            if (body.TotalsHistory is { } keep)
+            {
+                // Switched off it stops recording and the card goes back to the last 24 hours; what was kept ages out with the history window.
+                var was = firewalla.TotalsHistory;
+                store.SetSetting("firewallaTotalsHistory", keep ? "true" : "false");
+                if (keep != was) changed = true;
+            }
             if (body.On is { } on)
             {
                 if (on && (firewalla.Url == "" || firewalla.Token == "")) return Results.BadRequest(new { error = "Give it the address and the token first." });
@@ -210,14 +220,30 @@ internal static class FirewallEndpoints
 
     private const int MostTotals = 25;
 
-    private static object TotalsJson(HostStore store, FirewallaGear firewalla)
+    /// <summary>The ranges the card offers, in days. 1 is the rolling 24 hours Firewalla last said; the others add up the days kept.</summary>
+    private static readonly int[] TotalsRanges = { 1, 7, 30 };
+
+    private static object TotalsJson(HostStore store, NetworkGear gear, FirewallaGear firewalla, int days)
     {
         var on = firewalla.Enabled && firewalla.Totals;
+        var keeping = on && firewalla.KeepsTotalsHistory;
+        days = keeping && TotalsRanges.Contains(days) ? days : 1;          // the other ranges only exist while the history is kept
         var snap = on ? TotalsSnapshot.Load(store, firewalla.Id) : null;
-        if (snap is null) return new { enabled = on, at = (string?)null, count = 0, down = 0L, up = 0L, devices = Array.Empty<object>() };
+        if (snap is null) return new { enabled = on, history = keeping, days, daysRecorded = 0, since = (string?)null, at = (string?)null, count = 0, down = 0L, up = 0L, devices = Array.Empty<object>() };
+
+        List<GearTotal> source = snap.Devices;
+        var daysRecorded = 0; string? since = null;
+        if (days > 1)
+        {
+            // Today counts as the first day, so seven days is today and the six before it.
+            var from = DateTime.ParseExact(gear.Today(), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture).AddDays(1 - days).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+            var h = store.GetTotalsHistory(firewalla.Id, from);
+            source = h.Devices; daysRecorded = h.DaysRecorded; since = h.FirstDay;
+        }
+
         var hosts = store.GetAll().Where(h => !h.Forgotten && h.Mac != "").GroupBy(h => h.Mac.ToUpperInvariant()).ToDictionary(g => g.Key, g => g.First());
         var routerNames = store.GetRouterNames();
-        var rows = snap.Devices.OrderByDescending(d => d.DownBytes + d.UpBytes).Take(MostTotals).Select(d =>
+        var rows = source.OrderByDescending(d => d.DownBytes + d.UpBytes).Take(MostTotals).Select(d =>
         {
             hosts.TryGetValue(d.Mac.ToUpperInvariant(), out var h);
             // BAMF's own name for the device first, then the one Firewalla has, then its address.
@@ -226,7 +252,7 @@ internal static class FirewallEndpoints
                 : routerNames.TryGetValue(h.Mac, out var rn) && rn != "" ? rn : d.Name != "" ? d.Name : h.Ip;
             return new { mac = d.Mac, hostId = h?.Id ?? 0, name, ip = h?.Ip is { Length: > 0 } ip ? ip : d.Ip, down = d.DownBytes, up = d.UpBytes };
         }).ToList();
-        return new { enabled = true, at = (string?)snap.At, count = snap.Devices.Count, down = snap.Devices.Sum(d => d.DownBytes), up = snap.Devices.Sum(d => d.UpBytes), devices = rows.Cast<object>().ToArray() };
+        return new { enabled = true, history = keeping, days, daysRecorded, since, at = (string?)snap.At, count = source.Count, down = source.Sum(d => d.DownBytes), up = source.Sum(d => d.UpBytes), devices = rows.Cast<object>().ToArray() };
     }
 
     // ------------------------------------------------------------ pfSense
@@ -371,5 +397,5 @@ internal static class FirewallEndpoints
     }
 }
 
-internal sealed record FirewallRequest(string? Id, bool? On, string? Url, string? Token, int? Minutes, bool? Remove, bool? Alarms = null, string? Key = null, string? Secret = null, bool? Verify = null, bool? Names = null, bool? Totals = null);
+internal sealed record FirewallRequest(string? Id, bool? On, string? Url, string? Token, int? Minutes, bool? Remove, bool? Alarms = null, string? Key = null, string? Secret = null, bool? Verify = null, bool? Names = null, bool? Totals = null, bool? TotalsHistory = null);
 internal sealed record FirewallTestRequest(string? Id, string? Url, string? Token, string? Key = null, string? Secret = null, bool? Verify = null);

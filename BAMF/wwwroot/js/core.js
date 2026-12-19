@@ -31,6 +31,7 @@ let alertsCache = null;     // the last /api/alerts answer
 let securityCache = null;   // the last /api/security answer: certificates, UPnP, gateway MACs
 const presenceCache = {};   // device id -> its week of hours, for the History panel
 let arpWatch = true, certWatch = true, ipv6Watch = true, raWatch = true, takeoverAlert = true, dnsBypassWatch = true, dnsBypassAlert = false, sameHints = true, offHoursAlert = true, netNamesAlerts = false;
+let fwTotalsDays = 1;     // how far back the Firewalla card on Activity looks: 1, 7 or 30 days (kept per browser)
 let fwTotalsCache = null;   // Firewalla's 24-hour totals per device, for its card on Activity
 let dnsFilterCache = null;   // the Pi-hole or AdGuard Home reader, for its card on Activity and its rows in Settings
 let addressWatch = false, signInAlert = false;   // alert on a changed public address, on a sign-in from a new address

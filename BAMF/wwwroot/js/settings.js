@@ -3043,6 +3043,10 @@ function renderFirewalla(f, src) {
   setToggleState($("fwTotals"), !!src.totals);
   $("fwTotalStatus").textContent = !src.totals ? "Off." : !src.on ? "On, but waiting: switch Firewalla on above." :
     src.totalDetail ? `${src.totalState === "error" ? "Problem: " : "On. "}${src.totalDetail}${src.totalAt ? " \u00b7 " + fmtAgo(src.totalAt) : ""}` : "On.";
+  setToggleState($("fwTotalsHistory"), !!src.totalsHistory);
+  $("fwTotalsHistory").title = src.totals ? "" : "Switch on Bandwidth totals first";
+  $("fwTotalsHistoryStatus").textContent = !src.totalsHistory ? "Off." : !src.totals ? "On, but waiting: switch on Bandwidth totals above." : !src.on ? "On, but waiting: switch Firewalla on above." :
+    src.totalsHistoryDays > 0 ? `On. ${src.totalsHistoryDays} day${src.totalsHistoryDays === 1 ? "" : "s"} kept so far.` : "On. Nothing kept yet: the first reading comes with the next read.";
   setToggleState($("fwNames"), !!src.names);
   $("fwNameStatus").textContent = !src.names ? "Off." : !src.on ? "On, but waiting: switch Firewalla on above." :
     src.nameDetail ? `${src.nameState === "error" ? "Problem: " : "On. "}${src.nameDetail}${src.nameAt ? " · " + fmtAgo(src.nameAt) : ""}` : "On.";
@@ -3102,6 +3106,10 @@ $("fwOn").onclick = () => {
 $("fwTotals").onclick = () => {
   const on = !fwHas("firewalla", "totals");
   postFirewalls("/api/settings/firewalls", { id: "firewalla", totals: on }, "", on ? "Showing Firewalla's bandwidth totals on Activity" : "Bandwidth totals taken back");
+};
+$("fwTotalsHistory").onclick = () => {
+  const on = !fwHas("firewalla", "totalsHistory");
+  postFirewalls("/api/settings/firewalls", { id: "firewalla", totalsHistory: on }, "", on ? "Keeping a daily history of the totals" : "Daily history switched off");
 };
 $("fwNames").onclick = () => {
   const on = !fwHas("firewalla", "names");

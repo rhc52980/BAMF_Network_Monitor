@@ -456,9 +456,25 @@ if ($("notesText")) {
 // ---- Bandwidth, last 24 hours (Firewalla) ----
 // What each device downloaded and uploaded over the last day, as a Firewalla counted it. A rolling total, not a rate, so it has a card of
 // its own beside Top talkers rather than a column in it. Only there when the totals are switched on.
+const FW_DAYS_KEY = "bamf-fw-totals-days";
+const FW_RANGES = [1, 7, 30];
+function fwDaysSaved() { try { const n = +localStorage.getItem(FW_DAYS_KEY); return FW_RANGES.includes(n) ? n : 1; } catch { return 1; } }
+fwTotalsDays = fwDaysSaved();
 async function loadFwTotals() {
-  try { const r = await fetch("/api/firewalls/totals"); if (r.ok) fwTotalsCache = await r.json(); } catch { /* keep what it had */ }
+  try { const r = await fetch("/api/firewalls/totals?days=" + fwTotalsDays); if (r.ok) fwTotalsCache = await r.json(); } catch { /* keep what it had */ }
   renderFwTotalsCard();
+}
+function setFwTotalsDays(n) {
+  if (!FW_RANGES.includes(n) || n === fwTotalsDays) return;
+  fwTotalsDays = n;
+  try { localStorage.setItem(FW_DAYS_KEY, String(n)); } catch { /* private window */ }
+  loadFwTotals();
+}
+// What the card says about the span it shows. "Last 24 hours" is Firewalla's own rolling day; longer ones are days BAMF kept.
+function fwSpanText(d) {
+  if (d.days === 1) return "the last 24 hours";
+  const got = d.daysRecorded;
+  return got >= d.days ? `the last ${d.days} days` : `the ${got} day${got === 1 ? "" : "s"} kept so far`;
 }
 function renderFwTotalsCard() {
   const card = $("fwTotalsCard"), body = $("fwTotalsBody"), d = fwTotalsCache;
@@ -466,12 +482,22 @@ function renderFwTotalsCard() {
   card.hidden = !d || !d.enabled;
   if (card.hidden) return;
   body.innerHTML = "";
+  // The span chips are only there while a daily history is being kept; without it the card is the last 24 hours, as before.
+  const range = $("fwTotalsRange");
+  range.hidden = !d.history;
+  for (const b of range.querySelectorAll("button")) b.setAttribute("aria-pressed", String(+b.dataset.days === d.days));
+  $("fwTotalsTitle").textContent = d.days === 1 ? "Bandwidth, last 24 hours" : `Bandwidth, last ${d.days} days`;
   if (!d.at) {
     $("fwTotalsSub").textContent = "Waiting for the first read from Firewalla.";
     $("fwTotalsNote").textContent = "";
     return;
   }
-  $("fwTotalsSub").textContent = `${d.count} device${d.count === 1 ? "" : "s"} moved data in the last 24 hours: ${fmtBytes(d.down)} down, ${fmtBytes(d.up)} up, as Firewalla counted it. Read ${fmtAgo(d.at)}.`;
+  if (d.days > 1 && d.daysRecorded === 0) {
+    $("fwTotalsSub").textContent = "The history starts with the next reading. Come back in a few days.";
+    $("fwTotalsNote").textContent = "Each day keeps the last reading Firewalla gave that day, so a week fills in over a week.";
+    return;
+  }
+  $("fwTotalsSub").textContent = `${d.count} device${d.count === 1 ? "" : "s"} moved data in ${fwSpanText(d)}: ${fmtBytes(d.down)} down, ${fmtBytes(d.up)} up, as Firewalla counted it. Read ${fmtAgo(d.at)}.`;
   const max = Math.max(1, ...d.devices.map(x => x.down + x.up));
   for (const x of d.devices) {
     const row = document.createElement("div");
@@ -483,7 +509,13 @@ function renderFwTotalsCard() {
     body.appendChild(row);
   }
   if (!d.devices.length) body.innerHTML = `<div class="watch-note">Firewalla counted no traffic for any device.</div>`;
-  $("fwTotalsNote").textContent = d.count > d.devices.length ? `The busiest ${d.devices.length} of ${d.count}. Down is what the device received.` : "Down is what the device received.";
+  const more = d.count > d.devices.length ? `The busiest ${d.devices.length} of ${d.count}. ` : "";
+  const gaps = d.days > 1 && d.daysRecorded < d.days ? `Only ${d.daysRecorded} of the last ${d.days} days have a reading${d.since ? ", the first from " + d.since : ""}; a day BAMF wasn't reading isn't counted. ` : "";
+  $("fwTotalsNote").textContent = more + gaps + "Down is what the device received.";
+}
+{
+  const range = $("fwTotalsRange");
+  if (range) for (const b of range.querySelectorAll("button")) b.onclick = () => setFwTotalsDays(+b.dataset.days);
 }
 
 // ---- DNS filter (Pi-hole or AdGuard Home) ----
