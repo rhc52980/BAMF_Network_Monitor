@@ -1828,6 +1828,10 @@ from the repo, edit the subnet, and `docker compose up -d`.
 - **Tags** — `ghcr.io/rhc52980/bamf:latest` follows the newest release;
   `:1.39.0` pins a version. There's a `Dockerfile` in the repo if you'd rather
   build it yourself: `docker build -t bamf .` from the repo root.
+- **On a Firewalla** — BAMF has been run in Docker directly on a Firewalla Gold Plus (Ubuntu
+  22.04, Docker 20.10, host network, `NET_RAW` and `NET_ADMIN`, the data volume on the box's
+  own disk), with the active ARP scan and the dashboard working. A Firewalla added under
+  Firewalls is read through its cloud service whether or not BAMF runs on the box.
 - **Health** — the container checks `/health` every minute, so `docker ps` shows it
   healthy or not, with or without a dashboard password. (Older images asked for
   `/api/hosts`, which a password turns into a 401, so a working BAMF showed as
@@ -3144,9 +3148,13 @@ Six formats, chosen in the dialog (or with `Bamf:WebhookFormat`), and a seventh,
 | **Telegram** | `{"text": …}` through the Bot API's `sendMessage`, plain text, cut at Telegram's 4096-character limit. **Auto** picks it for an `api.telegram.org/bot…` URL | `https://api.telegram.org/bot<token>/sendMessage?chat_id=<id>`: make a bot with @BotFather for the token, message it once, and read your `chat_id` from `https://api.telegram.org/bot<token>/getUpdates` |
 | **Generic JSON** | `{content, message, mac, ip, …}` — `content` and `message` both carry the text, so most simple endpoints show it | anything |
 
-Priorities: a new device or an offline alert is high (ntfy 4, Gotify 8); a
-recovery or a test is normal. ntfy alerts carry emoji tags so the notification
-shows a 🔴 for offline and a 🟢 for recovered without any setup on your side.
+Priorities, by kind of alert, on ntfy's 1 to 5 scale (Gotify gets double): **security** alerts are
+**5**, the top (the ARP watch, a gateway's threats, a Firewalla's alarms); a new device, a device
+offline, a port opened, a certificate, the internet, and your own alert rules are **4**, high; a
+device back, unusual activity, a report and a test are **3**, normal. So a security alert already
+stands out from the routine ones. The priority goes by the kind, not by destination: it isn't
+something you set per destination. ntfy alerts carry emoji tags so the notification shows a 🔴
+for offline and a 🟢 for recovered without any setup on your side.
 
 ### More than one destination
 
@@ -4600,7 +4608,7 @@ network with nothing special on it is unchanged:
   like any other alert; each kind can be taken by one destination and not another. The
   Settings card lists the last few it told you about.
 
-**Where it reads from.** Three kinds of source, and a feature uses whichever can give it:
+**Where it reads from.** Four kinds of source, and a feature uses whichever can give it:
 
 - **A UniFi controller**: a Cloud Gateway, Dream Machine, Cloud Key or a classic
   controller. It gives all three. Give BAMF its address (the console's own, such as
@@ -4611,11 +4619,15 @@ network with nothing special on it is unchanged:
   signed itself, so BAMF accepts it unless you tick **check its certificate**. The
   password is kept like a webhook's: never shown again, not in the settings export.
   **Forget** removes it, and takes back what the controller drew and read.
-- **An OPNsense firewall**, with the API key and secret already given to Router import
-  (`Kind` `opnsense` in appsettings.json). It gives **other networks** (its ARP table, which
+- **An OPNsense firewall**, with the API key and secret saved under **Firewalls** or already
+  given to Router import (`Kind` `opnsense` in appsettings.json). It gives **other networks** (its ARP table, which
   holds every device on every network it routes) and **gateway events** (its gateway
   status, and the intrusion detection alerts it has logged, if Suricata is on). Its user
   needs the privileges for those pages.
+- **A Firewalla**, added under [Firewalls](#firewalls-a-firewalla-and-an-opnsense-firewall)
+  and read through Firewalla's cloud service. It gives **other networks** (the devices it lists
+  as online) and, for **Threats**, its security alarms; it has no gateway connection state, so
+  it gives no connection-change events.
 - **Any managed switch**, of any make, over SNMP: the ones you've switched
   **Counters** on for under [Traffic from your switches](#traffic-from-your-switches).
   BAMF reads the standard tables every managed switch has (the bridge table of which
