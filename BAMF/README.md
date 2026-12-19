@@ -306,6 +306,7 @@ Everything BAMF initiates on its own, and how it's protected:
 | Cloudflare, for a change of public address (`speed.cloudflare.com`) | **HTTPS** | Every 15 minutes, only if you switch on **Alert when your public IP address changes**. One request for a file of no bytes. Cloudflare sees your public address, as any website does |
 | Your DNS server, asked about `dns.google`, `one.one.one.one` and `dns.quad9.net` and one name that doesn't exist | **plain DNS (UDP 53)**, to the server this machine is set to use, which is usually your router and passes it on | Every hour, only if you switch on the DNS watch. Nothing about your network is in the question |
 | Your DNS server, asked for `dns.google` | **plain DNS (UDP 53)** | Once a reading, with the internet watch on and **Internet quality alerts** on, to time a lookup |
+| Firewalla MSP (`<your domain>.firewalla.net`, or `firewalla.net`) | **HTTPS**, and only Firewalla's own addresses | Every one, five or fifteen minutes (your choice), only if you add a Firewalla under **Firewalls** and switch it on. A read-only request for its device list, with your token in a header. Firewalla sees BAMF's public address and the token you gave it |
 | Your Pi-hole or AdGuard Home (the address you typed, on your own network) | **HTTP or HTTPS**, as you typed it | Every five minutes, only if you switch on **Read a Pi-hole or AdGuard Home**: a login (Pi-hole) and three small read-only requests for its totals and busiest clients. Nothing leaves your network |
 | Cloudflare, then your own update URL (`speed.cloudflare.com`, then whatever you saved) | **HTTPS** (or HTTP, if that is what you typed) | Every 15 minutes, only if you switch on **Dynamic DNS update**: one request to Cloudflare for a file of no bytes, to learn this network's public address, and, when it isn't the one last updated, one request to the URL you saved, with the address filled in. Your provider sees this network's public address and the name you update |
 | A time server (the one you name, else one your DHCP hands out, else `pool.ntp.org`) | **plain SNTP (UDP 123)**: a 48-byte request, a 48-byte answer | Every six hours, only if you switch on the **Clock check**, and when you press Check now. The server sees this machine's public address, as any server does, and nothing else |
@@ -4655,6 +4656,51 @@ wider than a /21 is refused), `events`, `eventThreats` and `eventWan`. `GET /api
 and the last few alerts told); `GET /api/hosts` lists a network read from the gateway in
 `scanModes` as `gateway`. `GET /api/hosts` gives each device `switchAuto` (`unifi`, `snmp` or empty
 for one you recorded) and `wifi` when there's a reading.
+
+### Firewalls: a Firewalla's devices
+
+Under **Settings → Your network → Firewalls** you can add a firewall BAMF asks which
+devices it knows about, including ones on networks BAMF can't scan from where it runs.
+**Nothing is connected until you add one and switch it on**, and BAMF only ever reads: it
+never changes anything on the firewall. The first one is **Firewalla**; the card is made so
+that others can follow, and each would have its own switch and login. UniFi, OPNsense and a
+router over SNMP keep their own settings (Network gear above, and Router import), and are
+unchanged.
+
+**Firewalla is read through its cloud service, not the box.** A Firewalla reports to
+Firewalla MSP, and BAMF asks MSP, so this one connection leaves your network and needs a paid
+MSP plan. It is listed with the others under **Calls out to the internet** on Activity, and in
+the table above. You give it two things:
+
+- **The address you sign in to MSP with**, like `https://mydomain.firewalla.net`. Only
+  Firewalla's own addresses over HTTPS are accepted.
+- **A personal access token.** In MSP, open your account name, **MSP Settings**, **MSP API**,
+  **Create New Token**, and choose **Read Only**: BAMF never needs more, and a token that can't
+  change anything is the safe one to hand over. The token is kept like a webhook's: never shown
+  again, not in the settings export, and never written to the log.
+
+**What it gives:** the devices Firewalla lists as online, on every network it manages, with the
+name and vendor it has for each. They are used for the networks you add under **Devices on
+other networks** (Network gear above, which has to be switched on), exactly as a UniFi
+controller's or an OPNsense firewall's are: a device is online while Firewalla lists it, a new one
+raises the usual new-device alert, and a network BAMF scans itself can't be added, so nothing
+is read twice. A device on a network you haven't added is left alone. VPN clients, which have no
+MAC address, and devices with only an IPv6 address are skipped.
+
+BAMF asks every five minutes by default (one, five or fifteen), because Firewalla names no
+rate limit; after a failure it waits a whole interval before trying again, and a read that fails
+never makes every device look offline. **Test connection** tries an address and token without
+saving them and says how many boxes and devices it found. **Remove Firewalla** forgets the
+address and token; devices it already found stay until you take their network off the list.
+
+**It was written from Firewalla's published API documentation (`docs.firewalla.net`) and tried
+against stand-ins, not against a real Firewalla.** If it says something BAMF reads
+differently, the card shows the error. An issue with what it said helps.
+
+The API is `GET /api/firewalls` (what can be added, and each one's address, interval, state and
+whether a token is saved, never the token), `POST /api/settings/firewalls` (`id`, and any of `on`,
+`url`, `token`, `minutes` and `remove`) and `POST /api/firewalls/test` (`id`, and a `url` and
+`token` to try instead of the saved ones; 429 within ten seconds of the last).
 
 ### Checks on your network: before and after a change, segmentation, address pools
 

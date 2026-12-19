@@ -40,11 +40,18 @@ public sealed partial class NetworkGear : BackgroundService
     internal UniFiGear Unifi { get; } = new();
 
     private readonly OuiLookup _oui;
+    private readonly IReadOnlyList<IGatewaySource> _sources;
 
-    public NetworkGear(HostStore store, ScannerService scanner, IConfiguration config, ILogger<NetworkGear> log, OuiLookup oui)
+    public NetworkGear(HostStore store, ScannerService scanner, IConfiguration config, ILogger<NetworkGear> log, OuiLookup oui, IEnumerable<IGatewaySource> sources)
     {
-        _store = store; _scanner = scanner; _config = config; _log = log; _oui = oui;
+        _store = store; _scanner = scanner; _config = config; _log = log; _oui = oui; _sources = sources.ToList();
     }
+
+    /// <summary>The firewalls set up under Firewalls, other than the ones with settings of their own (UniFi, OPNsense, SNMP).</summary>
+    public IReadOnlyList<IGatewaySource> Sources => _sources;
+
+    /// <summary>Forgets what a firewall said, and its status line, when its settings change.</summary>
+    public void ForgetSource(string id) => Forget(id);
 
     public bool AnyOn => _store.GearMapOn || _store.GearWifiOn || _store.GearHealthOn || _store.GearVlansOn || _store.GearEventsOn;
 

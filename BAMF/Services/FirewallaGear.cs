@@ -1,0 +1,247 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace LanWatch.Services;
+
+/// <summary>
+/// A Firewalla firewall, read through Firewalla's own MSP service (its REST API). Unlike the rest of BAMF's gear this one is
+/// in the cloud: the box reports to MSP, and BAMF asks MSP, so it needs the address you sign in to MSP with and a personal
+/// access token. Make the token Read Only: BAMF never changes anything on Firewalla, and a token that can't is the safe one
+/// to give. The token is kept like a webhook's, never shown again and not in the settings export.
+///
+/// Off until switched on. What it gives so far: the devices Firewalla lists as online, on any network it manages, which
+/// BAMF can then read as networks it doesn't scan itself (Devices on other networks). Alarms and per-device totals come next.
+///
+/// MSP's API is documented at https://docs.firewalla.net. Used here: GET /v2/boxes and GET /v2/devices, with the header
+/// "Authorization: Token ...". It names no rate limit, so BAMF asks every five minutes by default, and after a failure
+/// waits a whole interval before it tries again.
+/// </summary>
+public sealed class FirewallaGear : IGatewaySource
+{
+    public sealed record TestResult(int Boxes, List<string> BoxNames, int Devices, int Online);
+    internal sealed record DeviceRead(List<GearHost> Online, int Listed);
+
+    public const string SourceId = "firewalla";
+    public static readonly int[] IntervalChoices = { 1, 5, 15 };
+    private const int DefaultMinutes = 5;
+    private const int MostText = 100;
+    private static readonly Regex MacPattern = new("^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$", RegexOptions.Compiled);
+
+    private readonly HostStore _store;
+    private readonly IHttpClientFactory _http;
+    private readonly ILogger<FirewallaGear> _log;
+    private readonly SemaphoreSlim _busy = new(1, 1);
+    private readonly object _lock = new();
+    private List<GearHost> _hosts = new();
+    private DateTime _readAt = DateTime.MinValue;
+    private DateTime _retryAt = DateTime.MinValue;
+    private string? _lastError;
+
+    /// <summary>Sends a request and returns the status and body. Swapped out by tests.</summary>
+    internal Func<HttpRequestMessage, CancellationToken, Task<(int Status, string Body)>>? Send { get; set; }
+
+    public FirewallaGear(HostStore store, IHttpClientFactory http, ILogger<FirewallaGear> log)
+    {
+        _store = store; _http = http; _log = log;
+    }
+
+    public string Id => SourceId;
+    public string Name => "Firewalla";
+    public bool Cloud => true;
+    public bool On => _store.GetSetting("firewallaOn") == "true";
+    public string Url => (_store.GetSetting("firewallaUrl") ?? "").Trim();
+    public string Token => _store.GetSetting("firewallaToken") ?? "";
+    public bool Enabled => On && Url != "" && Token != "";
+
+    public int Minutes
+    {
+        get
+        {
+            var m = int.TryParse(_store.GetSetting("firewallaMinutes"), out var n) ? n : DefaultMinutes;
+            return IntervalChoices.Contains(m) ? m : DefaultMinutes;
+        }
+    }
+
+    /// <summary>Forgets what the last read said, so the next one asks again: after the address, the token or the switch changes.</summary>
+    public void Reset()
+    {
+        _readAt = DateTime.MinValue; _retryAt = DateTime.MinValue; _lastError = null;
+        lock (_lock) _hosts = new();
+    }
+
+    // ------------------------------------------------------------ the address and the token
+
+    /// <summary>
+    /// The address as it will be used, or an error to show. Only Firewalla's own, over HTTPS: the address you sign in to MSP
+    /// with is either your own (mydomain.firewalla.net) or the shared one, whose API lives under /api.
+    /// </summary>
+    public static (string? Url, string? Error) CleanUrl(string text)
+    {
+        const string how = "Enter the address you sign in to Firewalla MSP with, like https://mydomain.firewalla.net.";
+        text = (text ?? "").Trim().TrimEnd('/');
+        if (text.Length > 200 || !Uri.TryCreate(text, UriKind.Absolute, out var u) || u.Scheme != Uri.UriSchemeHttps || u.Host == "") return (null, how);
+        if (u.UserInfo != "") return (null, "Leave the login out of the address: the token goes in its own box.");
+        var host = u.Host.ToLowerInvariant();
+        if (host != "firewalla.net" && !host.EndsWith(".firewalla.net", StringComparison.Ordinal)) return (null, "That isn't a Firewalla address: it should end in firewalla.net. " + how);
+        if (!u.IsDefaultPort) return (null, how);
+        return (host == "firewalla.net" ? "https://firewalla.net/api" : "https://" + host, null);
+    }
+
+    /// <summary>The token as it will be used, or an error to show. It goes in a header, so nothing that could end a header.</summary>
+    public static (string? Token, string? Error) CleanToken(string text)
+    {
+        text = (text ?? "").Trim();
+        if (text == "") return (null, "Paste the personal access token from Firewalla MSP Settings, MSP API.");
+        if (text.Length > 500 || text.Any(c => char.IsWhiteSpace(c) || char.IsControl(c)))
+            return (null, "That doesn't look like a token. Copy it again from Firewalla MSP Settings, MSP API.");
+        return (text, null);
+    }
+
+    // ------------------------------------------------------------ asking
+
+    private static HttpRequestMessage Req(string url, string token, string path)
+    {
+        var req = new HttpRequestMessage(HttpMethod.Get, url + path);
+        req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+        req.Headers.UserAgent.ParseAdd("BAMF-Network-Monitor");
+        req.Headers.Authorization = new AuthenticationHeaderValue("Token", token);
+        return req;
+    }
+
+    private async Task<string> Get(string url, string token, string path, CancellationToken ct)
+    {
+        int status; string body;
+        try
+        {
+            if (Send is { } s) (status, body) = await s(Req(url, token, path), ct);
+            else
+            {
+                using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                cts.CancelAfter(TimeSpan.FromSeconds(15));
+                using var resp = await _http.CreateClient().SendAsync(Req(url, token, path), cts.Token);
+                status = (int)resp.StatusCode;
+                body = await resp.Content.ReadAsStringAsync(cts.Token);
+            }
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new TimeoutException("Firewalla didn't answer within 15 seconds."); }
+        catch (HttpRequestException ex) { throw new InvalidOperationException("Couldn't reach Firewalla: " + ex.GetBaseException().Message); }
+
+        return status switch
+        {
+            >= 200 and < 300 => body,
+            401 or 403 => throw new InvalidOperationException("Firewalla refused that token. Make a Read Only token under MSP Settings, MSP API, and paste it here again."),
+            404 => throw new InvalidOperationException("Firewalla has nothing at that address. Check it is the one you sign in to MSP with."),
+            429 => throw new InvalidOperationException("Firewalla asked BAMF to slow down. It will try again at the next read."),
+            >= 500 => throw new InvalidOperationException($"Firewalla's service had a problem (HTTP {status}). It will try again at the next read."),
+            _ => throw new InvalidOperationException($"Firewalla answered HTTP {status}."),
+        };
+    }
+
+    private static JsonDocument Parse(string body)
+    {
+        try { return JsonDocument.Parse(body); }
+        catch (JsonException) { throw new InvalidOperationException("Firewalla's answer wasn't what BAMF expected. Its API may have changed."); }
+    }
+
+    private static string Text(JsonElement e, string name) =>
+        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? (v.GetString() ?? "").Trim() : "";
+
+    private static string Clip(string s) => s.Length > MostText ? s[..MostText] : s;
+
+    /// <summary>The array an answer holds: the answer itself, or its "results" if it is wrapped.</summary>
+    private static JsonElement? Rows(JsonDocument d)
+    {
+        var root = d.RootElement;
+        if (root.ValueKind == JsonValueKind.Array) return root;
+        if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("results", out var r) && r.ValueKind == JsonValueKind.Array) return r;
+        return null;
+    }
+
+    /// <summary>
+    /// The devices an answer lists: those online, with a MAC address and an IPv4 address. A device's id is its MAC, unless it is
+    /// a VPN client (ovpn: or wg_peer: ahead of the profile), which has none to go by and is left out.
+    /// </summary>
+    internal static DeviceRead ParseDevices(string body)
+    {
+        using var d = Parse(body);
+        var rows = Rows(d) ?? throw new InvalidOperationException("Firewalla's device list wasn't what BAMF expected. Its API may have changed.");
+        var online = new List<GearHost>();
+        var listed = 0;
+        foreach (var e in rows.EnumerateArray())
+        {
+            if (e.ValueKind != JsonValueKind.Object) continue;
+            listed++;
+            if (!(e.TryGetProperty("online", out var on) && on.ValueKind == JsonValueKind.True)) continue;
+            var id = Text(e, "id");
+            if (!MacPattern.IsMatch(id)) continue;
+            var ip = Text(e, "ip");
+            if (!IPAddress.TryParse(ip, out var addr) || addr.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork) continue;
+            online.Add(new GearHost(SourceId, id.ToUpperInvariant(), ip, Clip(Text(e, "name")), Clip(Text(e, "macVendor"))));
+        }
+        return new DeviceRead(online, listed);
+    }
+
+    // ------------------------------------------------------------ what BAMF uses
+
+    public async Task<List<GearHost>> ReadHosts(CancellationToken ct)
+    {
+        await _busy.WaitAsync(ct);
+        try
+        {
+            var now = DateTime.UtcNow;
+            var every = TimeSpan.FromMinutes(Minutes);
+            // After a failure, wait out the interval rather than asking again every minute.
+            if (_lastError is not null && now < _retryAt) throw new InvalidOperationException(_lastError);
+            if (_lastError is null && now - _readAt < every) lock (_lock) return _hosts.ToList();
+            try
+            {
+                var read = ParseDevices(await Get(Url, Token, "/v2/devices", ct));
+                lock (_lock) _hosts = read.Online;
+                _readAt = now; _lastError = null;
+                _log.LogDebug("Firewalla: {Online} of {Listed} devices online", read.Online.Count, read.Listed);
+                return read.Online.ToList();
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or TimeoutException)
+            {
+                _lastError = ex.Message; _retryAt = now + every;
+                throw;
+            }
+        }
+        finally { _busy.Release(); }
+    }
+
+    /// <summary>
+    /// Tries an address and token (the ones typed, or the saved ones where one is left empty) without saving anything: how many
+    /// boxes there are, and how many devices are listed and online. For the Test connection button.
+    /// </summary>
+    public async Task<TestResult> Test(string? url, string? token, CancellationToken ct)
+    {
+        string address, secret;
+        if (url is { Length: > 0 })
+        {
+            var (clean, error) = CleanUrl(url);
+            address = clean ?? throw new InvalidOperationException(error);
+        }
+        else address = Url != "" ? Url : throw new InvalidOperationException("Type the address first.");
+        if (token is { Length: > 0 })
+        {
+            var (clean, error) = CleanToken(token);
+            secret = clean ?? throw new InvalidOperationException(error);
+        }
+        else secret = Token != "" ? Token : throw new InvalidOperationException("Paste the token first.");
+
+        var names = new List<string>();
+        var boxes = 0;
+        using (var b = Parse(await Get(address, secret, "/v2/boxes", ct)))
+            if (Rows(b) is { } list)
+                foreach (var e in list.EnumerateArray())
+                {
+                    boxes++;
+                    if (Text(e, "name") is { Length: > 0 } n && names.Count < 5) names.Add(Clip(n));
+                }
+        var devices = ParseDevices(await Get(address, secret, "/v2/devices", ct));
+        return new TestResult(boxes, names, devices.Listed, devices.Online.Count);
+    }
+}

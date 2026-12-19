@@ -115,6 +115,21 @@ public sealed partial class NetworkGear
         }
         else Forget("opnsense");
 
+        // ----- the firewalls set up under Firewalls (Firewalla, and whatever comes after it): the devices each lists as online
+        foreach (var src in _sources)
+        {
+            if (!src.Enabled) { Forget(src.Id); continue; }
+            if (!vlans) continue;       // devices are all it gives so far, and they are only used for networks read from the gateway
+            try
+            {
+                var h = await src.ReadHosts(ct);
+                listed.AddRange(h); hostSources.Add(src.Id);
+                Set(src.Id, src.Name, "ok", Plural(h.Count, "online device"));
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (Exception ex) { Set(src.Id, src.Name, "error", Why(ex)); }
+        }
+
         // ----- any router over SNMP: its ARP table, as of its last read
         var arpOk = false;
         if (vlans)
