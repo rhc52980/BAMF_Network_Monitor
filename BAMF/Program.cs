@@ -433,6 +433,7 @@ EscalationEndpoints.Map(app);
 DnsFilterEndpoints.Map(app);
 GearEndpoints.Map(app);
 FirewallEndpoints.Map(app);
+OuiEndpoints.Map(app);
 CheckEndpoints.Map(app);
 RangeEndpoints.Map(app);
 DhcpProbeEndpoints.Map(app);

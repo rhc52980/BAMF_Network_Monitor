@@ -204,7 +204,7 @@ git tag v1.9.0 && git push --tags
 | `Bamf:HistoryRetentionDays` | Days of online/offline history to keep (default 90, pruned daily). |
 | `Bamf:Backup:CopyTo` | A folder each nightly backup is copied to as well, a NAS share say (default none). One saved in **Settings → System** replaces it. See [Backups](#backups). |
 | `Bamf:ThemesPath` | The themes folder, relative to the exe (default `themes`; `/data/themes` in Docker and the add-on). See [Adding and removing themes](#adding-and-removing-themes). |
-| `Bamf:AutoDownloadOui` | Download the IEEE vendor registry on first run (default true). |
+| `Bamf:AutoDownloadOui` | Download the IEEE vendor registry in the background, and fetch it again when it is over 30 days old (default true). The **Refresh now** button in Settings works either way. |
 | `Bamf:UpdateCheck` | Check GitHub daily for a newer release and show a badge (default **false**). Read-only — never downloads or installs. Header toggle overrides this. |
 | `Bamf:UpdateRepo` | Repository the update check reads. Change it if you run a fork. |
 | `Bamf:ActiveArpScan` | Use raw ARP scanning via Npcap/libpcap when available; falls back to ping sweep otherwise. |
@@ -296,7 +296,7 @@ Everything BAMF initiates on its own, and how it's protected:
 
 | Connection | Protection | When |
 |---|---|---|
-| IEEE vendor registry (`standards-oui.ieee.org`) | **HTTPS** | First run, unless `AutoDownloadOui` is false |
+| IEEE vendor registry (`standards-oui.ieee.org`) | **HTTPS** | First run, again when the saved copy is over 30 days old, and when you press **Refresh now**; a failed download is tried again after 1, 5, 15 and 60 minutes, then daily while it keeps failing. None of it automatic if `AutoDownloadOui` is false |
 | GitHub update check (`api.github.com`) | **HTTPS** | Daily, only if you enable the update check |
 | Your public address (`api.ipify.org`, or `checkip.amazonaws.com`) and GreyNoise (`api.greynoise.io`) | **HTTPS** | Daily, only if you switch on the GreyNoise check. What they learn is your public address |
 | One address on the internet (`8.8.8.8` by default) | **an echo request, nothing else** | A ping a minute, only if you switch on the internet watch. Nothing about your network goes with it |
@@ -415,9 +415,22 @@ new port and, if you had one, close the old 8840 rule.
 
 On first run BAMF downloads the full IEEE vendor registry automatically in the
 background (set `AutoDownloadOui` to false to stay offline) and saves it as
-`oui.csv` next to the exe. Until the download completes, a small built-in table
-covers common vendors; full names fill in on the next scan. You can also place
-`oui.csv` there manually (https://standards-oui.ieee.org/oui/oui.csv).
+`oui.csv` **in the same folder as the database**: next to the exe on a Windows or
+Linux install, and in `/data` in a container, so a new container keeps it. A copy an
+older BAMF left next to the exe is moved there the first time. Until the download
+completes, a small built-in table covers common vendors; full names fill in on the
+next scan. You can also place `oui.csv` there manually
+(https://standards-oui.ieee.org/oui/oui.csv).
+
+A download that fails (a connection reset, a server that is down) is tried again after
+a minute, five, fifteen and sixty, then once a day while it keeps failing, with no restart
+needed. A registry more than 30 days old is fetched again. A new file is read back before it
+replaces the old one, so a failed or broken download never costs you a good list.
+**Settings → System → Vendor names** shows how many vendors BAMF has, when they were fetched
+and why the last try failed, and **Refresh now** fetches the list at once (also when
+`AutoDownloadOui` is false, since pressing it is your own request). `GET /api/oui` has the
+same status, and `POST /api/oui/refresh` fetches now (409 if one is already running, 429
+within ten seconds of the last).
 
 ## Mobile
 
@@ -1805,7 +1818,8 @@ from the repo, edit the subnet, and `docker compose up -d`.
   `Bamf__Subnets__1=…`. Or mount your own file over `/app/appsettings.json`.
   Whatever you change in the Settings view is saved in the database, so it
   survives a new image.
-- **Data** — the database lives in `/data` (the `bamf-data` volume above).
+- **Data** — the database lives in `/data` (the `bamf-data` volume above), and so does the
+  vendor-name list (`oui.csv`).
   Keep that volume across updates: `docker pull` the new tag, remove the old
   container, run the same command again.
 - **Capabilities** — `NET_RAW` and `NET_ADMIN` are what the active ARP scan and
