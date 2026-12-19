@@ -22,7 +22,7 @@ namespace LanWatch.Services;
 public sealed class FirewallaGear : IGatewaySource
 {
     public sealed record TestResult(int Boxes, List<string> BoxNames, int Devices, int Online);
-    internal sealed record DeviceRead(List<GearHost> Online, int Listed);
+    internal sealed record DeviceRead(List<GearHost> Online, int Listed, List<GearName> Named);
 
     /// <summary>
     /// The alarms BAMF turns into security alerts, by Firewalla's alarm type number. The rest (a new or offline device, which BAMF
@@ -55,7 +55,7 @@ public sealed class FirewallaGear : IGatewaySource
     private readonly ILogger<FirewallaGear> _log;
     private readonly SemaphoreSlim _busy = new(1, 1);
     private readonly object _lock = new();
-    private readonly Cache<List<GearHost>> _hosts = new(new());
+    private readonly Cache<DeviceRead> _hosts = new(new DeviceRead(new(), 0, new()));
     private readonly Cache<List<GearEvent>> _alarms = new(new());
 
     /// <summary>Sends a request and returns the status and body. Swapped out by tests.</summary>
@@ -77,6 +77,10 @@ public sealed class FirewallaGear : IGatewaySource
     /// <summary>Whether to read Firewalla's security alarms. They are only turned into alerts while Gateway events' threats are on too.</summary>
     public bool Alarms => _store.GetSetting("firewallaAlarms") == "true";
 
+    /// <summary>Whether to use the names Firewalla has for devices, as the name of a device that has none of its own.</summary>
+    public bool Names => _store.GetSetting("firewallaNames") == "true";
+    public bool WantsNames => Names;
+
     public int Minutes
     {
         get
@@ -89,7 +93,7 @@ public sealed class FirewallaGear : IGatewaySource
     /// <summary>Forgets what the last read said, so the next one asks again: after the address, the token or the switch changes.</summary>
     public void Reset()
     {
-        lock (_lock) { _hosts.Reset(new()); _alarms.Reset(new()); }
+        lock (_lock) { _hosts.Reset(new DeviceRead(new(), 0, new())); _alarms.Reset(new()); }
     }
 
     // ------------------------------------------------------------ the address and the token
@@ -189,19 +193,24 @@ public sealed class FirewallaGear : IGatewaySource
         using var d = Parse(body);
         var rows = Rows(d) ?? throw new InvalidOperationException("Firewalla's device list wasn't what BAMF expected. Its API may have changed.");
         var online = new List<GearHost>();
+        var named = new List<GearName>();
         var listed = 0;
         foreach (var e in rows.EnumerateArray())
         {
             if (e.ValueKind != JsonValueKind.Object) continue;
             listed++;
-            if (!(e.TryGetProperty("online", out var on) && on.ValueKind == JsonValueKind.True)) continue;
             var id = Text(e, "id");
             if (!MacPattern.IsMatch(id)) continue;
             var ip = Text(e, "ip");
+            var mac = id.ToUpperInvariant();
+            // The name it has for the device, online or not. Left out when it is only the address or the MAC again, which says nothing.
+            var label = RouterImport.CleanName(Text(e, "name"));
+            if (label != "" && label != ip && RouterImport.NormMac(label) != mac) named.Add(new GearName(SourceId, mac, label, ip));
+            if (!(e.TryGetProperty("online", out var on) && on.ValueKind == JsonValueKind.True)) continue;
             if (!IPAddress.TryParse(ip, out var addr) || addr.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork) continue;
             online.Add(new GearHost(SourceId, id.ToUpperInvariant(), ip, Clip(Text(e, "name")), Clip(Text(e, "macVendor"))));
         }
-        return new DeviceRead(online, listed);
+        return new DeviceRead(online, listed, named);
     }
 
     // ------------------------------------------------------------ what BAMF uses
@@ -233,13 +242,22 @@ public sealed class FirewallaGear : IGatewaySource
 
     public async Task<List<GearHost>> ReadHosts(CancellationToken ct)
     {
-        var hosts = await Cached(_hosts, async () =>
-        {
-            var read = ParseDevices(await Get(Url, Token, "/v2/devices", ct));
-            _log.LogDebug("Firewalla: {Online} of {Listed} devices online", read.Online.Count, read.Listed);
-            return read.Online;
-        }, ct);
-        return hosts.ToList();
+        return (await Devices(ct)).Online.ToList();
+    }
+
+    /// <summary>The device list, read once per interval for whoever asks: the devices BAMF reads from the gateway, and the names.</summary>
+    private Task<DeviceRead> Devices(CancellationToken ct) => Cached(_hosts, async () =>
+    {
+        var read = ParseDevices(await Get(Url, Token, "/v2/devices", ct));
+        _log.LogDebug("Firewalla: {Online} of {Listed} devices online, {Named} named", read.Online.Count, read.Listed, read.Named.Count);
+        return read;
+    }, ct);
+
+    /// <summary>The names Firewalla has for its devices; null while they aren't switched on.</summary>
+    public async Task<List<GearName>?> ReadNames(CancellationToken ct)
+    {
+        if (!Names) return null;
+        return (await Devices(ct)).Named.ToList();
     }
 
     /// <summary>The alarms Firewalla raised in the last day that BAMF cares about, newest first; null while they aren't switched on.</summary>

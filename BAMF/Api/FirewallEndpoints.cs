@@ -40,6 +40,8 @@ internal static class FirewallEndpoints
     {
         var status = gear.Statuses().FirstOrDefault(s => s.Id == firewalla.Id);
         var alarmStatus = gear.Statuses().FirstOrDefault(s => s.Id == firewalla.Id + ":alarms");
+        var nameStatus = gear.Statuses().FirstOrDefault(s => s.Id == firewalla.Id + ":names");
+        var namesWaiting = firewalla.Enabled && firewalla.Names && nameStatus is null;
         var waiting = firewalla.Enabled && status is null;
         var alarmsWaiting = firewalla.Enabled && firewalla.Alarms && alarmStatus is null;
         return new
@@ -63,6 +65,10 @@ internal static class FirewallEndpoints
                     alarmState = alarmStatus?.State ?? (alarmsWaiting ? "waiting" : "off"),
                     alarmDetail = alarmStatus?.Detail ?? (alarmsWaiting && !store.GearEventThreats ? "Waiting for Gateway events, Threats to be switched on." : alarmsWaiting ? "Not read yet." : ""),
                     alarmAt = alarmStatus?.At,
+                    names = firewalla.Names,
+                    nameState = nameStatus?.State ?? (namesWaiting ? "waiting" : "off"),
+                    nameDetail = nameStatus?.Detail ?? (namesWaiting ? "Not read yet." : ""),
+                    nameAt = nameStatus?.At,
                 },
                 OpnJson(store, gear),
             },
@@ -82,7 +88,8 @@ internal static class FirewallEndpoints
             if (body.Remove == true)
             {
                 foreach (var key in new[] { "firewallaUrl", "firewallaToken", "firewallaMinutes", "gearThreatMark:firewalla" }) store.SetSetting(key, "");
-                store.SetSetting("firewallaOn", "false"); store.SetSetting("firewallaAlarms", "false");
+                store.SetSetting("firewallaOn", "false"); store.SetSetting("firewallaAlarms", "false"); store.SetSetting("firewallaNames", "false");
+                gear.TakeBackNames(firewalla.Id);
                 firewalla.Reset(); gear.ForgetSource(firewalla.Id);
                 return Results.Json(Json(store, gear, firewalla));
             }
@@ -123,17 +130,25 @@ internal static class FirewallEndpoints
                 if (!alarms) store.SetSetting("gearThreatMark:firewalla", "");
                 if (alarms != was) changed = true;
             }
+            if (body.Names is { } names)
+            {
+                var was = store.GetSetting("firewallaNames") == "true";
+                store.SetSetting("firewallaNames", names ? "true" : "false");
+                // Switched off, what it supplied goes: a name you set, or copied across, stays.
+                if (!names) gear.TakeBackNames(firewalla.Id);
+                if (names != was) changed = true;
+            }
             if (body.On is { } on)
             {
                 if (on && (firewalla.Url == "" || firewalla.Token == "")) return Results.BadRequest(new { error = "Give it the address and the token first." });
                 var was = store.GetSetting("firewallaOn") == "true";
                 store.SetSetting("firewallaOn", on ? "true" : "false");
                 if (on != was) changed = true;
-                if (!on) { gear.ForgetSource(firewalla.Id); store.SetSetting("gearThreatMark:firewalla", ""); }
+                if (!on) { gear.ForgetSource(firewalla.Id); store.SetSetting("gearThreatMark:firewalla", ""); gear.TakeBackNames(firewalla.Id); }
             }
             if (changed) { firewalla.Reset(); gear.ForgetSource(firewalla.Id); }
             // Switched on, or changed while on, reads at once so there is an answer to show.
-            if (changed && firewalla.Enabled && (store.GearVlansOn || store.GearEventThreats)) await gear.Refresh(true, ct);
+            if (changed && firewalla.Enabled && (store.GearVlansOn || store.GearEventThreats || firewalla.Names)) await gear.Refresh(true, ct);
             return Results.Json(Json(store, gear, firewalla));
         });
 
@@ -227,5 +242,5 @@ internal static class FirewallEndpoints
     }
 }
 
-internal sealed record FirewallRequest(string? Id, bool? On, string? Url, string? Token, int? Minutes, bool? Remove, bool? Alarms = null, string? Key = null, string? Secret = null, bool? Verify = null);
+internal sealed record FirewallRequest(string? Id, bool? On, string? Url, string? Token, int? Minutes, bool? Remove, bool? Alarms = null, string? Key = null, string? Secret = null, bool? Verify = null, bool? Names = null);
 internal sealed record FirewallTestRequest(string? Id, string? Url, string? Token, string? Key = null, string? Secret = null, bool? Verify = null);

@@ -66,7 +66,7 @@ function run(state) {
 
 const base = { available: [{ id: "firewalla", name: "Firewalla" }], devicesOn: true, alertsOn: true, intervals: [1, 5, 15] };
 const source = (extra = {}) => ({ id: "firewalla", name: "Firewalla", configured: true, on: true, url: "https://mydomain.firewalla.net", hasToken: true, minutes: 5, state: "ok", detail: "3 online devices", at: "2026-12-19T12:00:00Z",
-  alarms: false, alarmState: "off", alarmDetail: "", alarmAt: null, ...extra });
+  alarms: false, alarmState: "off", alarmDetail: "", alarmAt: null, names: false, nameState: "off", nameDetail: "", nameAt: null, ...extra });
 
 test("with nothing added it says so and offers to add one", () => {
   const { els, render } = run({ ...base, sources: [source({ configured: false, on: false, url: "", hasToken: false, state: "off", detail: "" })] });
@@ -191,4 +191,40 @@ test("the OPNsense row is honest about what it reads and keeps its secret out of
   assert.match(box, /Remove OPNsense/);
   assert.match(box, /never shown again/);
   assert.match(box, /Router import/);                 // names still come from there
+});
+
+// ---- Firewalla's device names
+
+test("the names switch says what it needs and what it read, and needs nothing about other networks", () => {
+  let r = run({ ...base, devicesOn: false, sources: [source()] }); r.render();
+  assert.equal(r.els.fwNames.on, false);
+  assert.equal(r.els.fwNameStatus.textContent, "Off.");
+  r = run({ ...base, devicesOn: false, sources: [source({ names: true, nameState: "ok", nameDetail: "31 device names", nameAt: "2026-12-19T12:00:00Z" })] }); r.render();
+  assert.equal(r.els.fwNames.on, true);
+  assert.match(r.els.fwNameStatus.textContent, /^On\. 31 device names/);            // Devices on other networks being off doesn't hold it up
+  r = run({ ...base, sources: [source({ names: true, on: false, state: "off", detail: "" })] }); r.render();
+  assert.match(r.els.fwNameStatus.textContent, /switch Firewalla on/);
+  r = run({ ...base, sources: [source({ names: true, nameState: "error", nameDetail: "Firewalla refused that token." })] }); r.render();
+  assert.match(r.els.fwNameStatus.textContent, /^Problem: Firewalla refused that token/);
+});
+
+test("the names row says they never replace a name and where they can be copied", () => {
+  assert.match(card, /id="fwNames"[^>]*aria-label="[^"]+"/);
+  assert.match(card, /never in place of either/);
+  assert.match(card, /doesn't need <em>Devices on other networks<\/em>/);
+  assert.match(card, /Use as names for unnamed devices/);
+});
+
+test("the router names card says a Firewalla can supply names, and what it says when only Firewalla has", () => {
+  const routerCard = html.slice(html.indexOf('id="routerCard"'), html.indexOf('id="routerApply"'));
+  assert.match(routerCard, /A Firewalla added under Firewalls can/);
+  const ctx = vm.createContext({ $: id => (els[id] ??= { textContent: "", disabled: false }), hosts: [{ routerName: "TV" }, { routerName: "Echo" }, {}], fmtAgo: () => "ago" });
+  const els = {};
+  vm.runInContext(take(js, "function renderRouterImport("), ctx);
+  ctx.renderRouterImport({ enabled: false });
+  assert.match(els.routerStatus.textContent, /^2 devices have a name from Firewalla or an earlier import\. Router import isn't set up/);
+  assert.equal(els.routerApply.disabled, false);
+  ctx.hosts.splice(0, 2);
+  ctx.renderRouterImport({ enabled: false });
+  assert.match(els.routerStatus.textContent, /^Router import isn't set up/);
 });

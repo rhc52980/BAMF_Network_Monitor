@@ -333,7 +333,7 @@ public sealed class RouterImport : BackgroundService
     }
 
     /// <summary>A lease's name as a person would want it: no "*" placeholders, no domain.</summary>
-    private static string CleanName(string name)
+    internal static string CleanName(string name)
     {
         var n = (name ?? "").Trim();
         if (n is "*" or "-" or "?" || n.Equals("unknown", StringComparison.OrdinalIgnoreCase)) return "";

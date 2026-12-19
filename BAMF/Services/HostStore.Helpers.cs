@@ -50,6 +50,50 @@ public partial class HostStore
         }
     }
 
+    /// <summary>
+    /// Saves the names a firewall has for devices, without taking a name from another source: Router import, which has its own hourly
+    /// read, keeps the devices it names, and only a name this source saved earlier is replaced. A name that hasn't changed is left alone.
+    /// </summary>
+    public void SaveSourceNames(IEnumerable<(string Mac, string Name, string Ip)> names, string source)
+    {
+        lock (_lock)
+        {
+            using var conn = Open();
+            using var tx = conn.BeginTransaction();
+            var now = DateTime.UtcNow.ToString("o");
+            foreach (var (mac, name, ip) in names)
+            {
+                using var cmd = conn.CreateCommand();
+                cmd.Transaction = tx;
+                cmd.CommandText = """
+                    INSERT INTO router_names (mac, name, ip, source, seen_at) VALUES ($m, $n, $ip, $s, $at)
+                    ON CONFLICT(mac) DO UPDATE SET name = excluded.name, ip = excluded.ip, seen_at = excluded.seen_at
+                    WHERE router_names.source = excluded.source
+                    """;
+                cmd.Parameters.AddWithValue("$m", mac);
+                cmd.Parameters.AddWithValue("$n", name);
+                cmd.Parameters.AddWithValue("$ip", ip);
+                cmd.Parameters.AddWithValue("$s", source);
+                cmd.Parameters.AddWithValue("$at", now);
+                cmd.ExecuteNonQuery();
+            }
+            tx.Commit();
+        }
+    }
+
+    /// <summary>Takes back the names one source saved: what it made goes, a name from another source stays, and so does anything copied into BAMF's own names.</summary>
+    public int ForgetSourceNames(string source)
+    {
+        lock (_lock)
+        {
+            using var conn = Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "DELETE FROM router_names WHERE source = $s";
+            cmd.Parameters.AddWithValue("$s", source);
+            return cmd.ExecuteNonQuery();
+        }
+    }
+
     public Dictionary<string, string> GetRouterNames()
     {
         lock (_lock)
