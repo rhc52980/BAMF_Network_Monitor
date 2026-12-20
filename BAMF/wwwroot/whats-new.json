@@ -2,6 +2,16 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.60.0",
+      "date": "2026-12-19",
+      "items": [
+        "Firewalla: Watch countries. Name up to ten countries (CN, RU) and BAMF keeps one total per device, country and day: bytes sent and received, nothing about addresses or connections. A new Countries card on Activity lists them for today, 7 days or 30 days. It is off until you switch it on, and what it kept goes when you switch it off.",
+        "Alert on first contact, its own switch and off by default: a security alert the first time a device talks to a watched country, naming the device and how much it moved, with a Show device button. What already exists when you start watching, or add a country, is learned quietly, so only what happens afterwards is news.",
+        "Leave out devices, or every device with a tag, from the alert and the card. They are still read, so taking one off the list later doesn't raise a flood.",
+        "Not yet run against a real Firewalla: if a day's figure looks wrong next to the Firewalla app, tell me."
+      ]
+    },
+    {
       "version": "2.59.0",
       "date": "2026-12-19",
       "items": [
