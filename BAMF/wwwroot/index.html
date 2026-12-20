@@ -1255,6 +1255,28 @@
             </span>
             <span class="set-field"><button type="button" class="arp-toggle" id="fwCtyFirst" aria-label="Alert when a device first talks to a watched country" aria-pressed="false"><span class="pill"></span><span class="tstate"></span></button></span>
           </label>
+          <label class="set-row">
+            <span class="set-label">Alert on a large upload
+              <span class="set-hint">A security alert when a device has sent a watched country more than its limit in one day, naming the device and how much. Once for each device, country and day. Off by default; the totals are kept either way.</span>
+              <span class="set-hint" id="fwCtyLimitStatus"></span>
+            </span>
+            <span class="set-field"><button type="button" class="arp-toggle" id="fwCtyLimit" aria-label="Alert when a device sends a watched country more than its limit" aria-pressed="false"><span class="pill"></span><span class="tstate"></span></button></span>
+          </label>
+          <div class="set-row set-stack" id="fwCtyLimitRows">
+            <span class="set-label">Upload limits
+              <span class="set-hint">One limit for every device, in megabytes a day, and lower ones for a single device or for every device with a tag: a few MB suits a smart-home hub that sends almost nothing. A device's own limit wins; otherwise the lowest limit among its tags.</span>
+            </span>
+            <span class="set-field"><label for="fwCtyLimitMb">All devices</label> <input class="modal-input" id="fwCtyLimitMb" type="number" min="1" max="100000" step="1" inputmode="numeric" size="8" aria-label="Upload limit for every device, in megabytes a day"> MB <button type="button" class="export-btn" id="fwCtyLimitSave">Save limit</button></span>
+            <span class="set-field"><select class="modal-input" id="fwCtyRuleDevice" aria-label="Device to give its own limit"></select> <select class="modal-input" id="fwCtyRuleTag" aria-label="Tag to give a limit"></select> <input class="modal-input" id="fwCtyRuleMb" type="number" min="1" max="100000" step="1" inputmode="numeric" size="6" placeholder="5" aria-label="Limit for that device or tag, in megabytes a day"> MB <button type="button" class="toggle" id="fwCtyRuleDevAdd">Limit device</button> <button type="button" class="toggle" id="fwCtyRuleTagAdd">Limit tag</button></span>
+            <span class="tag-pick" id="fwCtyRules" aria-live="polite"></span>
+          </div>
+          <label class="set-row">
+            <span class="set-label">Alert on more than usual
+              <span class="set-hint">A security alert when a device has sent a watched country more than three times its biggest day over the past two weeks, and at least 1 MB. Quiet for the first week while BAMF learns what is usual, and for a device with no recent days to compare with. Off by default.</span>
+              <span class="set-hint" id="fwCtyUsualStatus"></span>
+            </span>
+            <span class="set-field"><button type="button" class="arp-toggle" id="fwCtyUsual" aria-label="Alert when a device sends a watched country far more than usual" aria-pressed="false"><span class="pill"></span><span class="tstate"></span></button></span>
+          </label>
           <div class="set-row set-stack">
             <span class="set-label">Leave out
               <span class="set-hint">Devices, or every device with a tag, that don't count: left off the card and never an alert. They are still read, so taking one off this list later doesn't raise a flood.</span>

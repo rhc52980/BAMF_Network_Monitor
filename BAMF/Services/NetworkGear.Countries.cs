@@ -69,8 +69,8 @@ public sealed partial class NetworkGear
         // News is a pair that is new in a country that was already being watched; a country just added has everything learned quietly.
         var left = CountryExcluded(src.Id);
         var news = fresh.Where(p => learned.Contains(p.Region) && !left.Contains(p.Mac)).ToList();
-        if (news.Count == 0 || !CountryFirstOn(src.Id)) return;
-        await RaiseFirstContact(news, c, ct);
+        if (news.Count > 0 && CountryFirstOn(src.Id)) await RaiseFirstContact(news, c, ct);
+        await CheckCountryUploads(src, c, ct);
     }
 
     private const int MostNamedInAlert = 5;
@@ -86,10 +86,7 @@ public sealed partial class NetworkGear
             var rows = c.Days.Where(d => d.Mac == mac && d.Region == region).ToList();
             long down = rows.Sum(r => r.DownBytes), up = rows.Sum(r => r.UpBytes);
             hosts.TryGetValue(mac, out var h);
-            var ip = h?.Ip is { Length: > 0 } hip ? hip : rows.Select(r => r.Ip).FirstOrDefault(i => i != "") ?? "";
-            var own = h is null ? "" : DeviceNames.Own(h, routerNames);
-            var label = own != "" ? own : rows.Select(r => r.Name).FirstOrDefault(n => n != "") ?? (ip != "" ? ip : mac);
-            var who = ip != "" && ip != label ? $"{label} ({ip})" : label;
+            var who = DeviceWho(h, mac, rows.Select(r => r.Name).FirstOrDefault(n => n != "") ?? "", rows.Select(r => r.Ip).FirstOrDefault(i => i != "") ?? "", routerNames);
             var traffic = $"{CountryNames.Bytes(up)} sent and {CountryNames.Bytes(down)} received so far today.";
             lines.Add($"{who}: {CountryNames.Label(region)}, {traffic}");
             if (first == "") first = $"{who} talked to {CountryNames.Label(region)} for the first time: {traffic}";

@@ -16,6 +16,9 @@ public partial class HostStore
     /// <summary>What a span of days adds up to for one device and country.</summary>
     public sealed record CountryTotal(string Mac, string Region, string Name, string Ip, long Down, long Up);
 
+    /// <summary>One device's day of traffic to one country, and which upload alerts it has already had.</summary>
+    public sealed record CountryDay(string Mac, string Region, string Day, string Name, string Ip, long Down, long Up, bool AlertedLimit, bool AlertedUsual);
+
     private static void InitCountries(SqliteConnection conn)
     {
         using var cmd = conn.CreateCommand();
@@ -40,6 +43,19 @@ public partial class HostStore
             );
             """;
         cmd.ExecuteNonQuery();
+
+        // Whether the upload alerts have already been sent for a row, so each fires once per device, country and day. Added to tables made before.
+        using var info = conn.CreateCommand();
+        info.CommandText = "PRAGMA table_info(gear_country_daily)";
+        var have = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using (var r = info.ExecuteReader()) while (r.Read()) have.Add(r.GetString(1));
+        foreach (var column in new[] { "alerted_limit", "alerted_usual" })
+        {
+            if (have.Contains(column)) continue;
+            using var alter = conn.CreateCommand();
+            alter.CommandText = $"ALTER TABLE gear_country_daily ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0";
+            alter.ExecuteNonQuery();
+        }
     }
 
     /// <summary>Sets each row's day total to the larger of what is kept and what the firewall just said.</summary>
@@ -131,6 +147,59 @@ public partial class HostStore
                 sums[key] = new CountryTotal(key.Item1, key.Item2, name != "" ? name : before?.Name ?? "", ip != "" ? ip : before?.Ip ?? "", (before?.Down ?? 0) + down, (before?.Up ?? 0) + up);
             }
             return (days.Count, sums.Values.ToList());
+        }
+    }
+
+    /// <summary>Every kept row from <paramref name="fromDay"/> (yyyy-MM-dd) on, one per device, country and day.</summary>
+    public List<CountryDay> GetCountryDays(string source, string fromDay)
+    {
+        lock (_lock)
+        {
+            using var conn = Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT mac, region, day, name, ip, down, up, alerted_limit, alerted_usual FROM gear_country_daily WHERE source = $s AND day >= $f";
+            cmd.Parameters.AddWithValue("$s", source);
+            cmd.Parameters.AddWithValue("$f", fromDay);
+            var rows = new List<CountryDay>();
+            using var r = cmd.ExecuteReader();
+            while (r.Read()) rows.Add(new CountryDay(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetInt64(5), r.GetInt64(6), r.GetInt64(7) != 0, r.GetInt64(8) != 0));
+            return rows;
+        }
+    }
+
+    /// <summary>The earliest day a firewall has a country row for (yyyy-MM-dd), or null when nothing is kept: how long BAMF has been watching.</summary>
+    public string? FirstCountryDay(string source)
+    {
+        lock (_lock)
+        {
+            using var conn = Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT MIN(day) FROM gear_country_daily WHERE source = $s";
+            cmd.Parameters.AddWithValue("$s", source);
+            return cmd.ExecuteScalar() as string;
+        }
+    }
+
+    /// <summary>Records that the upload alerts were sent for these rows on this day. <paramref name="limit"/> and <paramref name="usual"/> say which.</summary>
+    public void MarkCountryAlerted(string source, string day, IEnumerable<(string Mac, string Region)> rows, bool limit, bool usual)
+    {
+        if (!limit && !usual) return;
+        lock (_lock)
+        {
+            using var conn = Open();
+            using var tx = conn.BeginTransaction();
+            foreach (var (mac, region) in rows)
+            {
+                using var cmd = conn.CreateCommand();
+                cmd.Transaction = tx;
+                cmd.CommandText = $"UPDATE gear_country_daily SET {(limit ? "alerted_limit = 1" : "")}{(limit && usual ? ", " : "")}{(usual ? "alerted_usual = 1" : "")} WHERE source = $s AND mac = $m AND region = $r AND day = $d";
+                cmd.Parameters.AddWithValue("$s", source);
+                cmd.Parameters.AddWithValue("$m", mac.ToUpperInvariant());
+                cmd.Parameters.AddWithValue("$r", region.ToUpperInvariant());
+                cmd.Parameters.AddWithValue("$d", day);
+                cmd.ExecuteNonQuery();
+            }
+            tx.Commit();
         }
     }
 

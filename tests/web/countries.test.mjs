@@ -32,9 +32,9 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;"
 test("every element the countries code reaches for is on the page", () => {
   const card = take(activity, "function renderFwCountriesCard(") + take(activity, "async function loadFwCountries(");
   for (const id of new Set([...card.matchAll(/\$\("(fwCountries[A-Za-z]*)"\)/g)].map(m => m[1]))) assert.ok(html.includes(`id="${id}"`), `$("${id}") has no element`);
-  const set = take(settings, "function renderFwCountries(") + settings.slice(settings.indexOf('$("fwCountries").onclick'), settings.indexOf('$("fwTest").onclick'));
+  const set = take(settings, "function renderFwCountries(") + take(settings, "function renderFwCountryLimits(") + settings.slice(settings.indexOf('$("fwCountries").onclick'), settings.indexOf('$("fwTest").onclick'));
   const used = new Set([...set.matchAll(/\$\("(fw(?:Countr|Cty)[A-Za-z]*)"\)/g)].map(m => m[1]));
-  assert.ok(used.size >= 12, "the settings code looks short");
+  assert.ok(used.size >= 20, "the settings code looks short");
   for (const id of used) assert.ok(html.includes(`id="${id}"`), `$("${id}") has no element`);
 });
 
@@ -121,7 +121,7 @@ function rows(src, hosts = []) {
   const els = new Proxy({}, { get(t, id) { return t[id] ??= { id, hidden: false, textContent: "", value: "", innerHTML: "", disabled: false, title: "", querySelectorAll: () => [] }; } });
   const ctx = vm.createContext({ $: id => els[id], document: { activeElement: null }, esc, setToggleState: (el, on) => { el.on = on; }, fmtAgo: () => "just now",
     dispName: h => h.name, hosts });
-  vm.runInContext([take(settings, "function fwReadLine("), take(settings, "function fwCtyLabel("), take(settings, "function renderFwCountries("), "globalThis.go = renderFwCountries;"].join(";\n"), ctx);
+  vm.runInContext([take(settings, "function fwReadLine("), take(settings, "function fwCtyLabel("), take(settings, "function renderFwCountryLimits("), take(settings, "function renderFwCountries("), "globalThis.go = renderFwCountries;"].join(";\n"), ctx);
   ctx.go({ alertsOn: true }, src);
   return els;
 }
@@ -186,4 +186,87 @@ test("saving sends the list as codes, Enter saves, and each switch posts its own
   assert.match(settings, /\{ id: "firewalla", countryFirst: on \}/);
   assert.match(settings, /excludeMacs: \[\.\.\./);
   assert.match(settings, /excludeTags: \[\.\.\./);
+});
+
+// ---- the two upload alerts
+
+test("the upload controls have a label or an accessible name, and the buttons say what they do", () => {
+  for (const id of ["fwCtyLimit", "fwCtyUsual", "fwCtyLimitMb", "fwCtyRuleDevice", "fwCtyRuleTag", "fwCtyRuleMb"]) assert.match(html, new RegExp(`id="${id}"[^>]*aria-label="[^"]+"`), `${id} has no label`);
+  assert.match(html, /<label for="fwCtyLimitMb">All devices<\/label>/);
+  assert.match(html, /id="fwCtyLimitSave">Save limit</);
+  assert.match(html, /id="fwCtyRuleDevAdd">Limit device</);
+  assert.match(html, /id="fwCtyRuleTagAdd">Limit tag</);
+  assert.match(html, /id="fwCtyLimitMb" type="number" min="1" max="100000"/);
+});
+
+test("while watching is off the upload controls are disabled and say why", () => {
+  const e = rows(src({ countries: false, countryLimit: true }));
+  for (const id of ["fwCtyLimit", "fwCtyUsual", "fwCtyLimitMb", "fwCtyLimitSave", "fwCtyRuleDevice", "fwCtyRuleTag", "fwCtyRuleMb", "fwCtyRuleTagAdd"]) {
+    assert.equal(e[id].disabled, true, id);
+    assert.equal(e[id].title, "Switch on Watch countries first", id);
+  }
+  assert.match(e.fwCtyLimitStatus.textContent, /^On, but waiting: switch on Watch countries above\./);
+});
+
+test("each upload alert says whether it is off, waiting or on, and the limit it is on at", () => {
+  const off = rows(src());
+  assert.equal(off.fwCtyLimitStatus.textContent, "Off.");
+  assert.equal(off.fwCtyUsualStatus.textContent, "Off.");
+  assert.equal(off.fwCtyLimitMb.value, 100);                                    // the default shows even before anything is saved
+  assert.equal(rows(src({ countryLimit: true, countryLimitMb: 250 })).fwCtyLimitStatus.textContent, "On. 250 MB a day.");
+  assert.equal(rows(src({ countryLimit: true, countryLimitMb: 100, countryLimits: [{ kind: "tag", key: "iot", name: "iot", mb: 5 }] })).fwCtyLimitStatus.textContent, "On. 100 MB a day, or less for 1 device or tag.");
+  assert.match(rows(src({ countryLimit: true, countryLimits: [{ kind: "tag", key: "a", name: "a", mb: 5 }, { kind: "tag", key: "b", name: "b", mb: 5 }] })).fwCtyLimitStatus.textContent, /or less for 2 devices and tags\./);
+  assert.match(rows(src({ countryLimit: true, countryList: [] })).fwCtyLimitStatus.textContent, /waiting: add a country above/);
+});
+
+test("the usual-traffic alert says how far its first week has got, and is quiet about it once done", () => {
+  assert.equal(rows(src({ countryUsual: true, countryTrackedDays: 3, countryUsualQuietDays: 7 })).fwCtyUsualStatus.textContent, "On. Learning what is usual: 3 of 7 days so far, so no alerts yet.");
+  assert.equal(rows(src({ countryUsual: true, countryTrackedDays: 9, countryUsualQuietDays: 7 })).fwCtyUsualStatus.textContent, "On.");
+  assert.equal(rows(src({ countryUsual: true })).fwCtyUsualStatus.textContent, "On. Learning what is usual: 0 of 7 days so far, so no alerts yet.");
+});
+
+test("limits are chips that take them away, and a device or tag with one isn't offered again", () => {
+  const hosts = [{ mac: "aa:bb:cc:00:00:01", name: "Lounge TV", ip: "192.168.30.11" }, { mac: "AA:BB:CC:00:00:02", name: "Laptop", ip: "192.168.30.12" }];
+  const e = rows(src({ countryLimit: true, countryLimits: [{ kind: "device", key: "AA:BB:CC:00:00:01", name: "Lounge TV", mb: 3 }, { kind: "tag", key: "iot", name: "iot", mb: 8 }] }), hosts);
+  assert.match(e.fwCtyRules.innerHTML, /data-kind="device" data-key="AA:BB:CC:00:00:01"[^>]*aria-label="Remove the 3 MB limit for Lounge TV">Lounge TV \u00b7 3 MB \u00d7/);
+  assert.match(e.fwCtyRules.innerHTML, /data-kind="tag" data-key="iot"[^>]*aria-label="Remove the 8 MB limit for tag iot">tag: iot \u00b7 8 MB \u00d7/);
+  assert.doesNotMatch(e.fwCtyRuleDevice.innerHTML, /AA:BB:CC:00:00:01/);
+  assert.match(e.fwCtyRuleDevice.innerHTML, /AA:BB:CC:00:00:02">Laptop/);
+  assert.doesNotMatch(e.fwCtyRuleTag.innerHTML, /value="iot"/);
+  assert.match(e.fwCtyRuleTag.innerHTML, /value="kids"/);
+});
+
+test("a name in a limit chip is escaped, and with no limits it says every device has the one above", () => {
+  const e = rows(src({ countryLimits: [{ kind: "device", key: "AA:BB:CC:00:00:01", name: "<img src=x onerror=alert(1)>", mb: 3 }] }));
+  assert.doesNotMatch(e.fwCtyRules.innerHTML, /<img/);
+  assert.match(rows(src({ tags: [] })).fwCtyRules.innerHTML, /No lower limits: every device has the one above\./);
+  const none = rows(src({ tags: [] }), []);
+  assert.equal(none.fwCtyRuleDevAdd.disabled, true);
+  assert.equal(none.fwCtyRuleTagAdd.disabled, true);
+  assert.match(none.fwCtyRuleTag.innerHTML, /No tags yet/);
+});
+
+test("the limit box is not overwritten while you type in it", () => {
+  const els = new Proxy({}, { get(t, id) { return t[id] ??= { id, hidden: false, textContent: "", value: "", innerHTML: "", disabled: false, title: "", querySelectorAll: () => [] }; } });
+  const ctx = vm.createContext({ $: id => els[id], document: { activeElement: els.fwCtyLimitMb }, esc, setToggleState() {}, dispName: h => h.name, hosts: [] });
+  vm.runInContext(take(settings, "function fwCtyLabel(") + ";" + take(settings, "function renderFwCountryLimits(") + ";globalThis.go = renderFwCountryLimits;", ctx);
+  els.fwCtyLimitMb.value = "12";
+  ctx.go(src({ countryLimitMb: 100 }), true, ["CN"], "");
+  assert.equal(els.fwCtyLimitMb.value, "12");
+});
+
+test("each upload control posts its own setting, and a limit that isn't a whole number of megabytes is refused before it is sent", () => {
+  assert.match(settings, /\{ id: "firewalla", countryLimit: on \}/);
+  assert.match(settings, /\{ id: "firewalla", countryUsual: on \}/);
+  assert.match(settings, /\{ id: "firewalla", countryLimitMb: mb \}/);
+  assert.match(settings, /countryLimits: \[\.\.\.rules, \{ kind, key, mb \}\]/);
+  assert.match(settings, /\$\("fwCtyLimitMb"\)\.onkeydown = e => \{ if \(e\.key === "Enter"\)/);
+  const check = take(settings, "const fwCtyMb = (id) =>");
+  const ctx = vm.createContext({ toast: m => { ctx.said = m; }, $: id => ({ value: ctx.typed, focus() {} }) });
+  vm.runInContext(check + ";globalThis.mb = fwCtyMb;", ctx);
+  for (const [typed, want] of [["25", 25], [" 7 ", 7], ["100000", 100000], ["", null], ["0", null], ["100001", null], ["2.5", null], ["abc", null], ["-3", null]]) {
+    ctx.typed = typed; ctx.said = "";
+    assert.equal(ctx.mb("x"), want, JSON.stringify(typed));
+    if (want === null) assert.match(ctx.said, /whole number of megabytes, from 1 to 100,000/);
+  }
 });
