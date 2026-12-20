@@ -4900,6 +4900,12 @@ they are still read, so taking one off the list later doesn't raise a flood. Swi
 off, or remove Firewalla, and everything it kept is forgotten; switch it on again and it starts by learning.
 Traffic Firewalla blocked is counted if Firewalla lists it as a flow, and BAMF can't tell the two apart.
 
+**Download as CSV**, under the Countries card, saves what the card is showing (today, 7 or 30 days) for a
+spreadsheet: a row for each device, country and day, with the day, the device's name, address and MAC, the
+country, and the bytes sent and received as plain numbers so they can be added up. It has the same countries
+and devices as the card, nothing left out, and every row rather than the busiest few. A name that a
+spreadsheet could read as a formula gets a quote in front of it.
+
 Two more alerts, each with its own switch and off until you switch it on, watch how much a device **sends**
 to a watched country. Each is sent once for a device, a country and a day, names the device and how much it
 sent so far that day, and is kept with the device like the first-contact one. A read that finds several makes

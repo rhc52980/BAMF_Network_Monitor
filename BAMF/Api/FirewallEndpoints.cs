@@ -175,6 +175,12 @@ internal static class FirewallEndpoints
         // What each device sent to and received from the watched countries, for the card on Activity: today, or the days kept, busiest first.
         app.MapGet("/api/firewalls/countries", (int? days, HostStore store, NetworkGear gear, FirewallaGear firewalla) => Results.Json(CountriesJson(store, gear, firewalla, days ?? 1)));
 
+        // The same days as a CSV for a spreadsheet, for the range the card is showing (1, 7 or 30 days).
+        app.MapGet("/api/firewalls/countries/export", (int? days, HostStore store, NetworkGear gear, FirewallaGear firewalla) =>
+            !(firewalla.Enabled && firewalla.WantsCountries) ? Results.Conflict(new { error = "Watch countries is switched off in Settings." })
+            : Results.File(System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(CountriesCsv(store, gear, firewalla, TotalsRanges.Contains(days ?? 1) ? days ?? 1 : 1))).ToArray(),
+                "text/csv; charset=utf-8", $"bamf-countries-{DateTime.Now:yyyyMMdd}.csv"));
+
         app.MapGet("/api/firewalls/totals", (int? days, HostStore store, NetworkGear gear, FirewallaGear firewalla) => Results.Json(TotalsJson(store, gear, firewalla, days ?? 1)));
 
         // Any of it can be left out. The token is only ever sent in; "" forgets it. Remove forgets all of it.
@@ -380,11 +386,40 @@ internal static class FirewallEndpoints
         var rows = shown.OrderByDescending(r => r.Down + r.Up).ThenBy(r => r.Mac, StringComparer.Ordinal).Take(MostTotals).Select(r =>
         {
             hosts.TryGetValue(r.Mac, out var h);
-            var own = h is null ? "" : DeviceNames.Own(h, routerNames);
-            var name = own != "" ? own : r.Name != "" ? r.Name : h?.Ip is { Length: > 0 } hip ? hip : r.Ip != "" ? r.Ip : r.Mac;
+            var name = CountryDeviceName(h, r.Name, r.Ip, r.Mac, routerNames);
             return new { mac = r.Mac, hostId = h?.Id ?? 0, name, ip = h?.Ip is { Length: > 0 } ip ? ip : r.Ip, region = r.Region, country = CountryNames.Label(r.Region), down = r.Down, up = r.Up };
         }).ToList();
         return new { enabled = true, days, regions, at = Iso(lastRead), daysKept, count = shown.Count, down = shown.Sum(r => r.Down), up = shown.Sum(r => r.Up), rows = rows.Cast<object>().ToArray() };
+    }
+
+    /// <summary>What the card and the download call a device: BAMF's own name for it, then the one Firewalla gave the flow, then its address.</summary>
+    private static string CountryDeviceName(HostRecord? h, string flowName, string flowIp, string mac, IReadOnlyDictionary<string, string> routerNames)
+    {
+        var own = h is null ? "" : DeviceNames.Own(h, routerNames);
+        return own != "" ? own : flowName != "" ? flowName : h?.Ip is { Length: > 0 } hip ? hip : flowIp != "" ? flowIp : mac;
+    }
+
+    /// <summary>
+    /// The kept days as a CSV for a spreadsheet: a row for each device, country and day, with the bytes as plain numbers so they can be added up.
+    /// The same countries and devices the card shows (watched countries only, nothing left out), but every row, not the busiest few.
+    /// </summary>
+    private static string CountriesCsv(HostStore store, NetworkGear gear, FirewallaGear firewalla, int days)
+    {
+        var from = DateTime.ParseExact(gear.Today(), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture).AddDays(1 - days).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        var regions = firewalla.CountryList;
+        var left = gear.CountryExcluded(firewalla.Id);
+        var routerNames = store.GetRouterNames();
+        var hosts = store.GetAll().Where(h => !h.Forgotten && h.Mac != "").GroupBy(h => h.Mac.ToUpperInvariant()).ToDictionary(g => g.Key, g => g.First());
+        var rows = store.GetCountryDays(firewalla.Id, from).Where(r => regions.Contains(r.Region) && !left.Contains(r.Mac)).Select(r =>
+        {
+            hosts.TryGetValue(r.Mac, out var h);
+            return (r.Day, Name: CountryDeviceName(h, r.Name, r.Ip, r.Mac, routerNames), Ip: h?.Ip is { Length: > 0 } ip ? ip : r.Ip, r.Mac, r.Region, r.Up, r.Down);
+        }).OrderBy(r => r.Day, StringComparer.Ordinal).ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase).ThenBy(r => r.Mac, StringComparer.Ordinal).ThenBy(r => r.Region, StringComparer.Ordinal).ToList();
+        var sb = new System.Text.StringBuilder();
+        sb.Append(string.Join(",", new[] { "Day", "Device", "IP address", "MAC address", "Country code", "Country", "Sent (bytes)", "Received (bytes)" }.Select(CsvText.Cell))).Append("\r\n");
+        foreach (var r in rows)
+            sb.Append(string.Join(",", new[] { r.Day, r.Name, r.Ip, r.Mac, r.Region, CountryNames.Label(r.Region), r.Up.ToString(System.Globalization.CultureInfo.InvariantCulture), r.Down.ToString(System.Globalization.CultureInfo.InvariantCulture) }.Select(CsvText.Cell))).Append("\r\n");
+        return sb.ToString();
     }
 
     /// <summary>The ranges the card offers, in days. 1 is the rolling 24 hours Firewalla last said; the others add up the days kept.</summary>
