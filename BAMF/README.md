@@ -29,9 +29,11 @@ The dashboard at `http://<server>:8840` polls `/api/hosts` every 10 seconds.
 - **Windows**: Server 2022 (also fine on Win 10/11 and Server 2019).
 - **Linux**: any Debian-based distro (Debian 12 / Ubuntu 22.04+), bare metal,
   VM, or LXC container, on x86-64 or on 64-bit ARM (a Raspberry Pi 4 or 5 running a 64-bit OS).
-  The installer (`linux/install.sh`) builds for whichever it finds and refuses a 32-bit
-  system before changing anything; the downloadable tarball is x86-64 only, and the
+  There is a download for each (`linux-x64`, `linux-arm64`), the installer (`linux/install.sh`)
+  builds for whichever it finds and refuses a 32-bit system before changing anything, and the
   Docker image covers both.
+- **OpenWrt and Alpine** (they use the musl C library): a 64-bit ARM router or board, with the
+  `linux-musl-arm64` download and the installer inside it. See [Install on OpenWrt](#install-on-openwrt).
 - .NET 10 SDK to build (https://dotnet.microsoft.com/download/dotnet/10.0)
   — the published output can be fully self-contained, so the *server* needs
   nothing installed if you publish that way.
@@ -53,6 +55,9 @@ Two folders in the source, one per platform — open the one for your OS and its
 
 Everything an install owns is in that one folder, so backing BAMF up means
 copying it, and removing BAMF means deleting it plus the service.
+
+On **OpenWrt** it is the Linux column with its own start-up script: `/etc/init.d/bamf`, and the folder
+`install.sh` was given (`/opt/bamf` unless you used `--dir`).
 
 ## Install
 
@@ -92,11 +97,17 @@ Download `BAMF-*-linux-musl-arm64.tar.gz` from the [releases](https://github.com
 its installer as root:
 
 ```sh
-tar xzf BAMF-*-linux-musl-arm64.tar.gz
-cd BAMF-*-linux-musl-arm64
+VERSION=2.64.0                      # the latest, from the releases page
+mkdir -p /opt/download && cd /opt/download
+wget -O bamf.tar.gz https://github.com/rhc52980/BAMF_Network_Monitor/releases/download/v$VERSION/BAMF-$VERSION-linux-musl-arm64.tar.gz
+tar xzf bamf.tar.gz && rm bamf.tar.gz
+cd BAMF-$VERSION-linux-musl-arm64
 sh install.sh                       # to /opt/bamf
 sh install.sh --dir /mnt/usb/bamf   # or onto a USB drive, SD card or other disk
 ```
+
+(`wget` on OpenWrt fetches from GitHub over HTTPS as it is. Or copy the file over from another machine
+and run `tar xzf` on it.)
 
 It checks the router and the space first, then installs what BAMF needs (`libstdcpp6 libopenssl3 libpcap1
 ca-bundle`), puts the program in place, writes a start-up script (`/etc/init.d/bamf`, started at boot and
