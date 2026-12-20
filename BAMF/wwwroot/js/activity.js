@@ -547,6 +547,7 @@ function renderFwCountriesCard() {
   if (!d.at) {
     $("fwCountriesSub").textContent = "Waiting for the first read from Firewalla.";
     $("fwCountriesNote").textContent = "";
+    fwCountriesExportLink(d);
     return;
   }
   const span = d.days === 1 ? "today" : d.daysKept >= d.days ? `in the last ${d.days} days` : `in the ${d.daysKept} day${d.daysKept === 1 ? "" : "s"} kept so far`;
@@ -566,6 +567,15 @@ function renderFwCountriesCard() {
   const more = d.count > d.rows.length ? `The busiest ${d.rows.length} of ${d.count}. ` : "";
   const gaps = d.days > 1 && d.daysKept < d.days ? `Only ${d.daysKept} of the last ${d.days} days have been kept; a day BAMF wasn't reading isn't counted. ` : "";
   $("fwCountriesNote").textContent = more + gaps + "Sent is what the device uploaded. Devices you leave out under Settings are not shown.";
+  fwCountriesExportLink(d);
+}
+// The download is a row for each device, country and day in the range the buttons are on; nothing to download, nothing offered.
+function fwCountriesExportLink(d) {
+  const link = $("fwCountriesExport");
+  if (!link) return;
+  link.hidden = !d || !d.at || !d.count;
+  link.href = "/api/firewalls/countries/export?days=" + (d ? d.days : 1);
+  link.textContent = d && d.days > 1 ? `Download the last ${d.days} days as CSV` : "Download today as CSV";
 }
 {
   const range = $("fwCountriesRange");

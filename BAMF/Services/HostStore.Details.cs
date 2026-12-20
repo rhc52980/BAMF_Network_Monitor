@@ -179,17 +179,11 @@ public partial class HostStore
             .OrderBy(h => h.Subnet, StringComparer.Ordinal).ThenBy(h => h.Ip, StringComparer.Ordinal).ToList();
         var labels = hosts.Where(h => details.ContainsKey(h.Id)).SelectMany(h => details[h.Id].Custom.Select(c => c.Label))
             .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(l => l, StringComparer.OrdinalIgnoreCase).ToList();
-        static string Cell(string? s)
-        {
-            s ??= "";
-            if (s.Length > 0 && "=+-@\t\r".Contains(s[0])) s = "'" + s;
-            return s.IndexOfAny(new[] { ',', '"', '\r', '\n' }) >= 0 ? "\"" + s.Replace("\"", "\"\"") + "\"" : s;
-        }
         var sb = new System.Text.StringBuilder();
         var head = new List<string> { "Name", "IP address", "MAC address", "Network", "Online", "Make", "Model", "Serial number", "Firmware", "Purchased",
             "Bought from", "Warranty until", "Power (W)", "Address type", "Tags", "Note", "HW specs saved" };
         head.AddRange(labels);
-        sb.Append(string.Join(",", head.Select(Cell))).Append("\r\n");
+        sb.Append(string.Join(",", head.Select(CsvText.Cell))).Append("\r\n");
         foreach (var h in hosts)
         {
             details.TryGetValue(h.Id, out var d);
@@ -198,7 +192,7 @@ public partial class HostStore
                 d?.Purchased ?? "", d?.BoughtFrom ?? "", d?.Warranty ?? "", d?.Watts?.ToString("0.#", CultureInfo.InvariantCulture) ?? "", d?.Address ?? "",
                 tags.TryGetValue(h.Id, out var tg) ? string.Join("; ", tg) : "", h.Note, d?.Updated ?? "" };
             foreach (var l in labels) row.Add(d?.Custom.FirstOrDefault(c => string.Equals(c.Label, l, StringComparison.OrdinalIgnoreCase))?.Value ?? "");
-            sb.Append(string.Join(",", row.Select(Cell))).Append("\r\n");
+            sb.Append(string.Join(",", row.Select(CsvText.Cell))).Append("\r\n");
         }
         return sb.ToString();
     }

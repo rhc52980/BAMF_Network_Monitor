@@ -30,7 +30,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;"
 // ---- the markup lines up with the scripts
 
 test("every element the countries code reaches for is on the page", () => {
-  const card = take(activity, "function renderFwCountriesCard(") + take(activity, "async function loadFwCountries(");
+  const card = take(activity, "function renderFwCountriesCard(") + take(activity, "function fwCountriesExportLink(") + take(activity, "async function loadFwCountries(");
   for (const id of new Set([...card.matchAll(/\$\("(fwCountries[A-Za-z]*)"\)/g)].map(m => m[1]))) assert.ok(html.includes(`id="${id}"`), `$("${id}") has no element`);
   const set = take(settings, "function renderFwCountries(") + take(settings, "function renderFwCountryLimits(") + settings.slice(settings.indexOf('$("fwCountries").onclick'), settings.indexOf('$("fwTest").onclick'));
   const used = new Set([...set.matchAll(/\$\("(fw(?:Countr|Cty)[A-Za-z]*)"\)/g)].map(m => m[1]));
@@ -63,7 +63,7 @@ function card(d) {
   const ranges = [1, 7, 30].map(n => ({ dataset: { days: String(n) }, pressed: null, setAttribute(k, v) { this.pressed = v; } }));
   const ctx = vm.createContext({ $: id => els[id], esc, fmtAgo: () => "2 minutes ago", jumpToHost: () => {}, fwCountriesCache: d,
     document: { createElement: () => ({ style: {}, className: "", innerHTML: "" }) } });
-  vm.runInContext(fmtBytesLine + ";\n" + take(activity, "function renderFwCountriesCard(") + ";globalThis.go = renderFwCountriesCard;", ctx);
+  vm.runInContext(fmtBytesLine + ";\n" + take(activity, "function renderFwCountriesCard(") + ";\n" + take(activity, "function fwCountriesExportLink(") + ";globalThis.go = renderFwCountriesCard;", ctx);
   ctx.go();
   return { els, ranges };
 }
@@ -269,4 +269,24 @@ test("each upload control posts its own setting, and a limit that isn't a whole 
     assert.equal(ctx.mb("x"), want, JSON.stringify(typed));
     if (want === null) assert.match(ctx.said, /whole number of megabytes, from 1 to 100,000/);
   }
+});
+
+// ---- the CSV download
+
+test("the download link is on the card, hidden until there is something in it, and says what it downloads", () => {
+  assert.match(html, /<a class="toggle" href="\/api\/firewalls\/countries\/export\?days=1" id="fwCountriesExport" download hidden>Download today as CSV<\/a>/);
+  assert.ok(html.indexOf('id="fwCountriesNote"') < html.indexOf('id="fwCountriesExport"') && html.indexOf('id="fwCountriesExport"') < html.indexOf('id="alertsCard"'));
+});
+
+test("the link follows the range the buttons are on, and is offered only when the range has rows", () => {
+  const today = card(data()).els.fwCountriesExport;
+  assert.equal(today.hidden, false);
+  assert.equal(today.href, "/api/firewalls/countries/export?days=1");
+  assert.equal(today.textContent, "Download today as CSV");
+  const week = card(data({ days: 7, daysKept: 7 })).els.fwCountriesExport;
+  assert.equal(week.href, "/api/firewalls/countries/export?days=7");
+  assert.equal(week.textContent, "Download the last 7 days as CSV");
+  assert.equal(card(data({ days: 30 })).els.fwCountriesExport.href, "/api/firewalls/countries/export?days=30");
+  assert.equal(card(data({ rows: [], count: 0, up: 0, down: 0 })).els.fwCountriesExport.hidden, true);   // nothing to download, nothing offered
+  assert.equal(card(data({ at: null, rows: [], count: 0 })).els.fwCountriesExport.hidden, true);          // still waiting for the first read
 });
