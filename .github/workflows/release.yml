@@ -168,8 +168,10 @@ jobs:
           case "${{ matrix.rid }}" in
             linux-musl-*)
               # Alpine and OpenWrt run neither systemd nor bash by default, which the service file and the backup script
-              # both need. BAMF backs itself up every night, so there is nothing to give up.
-              chmod +x "stage/$NAME/BAMF"
+              # both need. BAMF backs itself up every night, so there is nothing to give up. What OpenWrt gets instead is an
+              # installer written for it: the packages, the start-up script, and the networks of the router it is on.
+              cp BAMF/openwrt/install.sh "stage/$NAME/install.sh"
+              chmod +x "stage/$NAME/BAMF" "stage/$NAME/install.sh"
               ;;
             linux-*)
               cp BAMF/linux/bamf.service BAMF/linux/bamf-backup.* "stage/$NAME/"
