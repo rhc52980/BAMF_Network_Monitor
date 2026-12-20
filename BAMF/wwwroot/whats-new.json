@@ -2,6 +2,16 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.64.0",
+      "date": "2026-12-20",
+      "items": [
+        "BAMF now has a download for a Raspberry Pi and other 64-bit ARM boards (linux-arm64), next to the Windows and Linux x64 ones. It needs a 64-bit operating system and libpcap0.8 for the traffic monitor.",
+        "And one for OpenWrt and Alpine on 64-bit ARM (linux-musl-arm64): BAMF can run on the router itself and see every network it is on. Its install.sh checks the router and the space, installs what BAMF needs, sets it to start at boot, and scans the router's own networks. Update it by running a newer download's install.sh; your database and settings are kept.",
+        "It needs about 300 MB of storage (a router's own flash is often too small: use a USB drive, SD card or extra partition) and about 150 MB of memory. If the traffic views look empty on a router with hardware flow offloading, switch off the hardware option.",
+        "So far the OpenWrt download has run on an OpenWrt 25.12 virtual machine, not yet on a router. If you try it, tell me how it goes."
+      ]
+    },
+    {
       "version": "2.63.0",
       "date": "2026-12-20",
       "items": [
