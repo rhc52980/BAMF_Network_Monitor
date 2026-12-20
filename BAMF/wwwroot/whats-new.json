@@ -2,6 +2,15 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.62.0",
+      "date": "2026-12-20",
+      "items": [
+        "Firewalla country watch: Download as CSV, under the Countries card on Activity. It saves what the card is showing (today, 7 or 30 days) for a spreadsheet: a row for each device, country and day, with the bytes sent and received as plain numbers you can add up.",
+        "It has the same countries and devices as the card, with nothing you left out, and every row rather than the busiest few. A name that a spreadsheet could read as a formula gets a quote in front of it, as in the device-details download.",
+        "Nothing to switch on: the button appears when the range you are looking at has something in it."
+      ]
+    },
+    {
       "version": "2.61.0",
       "date": "2026-12-20",
       "items": [
