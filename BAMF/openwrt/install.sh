@@ -22,8 +22,8 @@ set -eu
 APP_DIR="/opt/bamf"
 PORT=8840
 PKGS="libstdcpp6 libopenssl3 libpcap1 ca-bundle"
-NEED_KB=300000          # the program is 110 MB; the database and nightly backups grow
-IN_PLACE_KB=100000
+NEED_KB=307200          # the program is 110 MB; the database and nightly backups grow
+IN_PLACE_KB=102400
 INIT="/etc/init.d/bamf"
 DIR_GIVEN=0
 DO_START=1
