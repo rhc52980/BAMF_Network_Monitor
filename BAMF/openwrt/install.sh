@@ -152,8 +152,12 @@ fi
 
 # ---- the program ----------------------------------------------------------------------------------------------------------
 
-FRESH=1
-if [ -f "$APP_DIR/bamf.db" ] || [ -f "$APP_DIR/appsettings.json" ]; then FRESH=0; fi
+# A fresh install is one that has never run (no database) and whose networks are still the shipped ones, so that
+# the router's own can be put in. An install that has run, or whose list you have edited, is left as it is.
+FRESH=0
+if [ ! -f "$APP_DIR/bamf.db" ]; then
+    if [ ! -f "$APP_DIR/appsettings.json" ] || grep -q '"Subnets": *\[ *"192\.168\.1\.0/24", *"192\.168\.2\.0/24" *\]' "$APP_DIR/appsettings.json"; then FRESH=1; fi
+fi
 
 if [ -x "$INIT" ]; then
     say "Stopping the running BAMF"
