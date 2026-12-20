@@ -57,17 +57,22 @@ test("every control has a visible label or an accessible name", () => {
 const destCode = activity.slice(activity.indexOf("// ---- where it went"), activity.indexOf("// The download is a row"));
 
 function card(d, fetchStub = async () => { throw new Error("no fetch expected"); }) {
+  // Every pretend fetch is remembered, so a test can wait for them to finish instead of guessing how long that takes.
+  const pending = [];
+  const tracked = (...a) => { let p; try { p = Promise.resolve(fetchStub(...a)); } catch (e) { p = Promise.reject(e); } pending.push(p.catch(() => {})); return p; };
   const els = new Proxy({}, { get(t, id) {
     return t[id] ??= id === "fwCountriesBody"
       ? { id, children: [], _html: "", get innerHTML() { return this._html; }, set innerHTML(v) { this._html = v; this.children = []; }, appendChild(r) { this.children.push(r); } }
       : { id, hidden: false, textContent: "", querySelectorAll: () => id === "fwCountriesRange" ? ranges : [] };
   } });
   const ranges = [1, 7, 30].map(n => ({ dataset: { days: String(n) }, pressed: null, setAttribute(k, v) { this.pressed = v; } }));
-  const ctx = vm.createContext({ $: id => els[id], esc, fmtAgo: () => "2 minutes ago", jumpToHost: () => {}, fwCountriesCache: d, fetch: fetchStub, Date,
+  const ctx = vm.createContext({ $: id => els[id], esc, fmtAgo: () => "2 minutes ago", jumpToHost: () => {}, fwCountriesCache: d, fetch: tracked, Date,
     document: { createElement: () => ({ style: {}, className: "", innerHTML: "" }) } });
   vm.runInContext(fmtBytesLine + ";\n" + destCode + ";\n" + take(activity, "function renderFwCountriesCard(") + ";\n" + take(activity, "function fwCountriesExportLink(") + ";globalThis.go = renderFwCountriesCard;", ctx);
   ctx.go();
-  return { els, ranges, ctx };
+  // Done when every fetch has answered and what followed it (reading the answer, drawing the card) has run.
+  const done = async () => { for (let i = 0; i < 5; i++) { await Promise.all(pending); await new Promise(r => setImmediate(r)); } };
+  return { els, ranges, ctx, done };
 }
 const row = (extra = {}) => ({ mac: "AA:BB:CC:00:00:01", hostId: 7, name: "Lounge TV", ip: "192.168.30.11", region: "CN", country: "China (CN)", down: 1_000, up: 4_200_000, ...extra });
 const data = (extra = {}) => ({ enabled: true, days: 1, regions: ["CN", "RU"], at: "2026-12-19T12:00:00Z", daysKept: 1, count: 1, down: 1_000, up: 4_200_000, rows: [row()], ...extra });
@@ -332,7 +337,7 @@ test("pressing it asks for that device, country and span, shows it is asking, an
   click(destBlock(c));
   assert.equal(asked, "/api/firewalls/countries/destinations?mac=AA%3ABB%3ACC%3A00%3A00%3A01&region=CN&days=1");
   assert.match(destBlock(c).innerHTML, /disabled>Asking Firewalla\u2026<\/button><div class="fwt-dest-body" aria-live="polite"><div class="watch-note">Asking Firewalla\u2026<\/div>/);
-  await new Promise(r => setTimeout(r, 20));
+  await c.done();
   const out = destBlock(c).innerHTML;
   assert.match(out, /aria-expanded="true"[^>]*>Hide<\/button>/);
   assert.match(out, /Today: 11 connections to 2 places, 8\.9 kB sent, 1\.1 kB received\. <b>4 blocked<\/b>, 7 allowed\./);
@@ -345,16 +350,16 @@ test("pressing it asks for that device, country and span, shows it is asking, an
 test("a card showing a longer range asks for yesterday and today and says so", async () => {
   let asked = "";
   const c = card(data({ days: 7, daysKept: 7 }), async u => { asked = u; return { ok: true, json: async () => dest({ days: 2 }) }; });
-  click(destBlock(c)); await settle();
+  click(destBlock(c));
   assert.match(asked, /&days=2$/);
-  await new Promise(r => setTimeout(r, 20));
+  await c.done();
   assert.match(destBlock(c).innerHTML, /Yesterday and today: 11 connections/);
 });
 
 test("pressing Hide closes it, and opening it again within five minutes doesn't ask again", async () => {
   let n = 0;
   const c = card(data(), async () => { n++; return { ok: true, json: async () => dest() }; });
-  click(destBlock(c)); await new Promise(r => setTimeout(r, 20));
+  click(destBlock(c)); await c.done();
   assert.equal(n, 1);
   click(destBlock(c));                                                                // Hide
   assert.doesNotMatch(destBlock(c).innerHTML, /fwt-dest-body/);
@@ -366,7 +371,7 @@ test("pressing Hide closes it, and opening it again within five minutes doesn't 
 
 test("nothing blocked says so, a stopped read says it only has the newest, and a long list says how many it left out", async () => {
   const c = card(data(), answer(dest({ blocked: 0, truncated: true, scanned: 3000, count: 60, rows: dest().rows.map(r => ({ ...r, blocked: 0 })) })));
-  click(destBlock(c)); await new Promise(r => setTimeout(r, 20));
+  click(destBlock(c)); await c.done();
   const out = destBlock(c).innerHTML;
   assert.match(out, /None blocked\./);
   assert.match(out, /Only the newest 3,000 flows were read; older ones aren't here\./);
@@ -376,29 +381,29 @@ test("nothing blocked says so, a stopped read says it only has the newest, and a
 
 test("when nothing was found it says why, and when Firewalla ignored the filter it says that", async () => {
   const none = card(data(), answer(dest({ matched: 0, scanned: 0, rows: [], count: 0, up: 0, down: 0, connections: 0, blocked: 0 })));
-  click(destBlock(none)); await new Promise(r => setTimeout(r, 20));
+  click(destBlock(none)); await none.done();
   assert.match(destBlock(none).innerHTML, /Firewalla has no flows from Lounge TV to China \(CN\) today\. It may keep less history than that\./);
   const odd = card(data(), answer(dest({ matched: 0, scanned: 500, rows: [], count: 0 })));
-  click(destBlock(odd)); await new Promise(r => setTimeout(r, 20));
+  click(destBlock(odd)); await odd.done();
   assert.match(destBlock(odd).innerHTML, /Firewalla sent 500 flows, but none were Lounge TV's to China \(CN\), so it may not filter flows this way\. Tell the developer\./);
 });
 
 test("a failure is said in plain words with a way to try again, and trying again asks again", async () => {
   let n = 0;
   const c = card(data(), async () => { n++; return n === 1 ? { ok: false, json: async () => ({ error: "Firewalla refused that token." }) } : { ok: true, json: async () => dest() }; });
-  click(destBlock(c)); await new Promise(r => setTimeout(r, 20));
+  click(destBlock(c)); await c.done();
   assert.match(destBlock(c).innerHTML, /Firewalla refused that token\. <button type="button" class="toggle" data-act="retry">Try again<\/button>/);
-  click(destBlock(c), "retry"); await new Promise(r => setTimeout(r, 20));
+  click(destBlock(c), "retry"); await c.done();
   assert.equal(n, 2);
   assert.match(destBlock(c).innerHTML, /Today: 11 connections/);
   const gone = card(data(), async () => { throw new Error("offline"); });
-  click(destBlock(gone)); await new Promise(r => setTimeout(r, 20));
+  click(destBlock(gone)); await gone.done();
   assert.match(destBlock(gone).innerHTML, /Couldn&#39;t reach BAMF\. Check that it is running and try again\./);
 });
 
 test("a place's name is escaped, an address-only place shows the address, and the card redrawing keeps what is open", async () => {
   const c = card(data(), answer(dest({ rows: [{ host: "<img src=x onerror=alert(1)>", ip: "1.1.1.1", port: 80, protocol: "tcp", up: 1, down: 1, connections: 1, blocked: 0 }, { host: "", ip: "198.51.100.7", port: 22, protocol: "tcp", up: 1, down: 1, connections: 1, blocked: 1 }], count: 2 })));
-  click(destBlock(c)); await new Promise(r => setTimeout(r, 20));
+  click(destBlock(c)); await c.done();
   const out = destBlock(c).innerHTML;
   assert.doesNotMatch(out, /<img/);
   assert.match(out, /<span class="nm" title="198\.51\.100\.7">198\.51\.100\.7<small>:22 TCP<\/small><\/span>/);
