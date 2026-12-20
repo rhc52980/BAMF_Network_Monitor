@@ -4899,7 +4899,20 @@ happens afterwards. **Leave out** takes devices, or every device with a tag, out
 they are still read, so taking one off the list later doesn't raise a flood. Switch **Watch countries**
 off, or remove Firewalla, and everything it kept is forgotten; switch it on again and it starts by learning.
 Traffic Firewalla blocked is counted if Firewalla lists it as a flow, and BAMF can't tell the two apart.
-Two alerts BAMF doesn't have yet, an upload threshold and a departure from a device's usual, are planned.
+
+Two more alerts, each with its own switch and off until you switch it on, watch how much a device **sends**
+to a watched country. Each is sent once for a device, a country and a day, names the device and how much it
+sent so far that day, and is kept with the device like the first-contact one. A read that finds several makes
+one alert that lists them, and devices you left out never raise either.
+
+**Alert on a large upload** compares a device's upload for the day with a limit in megabytes: 100 MB unless
+you change it, with lower limits for a single device or for every device with a tag (a few MB suits a
+smart-home hub that sends almost nothing). A device's own limit wins; otherwise the lowest limit among its
+tags applies. **Alert on more than usual** fires when a device has sent a country more than three times its
+biggest day of the past fourteen, and at least 1 MB. It stays quiet for the first seven days of totals while
+there is something to learn from, and for a device with no recent days to compare with (a first contact is the
+other alert's business). A device that trips both is one alert, the upload one. Both use the daily totals
+already kept, so neither asks Firewalla for anything more.
 
 BAMF asks every five minutes by default (one, five or fifteen), because Firewalla names no
 rate limit; after a failure it waits a whole interval before trying again, and a read that fails

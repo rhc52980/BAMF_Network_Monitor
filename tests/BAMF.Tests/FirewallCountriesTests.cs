@@ -13,19 +13,19 @@ namespace BAMF.Tests;
 [Collection("Endpoints")]
 public class FirewallCountriesTests
 {
-    private const string Token = "TOP-SECRET-TOKEN-123";
-    private const string Local = "192.168.30.0/24";
-    private const string Tv = "AA:BB:CC:00:00:01", Laptop = "AA:BB:CC:00:00:02", Camera = "AA:BB:CC:00:00:03";
-    private static readonly DateTime Noon = new(2026, 12, 19, 12, 0, 0);
+    internal const string Token = "TOP-SECRET-TOKEN-123";
+    internal const string Local = "192.168.30.0/24";
+    internal const string Tv = "AA:BB:CC:00:00:01", Laptop = "AA:BB:CC:00:00:02", Camera = "AA:BB:CC:00:00:03";
+    internal static readonly DateTime Noon = new(2026, 12, 19, 12, 0, 0);
 
-    private static long Epoch(DateTime t) => new DateTimeOffset(t).ToUnixTimeSeconds();
+    internal static long Epoch(DateTime t) => new DateTimeOffset(t).ToUnixTimeSeconds();
 
-    private static string Row(string mac, string region, long down, long up, string name = "", string ip = "") =>
+    internal static string Row(string mac, string region, long down, long up, string name = "", string ip = "") =>
         "{\"country\":\"" + region + "\",\"region\":\"" + region + "\",\"total\":" + (down + up) + ",\"download\":" + down + ",\"upload\":" + up +
         ",\"count\":9,\"device\":{\"id\":\"" + mac + "\",\"ip\":\"" + ip + "\",\"name\":\"" + name + "\",\"deviceType\":\"\"}}";
 
     /// <summary>Plays Firewalla's flow list. The test says what each window holds: today, yesterday, or the learning week.</summary>
-    private sealed class Fake
+    internal sealed class Fake
     {
         public readonly List<(long From, long To, string Query, string Path)> Asked = new();
         public List<string> Today = new(), Yesterday = new(), Week = new();
@@ -48,7 +48,7 @@ public class FirewallCountriesTests
         public int WeekReads => Asked.Count(a => a.From < Epoch(Day.AddDays(-2)));
     }
 
-    private static async Task<(HttpClient C, Fake F, HostStore Store, NetworkGear Gear, FirewallaGear G)> Ready(BamfApp app, Fake? fake = null, bool first = true, string[]? list = null, bool on = true)
+    internal static async Task<(HttpClient C, Fake F, HostStore Store, NetworkGear Gear, FirewallaGear G)> Ready(BamfApp app, Fake? fake = null, bool first = true, string[]? list = null, bool on = true)
     {
         var c = app.Client();
         var f = fake ?? new Fake();
@@ -67,7 +67,7 @@ public class FirewallCountriesTests
         return (c, f, store, gear, g);
     }
 
-    private static async Task Again(NetworkGear gear, FirewallaGear g) { g.Reset(); await gear.Refresh(true, default); }
+    internal static async Task Again(NetworkGear gear, FirewallaGear g) { g.Reset(); await gear.Refresh(true, default); }
 
     private static (long Down, long Up) Of(HostStore s, string mac, string region = "CN", int days = 1)
     {

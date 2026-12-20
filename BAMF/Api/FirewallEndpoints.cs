@@ -118,6 +118,17 @@ internal static class FirewallEndpoints
                     countries = firewalla.Countries,
                     countryList = firewalla.CountryList,
                     countryFirst = gear.CountryFirstOn(firewalla.Id),
+                    countryLimit = gear.CountryLimitOn(firewalla.Id),
+                    countryLimitMb = gear.CountryLimitMb(firewalla.Id),
+                    countryLimitDefault = NetworkGear.DefaultLimitMb,
+                    countryLimits = gear.CountryLimitRules(firewalla.Id).Select(r => new
+                    {
+                        kind = r.Kind, key = r.Key, mb = r.Mb,
+                        name = r.Kind == "device" && hostsByMac.TryGetValue(r.Key.ToUpperInvariant(), out var lh) ? HostLabel(lh, routerNames) : r.Key,
+                    }).ToList(),
+                    countryUsual = gear.CountryUsualOn(firewalla.Id),
+                    countryUsualQuietDays = NetworkGear.UsualQuietDays,
+                    countryTrackedDays = TrackedDays(store.FirstCountryDay(firewalla.Id), gear.Today()),
                     countryExcludedDevices = (store.GetSetting(firewalla.Id + "CountryExcludedMacs") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                         .Select(m => m.ToUpperInvariant()).Select(m => new { mac = m, name = hostsByMac.TryGetValue(m, out var eh) ? HostLabel(eh, routerNames) : m }).ToList(),
                     countryExcludedTags = (store.GetSetting(firewalla.Id + "CountryExcludedTags") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList(),
@@ -178,7 +189,7 @@ internal static class FirewallEndpoints
                 foreach (var key in new[] { "firewallaUrl", "firewallaToken", "firewallaMinutes", "gearThreatMark:firewalla" }) store.SetSetting(key, "");
                 store.SetSetting("firewallaOn", "false"); store.SetSetting("firewallaAlarms", "false"); store.SetSetting("firewallaNames", "false"); store.SetSetting("firewallaTotals", "false"); store.SetSetting("firewallaTotalsHistory", "false");
                 gear.TakeBackNames(firewalla.Id); gear.TakeBackTotals(firewalla.Id); gear.TakeBackCountries(firewalla.Id);
-                foreach (var key in new[] { "firewallaCountryList", "firewallaCountryFirst", "firewallaCountryExcludedMacs", "firewallaCountryExcludedTags" }) store.SetSetting(key, "");
+                foreach (var key in new[] { "firewallaCountryList", "firewallaCountryFirst", "firewallaCountryExcludedMacs", "firewallaCountryExcludedTags", "firewallaCountryLimit", "firewallaCountryLimitMb", "firewallaCountryLimits", "firewallaCountryUsual" }) store.SetSetting(key, "");
                 store.SetSetting("firewallaCountries", "false");
                 store.ClearTotalsHistory(firewalla.Id);                  // removing a firewall forgets what it said, days included
                 firewalla.Reset(); gear.ForgetSource(firewalla.Id);
@@ -262,6 +273,37 @@ internal static class FirewallEndpoints
                 if (!before.SequenceEqual(regions)) changed = true;
             }
             if (body.CountryFirst is { } first) store.SetSetting("firewallaCountryFirst", first ? "true" : "false");
+            if (body.CountryLimit is { } limitOn) store.SetSetting("firewallaCountryLimit", limitOn ? "true" : "false");
+            if (body.CountryUsual is { } usualOn) store.SetSetting("firewallaCountryUsual", usualOn ? "true" : "false");
+            if (body.CountryLimitMb is { } limitMb)
+            {
+                if (limitMb < 1 || limitMb > NetworkGear.MostLimitMb) return Results.BadRequest(new { error = $"The limit has to be between 1 and {NetworkGear.MostLimitMb:N0} MB." });
+                store.SetSetting("firewallaCountryLimitMb", limitMb.ToString());
+            }
+            if (body.CountryLimits is { } limitRules)
+            {
+                var clean = new List<NetworkGear.CountryLimitRule>();
+                foreach (var rule in limitRules)
+                {
+                    var kind = (rule.Kind ?? "").Trim().ToLowerInvariant();
+                    var key = (rule.Key ?? "").Trim();
+                    if (rule.Mb is not { } mb || mb < 1 || mb > NetworkGear.MostLimitMb) return Results.BadRequest(new { error = $"A limit has to be between 1 and {NetworkGear.MostLimitMb:N0} MB." });
+                    if (kind == "device")
+                    {
+                        key = key.ToUpperInvariant();
+                        if (!System.Text.RegularExpressions.Regex.IsMatch(key, "^[0-9A-F]{2}(:[0-9A-F]{2}){5}$")) return Results.BadRequest(new { error = "That isn't a device BAMF can set a limit for." });
+                    }
+                    else if (kind == "tag")
+                    {
+                        if (key == "" || key.Length > HostStore.MaxTagLength || key.Contains(',')) return Results.BadRequest(new { error = "That isn't a tag." });
+                    }
+                    else return Results.BadRequest(new { error = "A limit is for a device or a tag." });
+                    clean.RemoveAll(r => r.Kind == kind && string.Equals(r.Key, key, StringComparison.OrdinalIgnoreCase));   // the same device or tag twice: the last one counts
+                    clean.Add(new NetworkGear.CountryLimitRule(kind, key, mb));
+                }
+                if (clean.Count > NetworkGear.MostLimitRules) return Results.BadRequest(new { error = $"Set at most {NetworkGear.MostLimitRules} different limits; a tag covers a group." });
+                gear.SetCountryLimitRules(firewalla.Id, clean);
+            }
             if (body.ExcludeMacs is { } macs)
             {
                 var clean = new List<string>();
@@ -316,6 +358,10 @@ internal static class FirewallEndpoints
     }
 
     private const int MostTotals = 25, MostExcluded = 100;
+
+    /// <summary>How many days BAMF has been keeping country totals, counting from the first row to today.</summary>
+    private static int TrackedDays(string? firstDay, string today) =>
+        firstDay is null ? 0 : Math.Max(0, (DateTime.ParseExact(today, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) - DateTime.ParseExact(firstDay, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)).Days);
 
     private static object CountriesJson(HostStore store, NetworkGear gear, FirewallaGear firewalla, int days)
     {
@@ -518,5 +564,6 @@ internal static class FirewallEndpoints
     }
 }
 
-internal sealed record FirewallRequest(string? Id, bool? On, string? Url, string? Token, int? Minutes, bool? Remove, bool? Alarms = null, string? Key = null, string? Secret = null, bool? Verify = null, bool? Names = null, bool? Totals = null, bool? TotalsHistory = null, bool? Countries = null, string[]? CountryList = null, bool? CountryFirst = null, string[]? ExcludeMacs = null, string[]? ExcludeTags = null);
+internal sealed record FirewallRequest(string? Id, bool? On, string? Url, string? Token, int? Minutes, bool? Remove, bool? Alarms = null, string? Key = null, string? Secret = null, bool? Verify = null, bool? Names = null, bool? Totals = null, bool? TotalsHistory = null, bool? Countries = null, string[]? CountryList = null, bool? CountryFirst = null, string[]? ExcludeMacs = null, string[]? ExcludeTags = null, bool? CountryLimit = null, int? CountryLimitMb = null, FirewallLimitRule[]? CountryLimits = null, bool? CountryUsual = null);
+internal sealed record FirewallLimitRule(string? Kind, string? Key, int? Mb);
 internal sealed record FirewallTestRequest(string? Id, string? Url, string? Token, string? Key = null, string? Secret = null, bool? Verify = null);

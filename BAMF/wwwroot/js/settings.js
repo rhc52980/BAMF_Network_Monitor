@@ -3082,6 +3082,7 @@ function renderFwCountries(f, src) {
   if (document.activeElement !== $("fwCtyList")) $("fwCtyList").value = list.join(", ");
   setToggleState($("fwCtyFirst"), !!src.countryFirst);
   $("fwCtyFirstStatus").textContent = !src.countryFirst ? "Off." : !on ? "On, but waiting: switch on Watch countries above." : !list.length ? "On, but waiting: add a country above." : "On.";
+  renderFwCountryLimits(src, on, list, why);
   const mine = new Set(left.map(d => d.mac));
   const seen = new Set();
   const devs = (typeof hosts !== "undefined" ? hosts : []).filter(h => h.mac && !mine.has(h.mac.toUpperCase()) && !seen.has(h.mac.toUpperCase()) && seen.add(h.mac.toUpperCase()))
@@ -3097,6 +3098,33 @@ function renderFwCountries(f, src) {
       leftTags.map(t => `<button type="button" class="chip-btn" data-tag="${esc(t)}" title="Count devices with this tag again" aria-label="Count devices tagged ${esc(t)} again">tag: ${esc(t)} \u00d7</button>`).join("")
     : `<span class="set-hint">Nothing is left out: every device counts.</span>`;
   for (const b of $("fwCtyLeft").querySelectorAll("button")) b.disabled = !on;
+}
+// The two upload alerts and the limits behind the first one. Like the rest of the country settings they wait for the Watch countries switch.
+function renderFwCountryLimits(src, on, list, why) {
+  const rules = src.countryLimits || [], global = src.countryLimitMb || src.countryLimitDefault || 100;
+  const waiting = !on ? "waiting: switch on Watch countries above." : !list.length ? "waiting: add a country above." : "";
+  setToggleState($("fwCtyLimit"), !!src.countryLimit);
+  $("fwCtyLimitStatus").textContent = !src.countryLimit ? "Off." : waiting ? "On, but " + waiting :
+    `On. ${global} MB a day${rules.length ? ", or less for " + (rules.length === 1 ? "1 device or tag" : rules.length + " devices and tags") : ""}.`;
+  setToggleState($("fwCtyUsual"), !!src.countryUsual);
+  const quiet = src.countryUsualQuietDays || 7, tracked = src.countryTrackedDays || 0;
+  $("fwCtyUsualStatus").textContent = !src.countryUsual ? "Off." : waiting ? "On, but " + waiting :
+    tracked < quiet ? `On. Learning what is usual: ${tracked} of ${quiet} days so far, so no alerts yet.` : "On.";
+  if (document.activeElement !== $("fwCtyLimitMb")) $("fwCtyLimitMb").value = global;
+  const hasRule = (kind, key) => rules.some(r => r.kind === kind && r.key.toLowerCase() === key.toLowerCase());
+  const seen = new Set();
+  const devs = (typeof hosts !== "undefined" ? hosts : []).filter(h => h.mac && !hasRule("device", h.mac) && !seen.has(h.mac.toUpperCase()) && seen.add(h.mac.toUpperCase()))
+    .sort((a, b) => fwCtyLabel(a).localeCompare(fwCtyLabel(b)));
+  $("fwCtyRuleDevice").innerHTML = devs.length ? devs.map(h => `<option value="${esc(h.mac.toUpperCase())}">${esc(fwCtyLabel(h))}</option>`).join("") : `<option value="">No more devices</option>`;
+  const tags = (src.tags || []).filter(t => !hasRule("tag", t));
+  $("fwCtyRuleTag").innerHTML = tags.length ? tags.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join("") : `<option value="">${(src.tags || []).length ? "No more tags" : "No tags yet"}</option>`;
+  for (const id of ["fwCtyLimit", "fwCtyUsual", "fwCtyLimitMb", "fwCtyLimitSave", "fwCtyRuleDevice", "fwCtyRuleTag", "fwCtyRuleMb"]) { $(id).disabled = !on; $(id).title = why; }
+  $("fwCtyRuleDevAdd").disabled = !on || !devs.length; $("fwCtyRuleDevAdd").title = why;
+  $("fwCtyRuleTagAdd").disabled = !on || !tags.length; $("fwCtyRuleTagAdd").title = why;
+  $("fwCtyRules").innerHTML = rules.length
+    ? rules.map(r => `<button type="button" class="chip-btn" data-kind="${esc(r.kind)}" data-key="${esc(r.key)}" title="Use the limit for every device again" aria-label="Remove the ${r.mb} MB limit for ${esc(r.kind === "tag" ? "tag " + r.name : r.name)}">${r.kind === "tag" ? "tag: " : ""}${esc(r.name)} \u00b7 ${r.mb} MB \u00d7</button>`).join("")
+    : `<span class="set-hint">No lower limits: every device has the one above.</span>`;
+  for (const b of $("fwCtyRules").querySelectorAll("button")) b.disabled = !on;
 }
 function renderOpnsense(f, src) {
   setToggleState($("opnOn"), !!src.on);
@@ -3175,6 +3203,32 @@ $("fwCtyList").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); f
 $("fwCtyFirst").onclick = () => {
   const on = !fwHas("firewalla", "countryFirst");
   postFirewalls("/api/settings/firewalls", { id: "firewalla", countryFirst: on }, "", on ? "You'll be alerted when a device first talks to a watched country" : "First-contact alert switched off");
+};
+$("fwCtyLimit").onclick = () => {
+  const on = !fwHas("firewalla", "countryLimit");
+  postFirewalls("/api/settings/firewalls", { id: "firewalla", countryLimit: on }, "", on ? "You'll be alerted when a device sends a watched country over its limit" : "Upload alert switched off");
+};
+$("fwCtyUsual").onclick = () => {
+  const on = !fwHas("firewalla", "countryUsual");
+  postFirewalls("/api/settings/firewalls", { id: "firewalla", countryUsual: on }, "", on ? "You'll be alerted when a device sends far more than usual" : "More-than-usual alert switched off");
+};
+// A limit is a whole number of megabytes; anything else is said at once, beside the box, instead of being sent.
+const fwCtyMb = (id) => { const raw = $(id).value.trim(), n = Number(raw); if (raw === "" || !Number.isInteger(n) || n < 1 || n > 100000) { toast("Type a whole number of megabytes, from 1 to 100,000"); $(id).focus(); return null; } return n; };
+const fwCtySaveLimit = () => { const mb = fwCtyMb("fwCtyLimitMb"); if (mb) postFirewalls("/api/settings/firewalls", { id: "firewalla", countryLimitMb: mb }, "", "Limit saved"); };
+$("fwCtyLimitSave").onclick = fwCtySaveLimit;
+$("fwCtyLimitMb").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); fwCtySaveLimit(); } };
+const fwCtyRuleAdd = (kind, key) => {
+  if (!key) return;
+  const mb = fwCtyMb("fwCtyRuleMb"); if (!mb) return;
+  const rules = (fwCtySource().countryLimits || []).map(r => ({ kind: r.kind, key: r.key, mb: r.mb }));
+  postFirewalls("/api/settings/firewalls", { id: "firewalla", countryLimits: [...rules, { kind, key, mb }] }, "", "Limit saved");
+};
+$("fwCtyRuleDevAdd").onclick = () => fwCtyRuleAdd("device", $("fwCtyRuleDevice").value);
+$("fwCtyRuleTagAdd").onclick = () => fwCtyRuleAdd("tag", $("fwCtyRuleTag").value);
+$("fwCtyRules").onclick = e => {
+  const b = e.target.closest("button"); if (!b) return;
+  const rules = (fwCtySource().countryLimits || []).filter(r => !(r.kind === b.dataset.kind && r.key === b.dataset.key)).map(r => ({ kind: r.kind, key: r.key, mb: r.mb }));
+  postFirewalls("/api/settings/firewalls", { id: "firewalla", countryLimits: rules }, "", "Limit removed");
 };
 const fwCtySource = () => (fwCache && fwCache.sources.find(s => s.id === "firewalla")) || {};
 $("fwCtyDevAdd").onclick = () => {
