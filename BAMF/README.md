@@ -4900,6 +4900,11 @@ they are still read, so taking one off the list later doesn't raise a flood. Swi
 off, or remove Firewalla, and everything it kept is forgotten; switch it on again and it starts by learning.
 Traffic Firewalla blocked is counted if Firewalla lists it as a flow, and BAMF can't tell the two apart.
 
+A device's **History** panel also draws its last 30 days to the watched countries: a bar for each day, sized by
+what it sent, with the countries and what went to each listed above it. A day nobody was reading is a dashed
+outline, not a bar, so a gap in the record isn't mistaken for a quiet day. It shows only for a device that has
+talked to one of them, and not for one you left out.
+
 **Download as CSV**, under the Countries card, saves what the card is showing (today, 7 or 30 days) for a
 spreadsheet: a row for each device, country and day, with the day, the device's name, address and MAC, the
 country, and the bytes sent and received as plain numbers so they can be added up. It has the same countries

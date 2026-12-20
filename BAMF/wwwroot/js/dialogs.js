@@ -82,6 +82,7 @@ async function openHistory(host) {
     try { timelineCache[host.id] = await (await fetch(`/api/hosts/${host.id}/timeline`)).json(); } catch { timelineCache[host.id] = []; }
     try { weekCache[host.id] = await (await fetch(`/api/hosts/${host.id}/traffic?days=7`)).json(); } catch { weekCache[host.id] = []; }
     try { fwDaysCache[host.id] = await (await fetch(`/api/hosts/${host.id}/bandwidth?days=14`)).json(); } catch { fwDaysCache[host.id] = null; }
+    try { fwCountryDaysCache[host.id] = await (await fetch(`/api/hosts/${host.id}/countries?days=30`)).json(); } catch { fwCountryDaysCache[host.id] = null; }
     try { presenceCache[host.id] = await (await fetch(`/api/hosts/${host.id}/presence?weeks=4`)).json(); } catch { presenceCache[host.id] = null; }
     render();
   }
