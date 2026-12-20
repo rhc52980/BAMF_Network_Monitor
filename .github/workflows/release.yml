@@ -1,4 +1,5 @@
-# Builds BAMF for Windows and Linux and attaches the results to the release.
+# Builds BAMF for Windows, Linux (x64, ARM64, and ARM64 on musl for Alpine and OpenWrt)
+# and attaches the results to the release.
 #
 # Triggered by pushing a version tag:
 #
@@ -41,8 +42,8 @@ jobs:
             exit 1
           fi
 
-  # The release is created here, once, before either build starts. When each
-  # build created it if it wasn't there yet, the two could look at the same
+  # The release is created here, once, before the builds start. When each
+  # build created it if it wasn't there yet, they could look at the same
   # moment, both find nothing and both create one, leaving two releases for
   # the same tag (v1.54.0 had one with the packages and an empty one marked
   # Latest). On a manual run there's no release, and this does nothing.
@@ -89,13 +90,21 @@ jobs:
     needs: release
     runs-on: ubuntu-latest
     strategy:
-      fail-fast: false   # one platform failing shouldn't hide the other's result
+      fail-fast: false   # one platform failing shouldn't hide the others' results
       matrix:
         include:
           - rid: win-x64
             archive: zip
           - rid: linux-x64
             archive: tar.gz
+          # A Raspberry Pi 3/4/5 on a 64-bit OS, or any other 64-bit ARM board. Cross-built here: nothing needs an ARM machine.
+          - rid: linux-arm64
+            archive: tar.gz
+          # 64-bit ARM on musl instead of glibc: Alpine, and OpenWrt on a 64-bit ARM router. Those systems carry no ICU
+          # library, which .NET looks for at start-up unless told not to, so this build is made without it.
+          - rid: linux-musl-arm64
+            archive: tar.gz
+            extra: -p:InvariantGlobalization=true
 
     steps:
       - uses: actions/checkout@v7
@@ -120,8 +129,29 @@ jobs:
             -c Release \
             -r ${{ matrix.rid }} \
             -p:PublishSingleFile=true \
+            ${{ matrix.extra }} \
             --self-contained true \
             -o out
+
+      # The two ARM builds are made on an x64 runner, so check that what came out is what the name says: the right
+      # processor, the right C library (a glibc build won't start on OpenWrt, nor a musl one on Debian), and the same
+      # for the SQLite library that sits beside it. A wrong one would otherwise only show up on someone's board.
+      - name: Check the binary matches the platform
+        if: startsWith(matrix.rid, 'linux-')
+        run: |
+          case "${{ matrix.rid }}" in
+            linux-x64)        want="x86-64";      loader="/lib64/ld-linux-x86-64.so.2" ;;
+            linux-arm64)      want="ARM aarch64"; loader="/lib/ld-linux-aarch64.so.1" ;;
+            linux-musl-arm64) want="ARM aarch64"; loader="/lib/ld-musl-aarch64.so.1" ;;
+            *) echo "::error::No expectation written for ${{ matrix.rid }}"; exit 1 ;;
+          esac
+          info=$(file -b out/BAMF)
+          lib=$(file -b out/libe_sqlite3.so)
+          echo "BAMF:            $info"
+          echo "libe_sqlite3.so: $lib"
+          echo "$info" | grep -q "$want"           || { echo "::error::BAMF isn't built for $want"; exit 1; }
+          echo "$info" | grep -qF "interpreter $loader" || { echo "::error::BAMF doesn't use the loader $loader"; exit 1; }
+          echo "$lib"  | grep -q "$want"           || { echo "::error::libe_sqlite3.so isn't built for $want"; exit 1; }
 
       # A user should get a runnable folder, not a pile of files: the binary,
       # the dashboard, the default config, and the docs. Everything goes inside
@@ -135,12 +165,20 @@ jobs:
           cp -r out/* "stage/$NAME/"
           cp BAMF/README.md "stage/$NAME/README.md"
           cp LICENSE "stage/$NAME/LICENSE"
-          if [ "${{ matrix.rid }}" = "linux-x64" ]; then
-            cp BAMF/linux/bamf.service BAMF/linux/bamf-backup.* "stage/$NAME/"
-            chmod +x "stage/$NAME/BAMF" "stage/$NAME/bamf-backup.sh"
-          else
-            cp BAMF/windows/Backup-BAMF.ps1 "stage/$NAME/"
-          fi
+          case "${{ matrix.rid }}" in
+            linux-musl-*)
+              # Alpine and OpenWrt run neither systemd nor bash by default, which the service file and the backup script
+              # both need. BAMF backs itself up every night, so there is nothing to give up.
+              chmod +x "stage/$NAME/BAMF"
+              ;;
+            linux-*)
+              cp BAMF/linux/bamf.service BAMF/linux/bamf-backup.* "stage/$NAME/"
+              chmod +x "stage/$NAME/BAMF" "stage/$NAME/bamf-backup.sh"
+              ;;
+            *)
+              cp BAMF/windows/Backup-BAMF.ps1 "stage/$NAME/"
+              ;;
+          esac
           # Debug symbols and build metadata aren't wanted in a release package.
           rm -f "stage/$NAME"/*.pdb
           rm -rf "stage/$NAME/publish"

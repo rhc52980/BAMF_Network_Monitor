@@ -27,9 +27,18 @@ extract it and run `BAMF.exe`. The file isn't code-signed, so Windows may warn
 about an unknown publisher: choose **More info, then Run anyway**.
 
 **Linux (x86-64):** download `BAMF-*-linux-x64.tar.gz` from the same page, then
-`tar xzf BAMF-*-linux-x64.tar.gz && cd BAMF-*-linux-x64 && ./BAMF`. On a Raspberry Pi or another
-64-bit ARM board that download won't run: use the Docker image below, or the installer, which
-builds for the machine it is on (`linux/install.sh`, see the full documentation).
+`tar xzf BAMF-*-linux-x64.tar.gz && cd BAMF-*-linux-x64 && ./BAMF`.
+
+**Raspberry Pi and other 64-bit ARM boards:** download `BAMF-*-linux-arm64.tar.gz` and run it the same
+way. It needs a 64-bit operating system (a 32-bit Raspberry Pi OS won't run it) and `libpcap0.8` for the
+traffic monitor. The Docker image below and the installer (`linux/install.sh`, which builds for the machine
+it is on) work too.
+
+**Alpine, and OpenWrt on a 64-bit ARM router:** download `BAMF-*-linux-musl-arm64.tar.gz`. These systems use
+the musl C library, which the other Linux downloads don't. It needs a few packages (on OpenWrt:
+`apk add libstdcpp6 libopenssl3 libpcap1 ca-bundle`) and a place with about 150 MB free to keep it and its
+data, which an OpenWrt router's own flash often isn't: use a USB drive, an SD card or an extra partition.
+So far this one has been run on an OpenWrt 25.12 virtual machine, not yet on a router.
 
 **Docker** (amd64 and arm64), on the host's network because ARP can't cross
 Docker's own:
@@ -387,6 +396,8 @@ Download a release — **no .NET SDK needed, the runtime is bundled**:
 |---|---|
 | **Windows** | [`BAMF-*-win-x64.zip`](https://github.com/rhc52980/BAMF_Network_Monitor/releases/latest) |
 | **Linux** | [`BAMF-*-linux-x64.tar.gz`](https://github.com/rhc52980/BAMF_Network_Monitor/releases/latest) |
+| **Raspberry Pi, 64-bit ARM** | [`BAMF-*-linux-arm64.tar.gz`](https://github.com/rhc52980/BAMF_Network_Monitor/releases/latest) |
+| **Alpine, OpenWrt (64-bit ARM)** | [`BAMF-*-linux-musl-arm64.tar.gz`](https://github.com/rhc52980/BAMF_Network_Monitor/releases/latest) |
 
 Extract, run the binary and open `http://localhost:8840`. On first start the
 dashboard asks which networks to watch and for a password; both can be changed
