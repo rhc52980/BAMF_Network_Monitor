@@ -172,6 +172,34 @@ internal static class FirewallEndpoints
             return Results.Json(new { enabled = true, days = span, daysRead = series.Count(s => s.read), down = series.Sum(s => s.down), up = series.Sum(s => s.up), series });
         });
 
+        // One device's day-by-day traffic to the watched countries, for its History panel. Empty while watching is off, or for a device left out.
+        app.MapGet("/api/hosts/{id:long}/countries", (long id, int? days, HostStore store, NetworkGear gear, FirewallaGear firewalla) =>
+        {
+            var host = store.GetAll().FirstOrDefault(h => h.Id == id);
+            if (host is null) return Results.NotFound();
+            var span = days is 7 or 14 or 30 ? days.Value : 30;
+            var on = firewalla.Enabled && firewalla.WantsCountries;
+            var mac = host.Mac.ToUpperInvariant();
+            if (!on || mac == "" || gear.CountryExcluded(firewalla.Id).Contains(mac))
+                return Results.Json(new { enabled = on, days = span, daysRead = 0, up = 0L, down = 0L, countries = Array.Empty<object>(), series = Array.Empty<object>() });
+            var regions = firewalla.CountryList;
+            var today = DateTime.ParseExact(gear.Today(), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+            var from = today.AddDays(1 - span);
+            var rows = store.GetCountryDays(firewalla.Id, from.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+            var read = rows.Select(r => r.Day).ToHashSet(StringComparer.Ordinal);                              // a day any device was recorded on was a day BAMF was reading
+            var mine = rows.Where(r => r.Mac == mac && regions.Contains(r.Region)).ToList();
+            var series = Enumerable.Range(0, span).Select(i =>
+            {
+                var day = from.AddDays(i).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+                var by = mine.Where(r => r.Day == day).OrderByDescending(r => r.Up).ThenBy(r => r.Region, StringComparer.Ordinal)
+                    .Select(r => new { region = r.Region, up = r.Up, down = r.Down }).ToList();
+                return new { day, read = read.Contains(day), up = by.Sum(b => b.up), down = by.Sum(b => b.down), by };
+            }).ToList();
+            var countries = mine.GroupBy(r => r.Region).Select(g => new { region = g.Key, country = CountryNames.Label(g.Key), up = g.Sum(r => r.Up), down = g.Sum(r => r.Down) })
+                .OrderByDescending(c => c.up).ThenBy(c => c.region, StringComparer.Ordinal).ToList();
+            return Results.Json(new { enabled = true, days = span, daysRead = series.Count(s => s.read), up = series.Sum(s => s.up), down = series.Sum(s => s.down), countries, series });
+        });
+
         // What each device sent to and received from the watched countries, for the card on Activity: today, or the days kept, busiest first.
         app.MapGet("/api/firewalls/countries", (int? days, HostStore store, NetworkGear gear, FirewallaGear firewalla) => Results.Json(CountriesJson(store, gear, firewalla, days ?? 1)));
 

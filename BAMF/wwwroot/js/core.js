@@ -110,6 +110,7 @@ let portsCache = {};         // hostId -> [{port, service, firstSeen, lastSeen, 
 let timelineCache = {};      // hostId -> [{at, kind, text}] newest first
 let weekCache = {};          // hostId -> [{hour, rx, tx}] over 7 days
 let fwDaysCache = {};        // hostId -> the firewall's day-by-day figures for it ({enabled, days, daysRead, down, up, series}), or null
+let fwCountryDaysCache = {}; // hostId -> its day-by-day traffic to the watched countries ({enabled, days, daysRead, up, down, countries, series}), or null
 let feedCache = [];          // network-wide activity feed
 
 function fmtExact(iso) {

@@ -111,6 +111,27 @@ function buildFirewallDays(d) {
     `<div class="traf-days" role="img" aria-label="${esc(`Bytes per day from the firewall, last ${d.days} days. Busiest: ${day(busiest.day)}, ${fmtBytes(total(busiest))}.`)}">${bars}</div>` +
     `<div class="traf-days-axis"><span>${esc(day(d.series[0].day))}</span><span>Busiest ${esc(day(busiest.day))}: ${fmtBytes(total(busiest))}</span><span>today</span></div>`;
 }
+// What a device sent to the watched countries, a bar a day (sized by what it sent, since that is what matters), a dashed outline for a day nobody
+// was reading, and the countries with their totals. Nothing at all unless it talked to one of them.
+function buildCountryDays(d) {
+  if (!d || !d.enabled || !d.daysRead || !d.countries || !d.countries.length) return "";
+  const day = s => new Date(s + "T00:00:00").toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
+  const max = Math.max(1, ...d.series.map(s => s.read ? s.up : 0));
+  const bars = d.series.map(s => {
+    const tip = !s.read ? `${day(s.day)}: not read`
+      : s.by.length ? `${day(s.day)}: ` + s.by.map(b => `${b.region} ${fmtBytes(b.up)} sent, ${fmtBytes(b.down)} received`).join("; ")
+      : `${day(s.day)}: nothing to a watched country`;
+    return s.read ? `<i style="height:${Math.max(3, Math.round(100 * s.up / max))}%" title="${esc(tip)}"></i>` : `<i class="gap" title="${esc(tip)}"></i>`;
+  }).join("");
+  const busiest = d.series.filter(s => s.read).reduce((a, s) => s.up > a.up ? s : a, d.series.find(s => s.read));
+  const partial = d.daysRead < d.days ? ` (${d.daysRead} of the last ${d.days} days read; the dashed ones weren't)` : "";
+  const where = d.countries.map(c => `${esc(c.country)}: <b>${fmtBytes(c.up)}</b> sent`).join(" \u00b7 ");
+  const text = `Bytes sent to watched countries per day, last ${d.days} days. Busiest: ${day(busiest.day)}, ${fmtBytes(busiest.up)}.`;
+  return `<div class="lat-sum">To watched countries, last ${d.days} days: <b>${fmtBytes(d.up)}</b> sent, <b>${fmtBytes(d.down)}</b> received${partial}</div>` +
+    `<div class="lat-sum">${where}</div>` +
+    `<div class="traf-days" role="img" aria-label="${esc(text)}">${bars}</div>` +
+    `<div class="traf-days-axis"><span>${esc(day(d.series[0].day))}</span><span>Busiest ${esc(day(busiest.day))}: ${fmtBytes(busiest.up)} sent</span><span>today</span></div>`;
+}
 // The last 24 hours of round-trip times as a small chart, with a red tick
 // where an echo went unanswered.
 function buildLatencyChart(samples) {
@@ -1184,6 +1205,7 @@ function render() {
           `<div class="traf-week" title="Bytes per hour over the last 7 days">${bars.map(b => `<i class="${b.day ? "day" : ""}" style="height:${Math.max(2, Math.round(100 * b.v / max))}%"></i>`).join("")}</div>`;
       }
       inner += buildFirewallDays(fwDaysCache[h.id]);
+      inner += buildCountryDays(fwCountryDaysCache[h.id]);
       if (h.dns && h.dns.length) inner += `<div class="lat-sum">DNS: asks <b>${esc(h.dns[0])}</b>${h.dns.length > 1 ? " (also " + esc(h.dns.slice(1).join(", ")) + ")" : ""}</div>`;
       if (sessions.length === 0) {
         inner += `<div class="history-empty">No history recorded yet. Sessions appear as this host comes and goes.</div>`;
