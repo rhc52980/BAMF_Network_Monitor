@@ -3105,7 +3105,7 @@ function renderFwCountryLimits(src, on, list, why) {
   const waiting = !on ? "waiting: switch on Watch countries above." : !list.length ? "waiting: add a country above." : "";
   setToggleState($("fwCtyLimit"), !!src.countryLimit);
   $("fwCtyLimitStatus").textContent = !src.countryLimit ? "Off." : waiting ? "On, but " + waiting :
-    `On. ${global} MB a day${rules.length ? ", or less for " + (rules.length === 1 ? "1 device or tag" : rules.length + " devices and tags") : ""}.`;
+    `On. ${global} MB a day${rules.length ? ", with " + (rules.length === 1 ? "1 other limit" : rules.length + " other limits") : ""}.`;
   setToggleState($("fwCtyUsual"), !!src.countryUsual);
   const quiet = src.countryUsualQuietDays || 7, tracked = src.countryTrackedDays || 0;
   $("fwCtyUsualStatus").textContent = !src.countryUsual ? "Off." : waiting ? "On, but " + waiting :
@@ -3118,9 +3118,12 @@ function renderFwCountryLimits(src, on, list, why) {
   $("fwCtyRuleDevice").innerHTML = devs.length ? devs.map(h => `<option value="${esc(h.mac.toUpperCase())}">${esc(fwCtyLabel(h))}</option>`).join("") : `<option value="">No more devices</option>`;
   const tags = (src.tags || []).filter(t => !hasRule("tag", t));
   $("fwCtyRuleTag").innerHTML = tags.length ? tags.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join("") : `<option value="">${(src.tags || []).length ? "No more tags" : "No tags yet"}</option>`;
-  for (const id of ["fwCtyLimit", "fwCtyUsual", "fwCtyLimitMb", "fwCtyLimitSave", "fwCtyRuleDevice", "fwCtyRuleTag", "fwCtyRuleMb"]) { $(id).disabled = !on; $(id).title = why; }
+  const countries = list.filter(c => !hasRule("country", c));
+  $("fwCtyRuleCountry").innerHTML = countries.length ? countries.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join("") : `<option value="">${list.length ? "No more countries" : "No countries yet"}</option>`;
+  for (const id of ["fwCtyLimit", "fwCtyUsual", "fwCtyLimitMb", "fwCtyLimitSave", "fwCtyRuleDevice", "fwCtyRuleTag", "fwCtyRuleMb", "fwCtyRuleCountry", "fwCtyRuleCountryMb"]) { $(id).disabled = !on; $(id).title = why; }
   $("fwCtyRuleDevAdd").disabled = !on || !devs.length; $("fwCtyRuleDevAdd").title = why;
   $("fwCtyRuleTagAdd").disabled = !on || !tags.length; $("fwCtyRuleTagAdd").title = why;
+  $("fwCtyRuleCountryAdd").disabled = !on || !countries.length; $("fwCtyRuleCountryAdd").title = why;
   $("fwCtyRules").innerHTML = rules.length
     ? rules.map(r => `<button type="button" class="chip-btn" data-kind="${esc(r.kind)}" data-key="${esc(r.key)}" title="Use the limit for every device again" aria-label="Remove the ${r.mb} MB limit for ${esc(r.kind === "tag" ? "tag " + r.name : r.name)}">${r.kind === "tag" ? "tag: " : ""}${esc(r.name)} \u00b7 ${r.mb} MB \u00d7</button>`).join("")
     : `<span class="set-hint">No lower limits: every device has the one above.</span>`;
@@ -3217,14 +3220,15 @@ const fwCtyMb = (id) => { const raw = $(id).value.trim(), n = Number(raw); if (r
 const fwCtySaveLimit = () => { const mb = fwCtyMb("fwCtyLimitMb"); if (mb) postFirewalls("/api/settings/firewalls", { id: "firewalla", countryLimitMb: mb }, "", "Limit saved"); };
 $("fwCtyLimitSave").onclick = fwCtySaveLimit;
 $("fwCtyLimitMb").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); fwCtySaveLimit(); } };
-const fwCtyRuleAdd = (kind, key) => {
+const fwCtyRuleAdd = (kind, key, mbBox = "fwCtyRuleMb") => {
   if (!key) return;
-  const mb = fwCtyMb("fwCtyRuleMb"); if (!mb) return;
+  const mb = fwCtyMb(mbBox); if (!mb) return;
   const rules = (fwCtySource().countryLimits || []).map(r => ({ kind: r.kind, key: r.key, mb: r.mb }));
   postFirewalls("/api/settings/firewalls", { id: "firewalla", countryLimits: [...rules, { kind, key, mb }] }, "", "Limit saved");
 };
 $("fwCtyRuleDevAdd").onclick = () => fwCtyRuleAdd("device", $("fwCtyRuleDevice").value);
 $("fwCtyRuleTagAdd").onclick = () => fwCtyRuleAdd("tag", $("fwCtyRuleTag").value);
+$("fwCtyRuleCountryAdd").onclick = () => fwCtyRuleAdd("country", $("fwCtyRuleCountry").value, "fwCtyRuleCountryMb");
 $("fwCtyRules").onclick = e => {
   const b = e.target.closest("button"); if (!b) return;
   const rules = (fwCtySource().countryLimits || []).filter(r => !(r.kind === b.dataset.kind && r.key === b.dataset.key)).map(r => ({ kind: r.kind, key: r.key, mb: r.mb }));

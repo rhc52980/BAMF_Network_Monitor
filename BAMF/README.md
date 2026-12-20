@@ -4912,9 +4912,9 @@ sent so far that day, and is kept with the device like the first-contact one. A 
 one alert that lists them, and devices you left out never raise either.
 
 **Alert on a large upload** compares a device's upload for the day with a limit in megabytes: 100 MB unless
-you change it, with lower limits for a single device or for every device with a tag (a few MB suits a
-smart-home hub that sends almost nothing). A device's own limit wins; otherwise the lowest limit among its
-tags applies. **Alert on more than usual** fires when a device has sent a country more than three times its
+you change it, with different limits for a single device, for every device with a tag (a few MB suits a
+smart-home hub that sends almost nothing), or for one country (20 MB to China, say). A device's own limit
+wins; otherwise the lowest limit among its tags; otherwise the country's; otherwise the one for everything. **Alert on more than usual** fires when a device has sent a country more than three times its
 biggest day of the past fourteen, and at least 1 MB. It stays quiet for the first seven days of totals while
 there is something to learn from, and for a device with no recent days to compare with (a first contact is the
 other alert's business). A device that trips both is one alert, the upload one. Both use the daily totals
