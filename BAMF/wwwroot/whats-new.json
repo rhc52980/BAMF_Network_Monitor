@@ -2,6 +2,16 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.63.0",
+      "date": "2026-12-20",
+      "items": [
+        "Firewalla country watch: Where did it go? A button under each device and country on the Countries card. It asks Firewalla for that device's flows to that country, today (or yesterday and today), and lists the places they went with the port, how much was sent, and how many connections Firewalla blocked, so a device that was refused can be told from one that got through. BAMF keeps none of it: the answer is held for five minutes and then gone.",
+        "A device's History panel now draws its last 30 days to the watched countries: a bar a day sized by what it sent, a dashed outline for a day nobody was reading, and the countries with their totals.",
+        "Alert on a large upload can now have a limit for one country (20 MB to China, say), next to the ones for a device and a tag. A device's own limit wins, then the lowest tag limit, then the country's, then the one for everything.",
+        "Not yet run against a real Firewalla: the drill-down's device filter, how far back Firewalla keeps flows, and its rate limit. If Where did it go? shows nothing or says it can't filter, tell me."
+      ]
+    },
+    {
       "version": "2.62.0",
       "date": "2026-12-20",
       "items": [
