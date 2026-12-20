@@ -86,6 +86,37 @@ public class FirewallCountryUploadTests
     }
 
     [Fact]
+    public void A_country_limit_comes_after_a_device_and_a_tag_and_before_the_one_for_everything()
+    {
+        var rules = new List<NetworkGear.CountryLimitRule> { new("country", "cn", 20), new("country", "RU", 40), new("device", "AA:BB:CC:00:00:02", 50), new("tag", "iot", 30) };
+        Assert.Equal(20 * Mb, NetworkGear.LimitBytesFor("AA:BB:CC:00:00:01", new[] { "lounge" }, rules, 100, "CN"));   // the country's, any case
+        Assert.Equal(40 * Mb, NetworkGear.LimitBytesFor("AA:BB:CC:00:00:01", Array.Empty<string>(), rules, 100, "RU"));
+        Assert.Equal(100 * Mb, NetworkGear.LimitBytesFor("AA:BB:CC:00:00:01", Array.Empty<string>(), rules, 100, "US")); // no limit for that country: the one for everything
+        Assert.Equal(100 * Mb, NetworkGear.LimitBytesFor("AA:BB:CC:00:00:01", Array.Empty<string>(), rules, 100));      // no country given
+        Assert.Equal(30 * Mb, NetworkGear.LimitBytesFor("AA:BB:CC:00:00:03", new[] { "IoT" }, rules, 100, "CN"));       // a tag beats the country
+        Assert.Equal(50 * Mb, NetworkGear.LimitBytesFor("AA:BB:CC:00:00:02", new[] { "iot" }, rules, 100, "CN"));       // and a device beats both, even when it is higher
+    }
+
+    [Fact]
+    public async Task A_limit_for_one_country_applies_only_to_what_is_sent_there()
+    {
+        using var app = new BamfApp();
+        var f = new Fake { Today = { Row(Tv, "CN", 1, 1) } };
+        var (c, _, store, gear, g) = await Ready(app, f, first: false, list: new[] { "CN", "RU" });
+        await Switch(c, new { id = "firewalla", countryLimit = true, countryLimitMb = 100, countryLimits = new[] { new { kind = "country", key = "cn", mb = 20 } } });
+        f.Today.Add(Row(Laptop, "CN", 0, Up(25)));                                                          // over the 20 MB for China
+        f.Today.Add(Row(Laptop, "RU", 0, Up(25)));                                                          // the same to Russia is under the 100 MB for everything
+        await Again(gear, g);
+        var alert = Assert.Single(store.GetAlerts(50));
+        Assert.Equal("Large upload to China (CN)", alert.Title);
+        Assert.Contains("limit of 20.0 MB", alert.Detail);
+
+        var s = (await c.GetFromJsonAsync<JsonElement>("/api/firewalls")).GetProperty("sources")[0];
+        var rule = Assert.Single(s.GetProperty("countryLimits").EnumerateArray());
+        Assert.Equal(("country", "CN", "China (CN)", 20), (rule.GetProperty("kind").GetString(), rule.GetProperty("key").GetString(), rule.GetProperty("name").GetString(), rule.GetProperty("mb").GetInt32()));
+    }
+
+    [Fact]
     public async Task Lower_limits_for_a_device_and_a_tag_apply_and_several_devices_in_one_read_are_one_alert()
     {
         using var app = new BamfApp();
@@ -205,9 +236,11 @@ public class FirewallCountryUploadTests
         async Task<string> Err(object body) => (await (await c.PostAsJsonAsync("/api/settings/firewalls", body)).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString()!;
         Assert.Contains("between 1 and 100,000 MB", await Err(new { id = "firewalla", countryLimitMb = 0 }));
         Assert.Contains("between 1 and 100,000 MB", await Err(new { id = "firewalla", countryLimitMb = 100_001 }));
-        Assert.Contains("device or a tag", await Err(new { id = "firewalla", countryLimits = new[] { new { kind = "group", key = "x", mb = 5 } } }));
+        Assert.Contains("a device, a tag or a country", await Err(new { id = "firewalla", countryLimits = new[] { new { kind = "group", key = "x", mb = 5 } } }));
         Assert.Contains("isn't a device", await Err(new { id = "firewalla", countryLimits = new[] { new { kind = "device", key = "nope", mb = 5 } } }));
         Assert.Contains("isn't a tag", await Err(new { id = "firewalla", countryLimits = new[] { new { kind = "tag", key = "a,b", mb = 5 } } }));
+        Assert.Contains("GB for the United Kingdom", await Err(new { id = "firewalla", countryLimits = new[] { new { kind = "country", key = "UK", mb = 5 } } }));
+        Assert.Contains("isn't a country code", await Err(new { id = "firewalla", countryLimits = new[] { new { kind = "country", key = "China", mb = 5 } } }));
         Assert.Contains("between 1 and", await Err(new { id = "firewalla", countryLimits = new[] { new { kind = "tag", key = "iot", mb = 0 } } }));
         Assert.Contains("at most 100", await Err(new { id = "firewalla", countryLimits = Enumerable.Range(0, 101).Select(i => new { kind = "tag", key = "t" + i, mb = 5 }).ToArray() }));
 

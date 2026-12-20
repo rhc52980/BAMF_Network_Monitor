@@ -124,7 +124,7 @@ internal static class FirewallEndpoints
                     countryLimits = gear.CountryLimitRules(firewalla.Id).Select(r => new
                     {
                         kind = r.Kind, key = r.Key, mb = r.Mb,
-                        name = r.Kind == "device" && hostsByMac.TryGetValue(r.Key.ToUpperInvariant(), out var lh) ? HostLabel(lh, routerNames) : r.Key,
+                        name = r.Kind == "device" && hostsByMac.TryGetValue(r.Key.ToUpperInvariant(), out var lh) ? HostLabel(lh, routerNames) : r.Kind == "country" ? CountryNames.Label(r.Key) : r.Key,
                     }).ToList(),
                     countryUsual = gear.CountryUsualOn(firewalla.Id),
                     countryUsualQuietDays = NetworkGear.UsualQuietDays,
@@ -303,7 +303,13 @@ internal static class FirewallEndpoints
                     {
                         if (key == "" || key.Length > HostStore.MaxTagLength || key.Contains(',')) return Results.BadRequest(new { error = "That isn't a tag." });
                     }
-                    else return Results.BadRequest(new { error = "A limit is for a device or a tag." });
+                    else if (kind == "country")
+                    {
+                        var (code, codeError) = FirewallaGear.CleanRegions(new[] { key });
+                        if (code is null || code.Count != 1) return Results.BadRequest(new { error = codeError ?? "That isn't a country code. Use the two letters, like CN or RU." });
+                        key = code[0];
+                    }
+                    else return Results.BadRequest(new { error = "A limit is for a device, a tag or a country." });
                     clean.RemoveAll(r => r.Kind == kind && string.Equals(r.Key, key, StringComparison.OrdinalIgnoreCase));   // the same device or tag twice: the last one counts
                     clean.Add(new NetworkGear.CountryLimitRule(kind, key, mb));
                 }

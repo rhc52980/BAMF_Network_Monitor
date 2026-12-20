@@ -18,7 +18,7 @@ public sealed partial class NetworkGear
     public const int UsualDays = 14, UsualTimes = 3, UsualQuietDays = 7;
     public const long UsualFloor = MegaByte;
 
-    /// <summary>A lower limit for one device (Key is its MAC) or every device carrying a tag (Key is the tag).</summary>
+    /// <summary>A limit for one device (Key is its MAC), every device carrying a tag (Key is the tag), or everything sent to one country (Key is its code).</summary>
     public sealed record CountryLimitRule(string Kind, string Key, int Mb);
 
     private static string LimitKey(string source) => source + "CountryLimit";
@@ -39,7 +39,7 @@ public sealed partial class NetworkGear
         {
             var raw = _store.GetSetting(LimitRulesKey(source));
             if (string.IsNullOrWhiteSpace(raw)) return new();
-            return (JsonSerializer.Deserialize<List<CountryLimitRule>>(raw) ?? new()).Where(r => r.Mb >= 1 && r.Mb <= MostLimitMb && r.Key != "" && r.Kind is "device" or "tag").ToList();
+            return (JsonSerializer.Deserialize<List<CountryLimitRule>>(raw) ?? new()).Where(r => r.Mb >= 1 && r.Mb <= MostLimitMb && r.Key != "" && r.Kind is "device" or "tag" or "country").ToList();
         }
         catch (JsonException) { return new(); }
     }
@@ -48,15 +48,17 @@ public sealed partial class NetworkGear
         _store.SetSetting(LimitRulesKey(source), JsonSerializer.Serialize(rules.ToList()));
 
     /// <summary>
-    /// The limit for one device, in bytes: its own, else the lowest of those for the tags it carries (the safer reading when two disagree),
-    /// else the one for everything.
+    /// The limit for one device sending to one country, in bytes: the device's own, else the lowest of those for the tags it carries (the safer
+    /// reading when two disagree), else the one for that country, else the one for everything.
     /// </summary>
-    internal static long LimitBytesFor(string mac, IReadOnlyCollection<string> tags, IReadOnlyCollection<CountryLimitRule> rules, int globalMb)
+    internal static long LimitBytesFor(string mac, IReadOnlyCollection<string> tags, IReadOnlyCollection<CountryLimitRule> rules, int globalMb, string region = "")
     {
         var own = rules.FirstOrDefault(r => r.Kind == "device" && string.Equals(r.Key, mac, StringComparison.OrdinalIgnoreCase));
         if (own is not null) return own.Mb * MegaByte;
         var byTag = rules.Where(r => r.Kind == "tag" && tags.Any(t => string.Equals(t, r.Key, StringComparison.OrdinalIgnoreCase))).Select(r => r.Mb).ToList();
-        return (byTag.Count > 0 ? byTag.Min() : globalMb) * MegaByte;
+        if (byTag.Count > 0) return byTag.Min() * MegaByte;
+        var country = region == "" ? null : rules.FirstOrDefault(r => r.Kind == "country" && string.Equals(r.Key, region, StringComparison.OrdinalIgnoreCase));
+        return (country?.Mb ?? globalMb) * MegaByte;
     }
 
     private sealed record UploadHit(HostStore.CountryDay Row, string Detail);
@@ -83,7 +85,7 @@ public sealed partial class NetworkGear
             var tagsByMac = TagsByMac();
             foreach (var d in rowsToday.Where(d => !d.AlertedLimit))
             {
-                var limit = LimitBytesFor(d.Mac, tagsByMac.GetValueOrDefault(d.Mac) ?? new List<string>(), rules, globalMb);
+                var limit = LimitBytesFor(d.Mac, tagsByMac.GetValueOrDefault(d.Mac) ?? new List<string>(), rules, globalMb, d.Region);
                 if (d.Up >= limit) over.Add(new UploadHit(d, $"has sent {CountryNames.Bytes(d.Up)} to {CountryNames.Label(d.Region)} so far today, at or over its limit of {CountryNames.Bytes(limit)}."));
             }
         }
