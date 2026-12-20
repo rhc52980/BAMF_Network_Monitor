@@ -203,6 +203,32 @@ internal static class FirewallEndpoints
         // What each device sent to and received from the watched countries, for the card on Activity: today, or the days kept, busiest first.
         app.MapGet("/api/firewalls/countries", (int? days, HostStore store, NetworkGear gear, FirewallaGear firewalla) => Results.Json(CountriesJson(store, gear, firewalla, days ?? 1)));
 
+        // Where one device's traffic to one country went, read from Firewalla's flows when asked and shown, never kept. Today, or yesterday and today.
+        app.MapGet("/api/firewalls/countries/destinations", async (string? mac, string? region, int? days, HostStore store, NetworkGear gear, FirewallaGear firewalla, CancellationToken ct) =>
+        {
+            if (!(firewalla.Enabled && firewalla.WantsCountries)) return Results.Conflict(new { error = "Watch countries is switched off in Settings." });
+            var device = (mac ?? "").Trim().ToUpperInvariant();
+            var code = (region ?? "").Trim().ToUpperInvariant();
+            if (!System.Text.RegularExpressions.Regex.IsMatch(device, "^[0-9A-F]{2}(:[0-9A-F]{2}){5}$")) return Results.BadRequest(new { error = "That isn't a device BAMF can look up." });
+            if (!firewalla.CountryList.Contains(code)) return Results.BadRequest(new { error = "That country isn't being watched." });
+            if (gear.CountryExcluded(firewalla.Id).Contains(device)) return Results.BadRequest(new { error = "That device is left out under Watch countries." });
+            var span = days == 2 ? 2 : 1;
+            try
+            {
+                var r = await firewalla.CountryDestinations(device, code, span, ct);
+                var shown = r.Rows.Take(MostDestinations).Select(x => new { host = x.Host, ip = x.Ip, port = x.Port, protocol = x.Protocol, up = x.UpBytes, down = x.DownBytes, connections = x.Connections, blocked = x.Blocked }).ToList();
+                return Results.Json(new
+                {
+                    mac = device, region = code, country = CountryNames.Label(code), days = span,
+                    from = r.From.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                    scanned = r.Scanned, matched = r.Matched, truncated = r.Truncated,
+                    up = r.Rows.Sum(x => x.UpBytes), down = r.Rows.Sum(x => x.DownBytes), connections = r.Rows.Sum(x => x.Connections), blocked = r.Rows.Sum(x => x.Blocked),
+                    count = r.Rows.Count, rows = shown,
+                });
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or TimeoutException) { return Results.Json(new { error = ex.Message }, statusCode: 502); }
+        });
+
         // The same days as a CSV for a spreadsheet, for the range the card is showing (1, 7 or 30 days).
         app.MapGet("/api/firewalls/countries/export", (int? days, HostStore store, NetworkGear gear, FirewallaGear firewalla) =>
             !(firewalla.Enabled && firewalla.WantsCountries) ? Results.Conflict(new { error = "Watch countries is switched off in Settings." })
@@ -397,7 +423,7 @@ internal static class FirewallEndpoints
         });
     }
 
-    private const int MostTotals = 25, MostExcluded = 100;
+    private const int MostTotals = 25, MostExcluded = 100, MostDestinations = 25;
 
     /// <summary>How many days BAMF has been keeping country totals, counting from the first row to today.</summary>
     private static int TrackedDays(string? firstDay, string today) =>

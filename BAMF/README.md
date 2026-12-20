@@ -4905,6 +4905,15 @@ what it sent, with the countries and what went to each listed above it. A day no
 outline, not a bar, so a gap in the record isn't mistaken for a quiet day. It shows only for a device that has
 talked to one of them, and not for one you left out.
 
+**Where did it go?** is a button under each device and country on the Countries card. Pressing it asks Firewalla
+for that device's flows to that country, today (or yesterday and today when the card is on 7 or 30 days), and
+lists the places they went: the host name or address, the port, how much was sent and received, and how many of
+the connections Firewalla blocked, so you can tell a device that was refused from one that got through. It is the
+one place BAMF shows addresses and host names, and it keeps none of it: the answer is held for five minutes so
+opening and closing the list doesn't ask again, and then it is gone. It reads at most six pages of 500 flows,
+the newest first, and says so when a very busy device has more than that. Switching Watch countries off, or
+removing Firewalla, takes it away.
+
 **Download as CSV**, under the Countries card, saves what the card is showing (today, 7 or 30 days) for a
 spreadsheet: a row for each device, country and day, with the day, the device's name, address and MAC, the
 country, and the bytes sent and received as plain numbers so they can be added up. It has the same countries
