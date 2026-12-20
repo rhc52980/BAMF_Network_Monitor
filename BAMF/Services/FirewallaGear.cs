@@ -121,7 +121,7 @@ public sealed class FirewallaGear : IGatewaySource
     /// <summary>Forgets what the last read said, so the next one asks again: after the address, the token or the switch changes.</summary>
     public void Reset()
     {
-        lock (_lock) { _hosts.Reset(new DeviceRead(new(), 0, new(), new())); _alarms.Reset(new()); _countries.Reset(null); _details.Clear(); _detailTries.Clear(); }
+        lock (_lock) { _hosts.Reset(new DeviceRead(new(), 0, new(), new())); _alarms.Reset(new()); _countries.Reset(null); _details.Clear(); _detailTries.Clear(); _looks.Clear(); }
     }
 
     // ------------------------------------------------------------ the address and the token
@@ -454,6 +454,106 @@ public sealed class FirewallaGear : IGatewaySource
             cursor = next;
         }
         return found.Values.ToList();
+    }
+
+    // ---- where one device's traffic to one country went (read when asked for, never kept)
+
+    private const int MostDestinationPages = 6, MostCachedLooks = 40;
+    private static readonly TimeSpan LookCache = TimeSpan.FromMinutes(5);
+    private readonly Dictionary<string, (DateTime At, DestinationRead Read)> _looks = new();
+    private readonly SemaphoreSlim _looking = new(1, 1);
+
+    /// <summary>A device's flows to a country over a window, as Firewalla's query language writes it. The address is quoted because it holds colons.</summary>
+    internal static string DestinationQuery(DateTime from, DateTime to, string region, string mac)
+    {
+        static string Sec(DateTime t) => new DateTimeOffset(t).ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return $"ts:{Sec(from)}-{Sec(to)} region:{region} device.id:\"{mac}\"";
+    }
+
+    /// <summary>
+    /// One page of raw flows folded into destinations. Only flows that are this device's and to this country count, whatever Firewalla was asked,
+    /// so an answer that ignored the filter can't put another device's traffic on screen. A flow the device started names its far end as the
+    /// destination; one that came in names it as the source.
+    /// </summary>
+    internal static (string? Next, int Scanned, int Matched) ParseDestinations(string body, string mac, string region, Dictionary<(string, string, int, string), GearDestination> into)
+    {
+        using var d = Parse(body);
+        var rows = Rows(d) ?? throw new InvalidOperationException("Firewalla's flow list wasn't what BAMF expected. Its API may have changed.");
+        int scanned = 0, matched = 0;
+        foreach (var e in rows.EnumerateArray())
+        {
+            if (e.ValueKind != JsonValueKind.Object) continue;
+            scanned++;
+            var flowRegion = Text(e, "region").ToUpperInvariant();
+            if (flowRegion == "") flowRegion = Text(e, "country").ToUpperInvariant();
+            if (flowRegion != region) continue;
+            if (!e.TryGetProperty("device", out var dev) || dev.ValueKind != JsonValueKind.Object || !string.Equals(Text(dev, "id"), mac, StringComparison.OrdinalIgnoreCase)) continue;
+            matched++;
+            var inbound = string.Equals(Text(e, "direction"), "inbound", StringComparison.OrdinalIgnoreCase);
+            var far = e.TryGetProperty(inbound ? "source" : "destination", out var f) && f.ValueKind == JsonValueKind.Object ? f : default;
+            var ip = Text(far, "ip");
+            var host = Text(e, "domain");
+            if (host == "") host = Text(far, "name");
+            if (host == "" || host == ip) host = Text(far, "id") is { Length: > 0 } id && id != ip && !System.Net.IPAddress.TryParse(id, out _) ? id : "";
+            var port = 0;
+            if (far.ValueKind == JsonValueKind.Object && far.TryGetProperty("portInfo", out var pi) && pi.ValueKind == JsonValueKind.Object && pi.TryGetProperty("port", out var pn) && pn.ValueKind == JsonValueKind.Number && pn.TryGetInt32(out var p) && p is > 0 and <= 65535) port = p;
+            var protocol = Text(e, "protocol").ToLowerInvariant();
+            if (protocol == "" && far.ValueKind == JsonValueKind.Object && far.TryGetProperty("portInfo", out var pi2)) protocol = Text(pi2, "protocol").ToLowerInvariant();
+            var connections = e.TryGetProperty("count", out var c) && c.ValueKind == JsonValueKind.Number && c.TryGetInt32(out var cn) && cn > 0 ? cn : 1;
+            var blocked = e.TryGetProperty("block", out var b) && b.ValueKind == JsonValueKind.True;
+            var key = (host.ToLowerInvariant(), ip, port, protocol);
+            into.TryGetValue(key, out var before);
+            into[key] = new GearDestination(Clip(host), ip, port, protocol, (before?.DownBytes ?? 0) + Bytes(e, "download"), (before?.UpBytes ?? 0) + Bytes(e, "upload"),
+                (before?.Connections ?? 0) + connections, (before?.Blocked ?? 0) + (blocked ? connections : 0));
+        }
+        string? next = d.RootElement.ValueKind == JsonValueKind.Object ? Text(d.RootElement, "next_cursor") : null;
+        return (next == "" ? null : next, scanned, matched);
+    }
+
+    /// <summary>
+    /// Where one device's traffic to one country went today (or yesterday and today), read from Firewalla's flows when the dashboard asks. Nothing
+    /// is kept: an answer is held for five minutes so opening and closing it doesn't ask again, and then it is gone. At most six pages of 500 flows,
+    /// newest first, so a very busy device shows its latest stretch and says so.
+    /// </summary>
+    public async Task<DestinationRead> CountryDestinations(string mac, string region, int days, CancellationToken ct)
+    {
+        if (!Enabled) throw new InvalidOperationException("Firewalla isn't switched on.");
+        var today = LocalNow().Date;
+        var from = today.AddDays(1 - Math.Clamp(days, 1, 2));
+        var to = today.AddDays(1);
+        var key = $"{mac.ToUpperInvariant()}|{region}|{from:yyyyMMdd}";
+        await _looking.WaitAsync(ct);
+        try
+        {
+            var now = DateTime.UtcNow;
+            lock (_lock)
+            {
+                if (_looks.TryGetValue(key, out var held) && now - held.At < LookCache) return held.Read;
+                foreach (var stale in _looks.Where(l => now - l.Value.At >= LookCache).Select(l => l.Key).ToList()) _looks.Remove(stale);
+            }
+            var found = new Dictionary<(string, string, int, string), GearDestination>();
+            var query = Uri.EscapeDataString(DestinationQuery(from, to, region, mac.ToUpperInvariant()));
+            string? cursor = null;
+            int scanned = 0, matched = 0;
+            var truncated = false;
+            for (var page = 0; page < MostDestinationPages; page++)
+            {
+                var path = $"/v2/flows?query={query}&limit={FlowPageSize}" + (cursor is null ? "" : "&cursor=" + Uri.EscapeDataString(cursor));
+                var (next, s, m) = ParseDestinations(await Get(Url, Token, path, ct), mac, region, found);
+                scanned += s; matched += m;
+                if (next is null || s < FlowPageSize) break;
+                if (page == MostDestinationPages - 1) truncated = true;
+                cursor = next;
+            }
+            var read = new DestinationRead(found.Values.OrderByDescending(r => r.UpBytes).ThenByDescending(r => r.DownBytes).ThenBy(r => r.Host, StringComparer.OrdinalIgnoreCase).ThenBy(r => r.Ip, StringComparer.Ordinal).ToList(), scanned, matched, truncated, from, to);
+            lock (_lock)
+            {
+                if (_looks.Count >= MostCachedLooks) _looks.Remove(_looks.OrderBy(l => l.Value.At).First().Key);
+                _looks[key] = (now, read);
+            }
+            return read;
+        }
+        finally { _looking.Release(); }
     }
 
     /// <summary>

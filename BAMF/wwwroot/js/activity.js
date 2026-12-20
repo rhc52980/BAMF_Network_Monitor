@@ -563,11 +563,70 @@ function renderFwCountriesCard() {
       `<span class="fwt-bar" aria-hidden="true"><i style="width:${Math.max(2, Math.round(100 * (x.down + x.up) / max))}%"></i></span>`;
     if (x.hostId) { row.style.cursor = "pointer"; row.title = "Show this device"; row.onclick = () => jumpToHost(x.hostId); }
     body.appendChild(row);
+    body.appendChild(fwDestBlock(x, d));
   }
   const more = d.count > d.rows.length ? `The busiest ${d.rows.length} of ${d.count}. ` : "";
   const gaps = d.days > 1 && d.daysKept < d.days ? `Only ${d.daysKept} of the last ${d.days} days have been kept; a day BAMF wasn't reading isn't counted. ` : "";
   $("fwCountriesNote").textContent = more + gaps + "Sent is what the device uploaded. Devices you leave out under Settings are not shown.";
   fwCountriesExportLink(d);
+}
+// ---- where it went
+// Under each device and country, a button that asks Firewalla for that device's flows to that country and lists the places they went, with what was
+// sent and how much of it was blocked. Read when asked, held a few minutes, never stored. The card redraws often, so what is open and what came back
+// lives here, not in the rows.
+const fwDestState = {};
+const FW_DEST_HOLD_MS = 5 * 60 * 1000;
+const fwDestSpan = d => (d.days === 1 ? 1 : 2);
+const fwDestKey = (x, d) => `${x.mac}|${x.region}|${fwDestSpan(d)}`;
+function fwDestBody(st, x, d) {
+  if (st.loading) return `<div class="watch-note">Asking Firewalla\u2026</div>`;
+  if (st.error) return `<div class="watch-note">${esc(st.error)} <button type="button" class="toggle" data-act="retry">Try again</button></div>`;
+  const r = st.data;
+  if (!r) return "";
+  const span = r.days === 1 ? "today" : "yesterday and today";
+  if (!r.matched) return `<div class="watch-note">${r.scanned
+    ? `Firewalla sent ${r.scanned.toLocaleString()} flows, but none were ${esc(x.name)}'s to ${esc(r.country)}, so it may not filter flows this way. Tell the developer.`
+    : `Firewalla has no flows from ${esc(x.name)} to ${esc(r.country)} ${span}. It may keep less history than that.`}</div>`;
+  const places = r.count === 1 ? "1 place" : `${r.count.toLocaleString()} places`;
+  const blocked = r.blocked ? `<b>${r.blocked.toLocaleString()} blocked</b>, ${(r.connections - r.blocked).toLocaleString()} allowed.` : "None blocked.";
+  const notes = (r.truncated ? ` Only the newest ${r.scanned.toLocaleString()} flows were read; older ones aren't here.` : "") + (r.count > r.rows.length ? ` The busiest ${r.rows.length} of ${r.count.toLocaleString()} places.` : "");
+  const rows = r.rows.map(p => {
+    const where = p.host || p.ip || "unknown";
+    const sub = [p.host ? p.ip : "", [p.port ? ":" + p.port : "", p.protocol ? " " + p.protocol.toUpperCase() : ""].join("").trim()].filter(Boolean).join(" \u00b7 ");
+    const flag = p.blocked ? `<span class="dest-blocked">${p.blocked === p.connections ? "all blocked" : `${p.blocked} of ${p.connections} blocked`}</span>` : "";
+    return `<div class="dest-row"><span class="nm" title="${esc(where)}">${esc(where)}${sub ? `<small>${esc(sub)}</small>` : ""}</span>` +
+      `<span class="amt" title="Sent ${fmtBytes(p.up)} \u00b7 received ${fmtBytes(p.down)}">\u2191 ${fmtBytes(p.up)} \u2193 ${fmtBytes(p.down)}</span>${flag}</div>`;
+  }).join("");
+  return `<div class="watch-note">${span[0].toUpperCase() + span.slice(1)}: ${r.connections.toLocaleString()} connection${r.connections === 1 ? "" : "s"} to ${places}, ${fmtBytes(r.up)} sent, ${fmtBytes(r.down)} received. ${blocked}${notes}</div>${rows}`;
+}
+function fwDestBlock(x, d) {
+  const key = fwDestKey(x, d), st = fwDestState[key] || {};
+  const el = document.createElement("div");
+  el.className = "fwt-dest";
+  const label = st.loading ? "Asking Firewalla\u2026" : st.open ? "Hide" : "Where did it go?";
+  el.innerHTML = `<button type="button" class="toggle" data-act="toggle" aria-expanded="${!!st.open}" aria-label="${esc(st.open ? "Hide" : "Show")} where ${esc(x.name)}'s traffic to ${esc(x.country)} went"${st.loading ? " disabled" : ""}>${label}</button>` +
+    (st.open ? `<div class="fwt-dest-body" aria-live="polite">${fwDestBody(st, x, d)}</div>` : "");
+  el.onclick = e => {
+    const b = e.target && e.target.closest ? e.target.closest("button") : null;
+    if (!b) return;
+    if (b.dataset.act === "retry") return loadFwDest(x, d);
+    if (st.open) { st.open = false; renderFwCountriesCard(); return; }
+    if (st.data && Date.now() - st.at < FW_DEST_HOLD_MS) { st.open = true; renderFwCountriesCard(); return; }
+    loadFwDest(x, d);
+  };
+  return el;
+}
+async function loadFwDest(x, d) {
+  const st = fwDestState[fwDestKey(x, d)] ??= {};
+  Object.assign(st, { open: true, loading: true, error: "" });
+  renderFwCountriesCard();
+  try {
+    const r = await fetch(`/api/firewalls/countries/destinations?mac=${encodeURIComponent(x.mac)}&region=${encodeURIComponent(x.region)}&days=${fwDestSpan(d)}`);
+    const j = await r.json().catch(() => ({}));
+    if (r.ok) { st.data = j; st.at = Date.now(); } else st.error = j.error || "Couldn't ask Firewalla.";
+  } catch { st.error = "Couldn't reach BAMF. Check that it is running and try again."; }
+  st.loading = false;
+  renderFwCountriesCard();
 }
 // The download is a row for each device, country and day in the range the buttons are on; nothing to download, nothing offered.
 function fwCountriesExportLink(d) {

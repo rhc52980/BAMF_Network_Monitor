@@ -70,6 +70,12 @@ public sealed record GearCountry(string Source, string Day, string Mac, string R
 /// for the first time is learned quietly. Regions are the countries that were asked for; Learned are the ones whose past week was read, so
 /// from the next read on a new pair in them is news.
 /// </summary>
+/// <summary>One place a device talked to in a watched country: what it sent and received there, over how many connections, and how many of those the firewall blocked.</summary>
+public sealed record GearDestination(string Host, string Ip, int Port, string Protocol, long DownBytes, long UpBytes, int Connections, int Blocked);
+
+/// <summary>A look at where one device's traffic to one country went. Scanned is how many flows Firewalla sent; Matched how many were this device's to this country; Truncated that there were more than BAMF reads.</summary>
+public sealed record DestinationRead(List<GearDestination> Rows, int Scanned, int Matched, bool Truncated, DateTime From, DateTime To);
+
 public sealed record CountryRead(List<GearCountry> Days, List<(string Mac, string Region)> Earlier, List<string> Regions, List<string> Learned);
 
 /// <summary>What one firewall last said about every device's last 24 hours, kept so the Activity card and the report can show it. At is ISO 8601.</summary>

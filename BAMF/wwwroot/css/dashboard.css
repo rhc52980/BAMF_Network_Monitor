@@ -453,6 +453,13 @@
   }
   .toggle:hover { color: var(--text); border-color: var(--focus); }
   a.toggle { display: inline-flex; align-items: center; text-decoration: none; }
+  .fwt-dest { margin: 0 0 12px; }
+  .fwt-dest-body { margin-top: 4px; font-size: 12px; }
+  .dest-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+  .dest-row .nm { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dest-row .nm small { display: block; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; }
+  .dest-row .amt { white-space: nowrap; color: var(--text-dim); }
+  .dest-blocked { color: var(--warn-ink, var(--led-warn)); font-weight: 600; white-space: nowrap; }
   .toggle.del:hover { color: var(--danger); border-color: var(--danger); }
   .watch-star {
     background: none; border: none; cursor: pointer; padding: 4px 6px; min-height: 32px;
