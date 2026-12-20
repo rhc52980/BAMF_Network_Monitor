@@ -78,6 +78,7 @@ public sealed partial class NetworkGear
     private async Task RaiseFirstContact(List<(string Mac, string Region)> news, CountryRead c, CancellationToken ct)
     {
         var hosts = _store.GetAll().Where(h => !h.Forgotten && h.Mac != "").GroupBy(h => h.Mac.ToUpperInvariant()).ToDictionary(g => g.Key, g => g.First());
+        var routerNames = _store.GetRouterNames();
         var lines = new List<string>();
         var first = "";
         foreach (var (mac, region) in news.OrderBy(n => n.Mac, StringComparer.Ordinal).ThenBy(n => n.Region, StringComparer.Ordinal))
@@ -86,7 +87,7 @@ public sealed partial class NetworkGear
             long down = rows.Sum(r => r.DownBytes), up = rows.Sum(r => r.UpBytes);
             hosts.TryGetValue(mac, out var h);
             var ip = h?.Ip is { Length: > 0 } hip ? hip : rows.Select(r => r.Ip).FirstOrDefault(i => i != "") ?? "";
-            var own = h is null ? "" : h.CustomName != "" ? h.CustomName : h.Hostname is { Length: > 0 } and not "—" ? h.Hostname : "";
+            var own = h is null ? "" : DeviceNames.Own(h, routerNames);
             var label = own != "" ? own : rows.Select(r => r.Name).FirstOrDefault(n => n != "") ?? (ip != "" ? ip : mac);
             var who = ip != "" && ip != label ? $"{label} ({ip})" : label;
             var traffic = $"{CountryNames.Bytes(up)} sent and {CountryNames.Bytes(down)} received so far today.";

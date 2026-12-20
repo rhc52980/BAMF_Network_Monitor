@@ -42,7 +42,7 @@ internal static class FirewallEndpoints
     private static string? Iso(DateTime? at) => at?.ToUniversalTime().ToString("o");
 
     /// <summary>BAMF's own name for a device: the one you gave it, else the one it calls itself, else its address.</summary>
-    private static string HostLabel(HostRecord h) => h.CustomName != "" ? h.CustomName : h.Hostname is { Length: > 0 } and not "—" ? h.Hostname : h.Ip != "" ? h.Ip : h.Mac;
+    private static string HostLabel(HostRecord h, IReadOnlyDictionary<string, string> routerNames) => DeviceNames.Own(h, routerNames) is { Length: > 0 } own ? own : h.Ip != "" ? h.Ip : h.Mac;
 
     /// <summary>The OPNsense entry: what is saved under Firewalls, or the login Router import already has, and what it last said.</summary>
     private static object OpnJson(HostStore store, NetworkGear gear)
@@ -77,6 +77,7 @@ internal static class FirewallEndpoints
         var totalsWaiting = firewalla.Enabled && firewalla.Totals && totalStatus is null;
         var countryStatus = gear.Statuses().FirstOrDefault(x => x.Id == firewalla.Id + ":countries");
         var countriesWaiting = firewalla.Enabled && firewalla.Countries && countryStatus is null;
+        var routerNames = store.GetRouterNames();
         var hostsByMac = store.GetAll().Where(h => !h.Forgotten && h.Mac != "").GroupBy(h => h.Mac.ToUpperInvariant()).ToDictionary(g => g.Key, g => g.First());
         var waiting = firewalla.Enabled && status is null;
         var alarmsWaiting = firewalla.Enabled && firewalla.Alarms && alarmStatus is null;
@@ -118,7 +119,7 @@ internal static class FirewallEndpoints
                     countryList = firewalla.CountryList,
                     countryFirst = gear.CountryFirstOn(firewalla.Id),
                     countryExcludedDevices = (store.GetSetting(firewalla.Id + "CountryExcludedMacs") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                        .Select(m => m.ToUpperInvariant()).Select(m => new { mac = m, name = hostsByMac.TryGetValue(m, out var eh) ? HostLabel(eh) : m }).ToList(),
+                        .Select(m => m.ToUpperInvariant()).Select(m => new { mac = m, name = hostsByMac.TryGetValue(m, out var eh) ? HostLabel(eh, routerNames) : m }).ToList(),
                     countryExcludedTags = (store.GetSetting(firewalla.Id + "CountryExcludedTags") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList(),
                     countryState = countryStatus?.State ?? (countriesWaiting ? "waiting" : "off"),
                     countryDetail = countryStatus?.Detail ?? (countriesWaiting ? "Not read yet." : ""),
@@ -328,11 +329,13 @@ internal static class FirewallEndpoints
         var (daysKept, all) = store.GetCountryTotals(firewalla.Id, from);
         var left = gear.CountryExcluded(firewalla.Id);
         var shown = all.Where(r => regions.Contains(r.Region) && !left.Contains(r.Mac)).ToList();
+        var routerNames = store.GetRouterNames();
         var hosts = store.GetAll().Where(h => !h.Forgotten && h.Mac != "").GroupBy(h => h.Mac.ToUpperInvariant()).ToDictionary(g => g.Key, g => g.First());
         var rows = shown.OrderByDescending(r => r.Down + r.Up).ThenBy(r => r.Mac, StringComparer.Ordinal).Take(MostTotals).Select(r =>
         {
             hosts.TryGetValue(r.Mac, out var h);
-            var name = h is not null ? HostLabel(h) : r.Name != "" ? r.Name : r.Ip != "" ? r.Ip : r.Mac;
+            var own = h is null ? "" : DeviceNames.Own(h, routerNames);
+            var name = own != "" ? own : r.Name != "" ? r.Name : h?.Ip is { Length: > 0 } hip ? hip : r.Ip != "" ? r.Ip : r.Mac;
             return new { mac = r.Mac, hostId = h?.Id ?? 0, name, ip = h?.Ip is { Length: > 0 } ip ? ip : r.Ip, region = r.Region, country = CountryNames.Label(r.Region), down = r.Down, up = r.Up };
         }).ToList();
         return new { enabled = true, days, regions, at = Iso(lastRead), daysKept, count = shown.Count, down = shown.Sum(r => r.Down), up = shown.Sum(r => r.Up), rows = rows.Cast<object>().ToArray() };

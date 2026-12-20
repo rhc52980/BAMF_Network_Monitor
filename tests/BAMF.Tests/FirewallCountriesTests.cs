@@ -192,6 +192,30 @@ public class FirewallCountriesTests
     }
 
     [Fact]
+    public async Task A_device_only_the_firewall_has_a_name_for_shows_that_name_on_the_card_in_the_alert_and_in_the_leave_out_list()
+    {
+        // A tester's Hue Bridge: Firewalla calls it by its address in the flow list, and the name only comes from the device names it hands over.
+        using var app = new BamfApp();
+        var f = new Fake { Today = { Row(Tv, "CN", 1, 1) } };
+        var (c, _, store, gear, g) = await Ready(app, f);
+        store.SaveRouterNames(new[] { (Camera, "Hue Bridge", "192.168.30.13") }, "firewalla");
+        f.Today.Add(Row(Camera, "CN", 900, 1_100, "192.168.30.13", "192.168.30.13"));
+        await Again(gear, g);
+
+        var alert = Assert.Single(store.GetAlerts(50));
+        Assert.Contains("Hue Bridge (192.168.30.13)", alert.Detail);
+        var card = await c.GetFromJsonAsync<JsonElement>("/api/firewalls/countries");
+        var row = card.GetProperty("rows").EnumerateArray().Single(r => r.GetProperty("mac").GetString() == Camera);
+        Assert.Equal("Hue Bridge", row.GetProperty("name").GetString());
+        Assert.Equal("192.168.30.13", row.GetProperty("ip").GetString());
+
+        await c.PostAsJsonAsync("/api/settings/firewalls", new { id = "firewalla", excludeMacs = new[] { Camera } });
+        var set = await c.GetFromJsonAsync<JsonElement>("/api/firewalls");
+        var left = set.GetProperty("sources")[0].GetProperty("countryExcludedDevices").EnumerateArray().Single();
+        Assert.Equal("Hue Bridge", left.GetProperty("name").GetString());
+    }
+
+    [Fact]
     public async Task Several_new_devices_in_one_read_are_one_alert_that_lists_them()
     {
         using var app = new BamfApp();
