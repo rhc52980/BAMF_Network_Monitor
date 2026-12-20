@@ -66,6 +66,8 @@ copying it, and removing BAMF means deleting it plus the service.
 - **Linux** — `linux/install.sh` handles install *and* updates end to end
   (dependencies, build to `/opt/bamf`, systemd unit, start). For Proxmox LXC
   specifics see `linux/README-PROXMOX.md`.
+- **OpenWrt** — on a 64-bit ARM router, the `linux-musl-arm64` download has its
+  own `install.sh`. See [Install on OpenWrt](#install-on-openwrt).
 - **Home Assistant** — add this repository to the Add-on Store and install
   the BAMF add-on. See [Home Assistant add-on](#home-assistant-add-on).
 - **Docker** — `docker run` the image from GHCR on the host's network; nothing
@@ -75,6 +77,46 @@ However it's installed, the first time the dashboard opens it asks two things:
 which of the networks this machine is on to watch, and a password. Both are in
 Settings afterwards. See [First-run setup](#first-run-setup). An install
 updated from an older version doesn't ask; it carries on as it was.
+
+### Install on OpenWrt
+
+BAMF can run on the router itself, which sees every network the router is on, including a guest or IoT network
+that a separate machine would need its own port on. It needs a **64-bit ARM** router (an Intel or 32-bit one
+isn't covered), OpenWrt with `apk` (25.12) or `opkg` (24.10 and older), **about 300 MB of storage** and
+**about 150 MB of memory** to spare: BAMF itself is 110 MB, and its database and nightly backups grow.
+That is more than the flash of most routers, so the storage is usually a USB drive, an SD card or a partition,
+or the eMMC on a router that has one. In a test it used 115 to 150 MB of memory on an OpenWrt 25.12 virtual machine.
+
+Download `BAMF-*-linux-musl-arm64.tar.gz` from the [releases](https://github.com/rhc52980/BAMF_Network_Monitor/releases/latest)
+(the `musl` one: OpenWrt doesn't use the C library the other Linux downloads do), unpack it somewhere with room, and run
+its installer as root:
+
+```sh
+tar xzf BAMF-*-linux-musl-arm64.tar.gz
+cd BAMF-*-linux-musl-arm64
+sh install.sh                       # to /opt/bamf
+sh install.sh --dir /mnt/usb/bamf   # or onto a USB drive, SD card or other disk
+```
+
+It checks the router and the space first, then installs what BAMF needs (`libstdcpp6 libopenssl3 libpcap1
+ca-bundle`), puts the program in place, writes a start-up script (`/etc/init.d/bamf`, started at boot and
+restarted if it stops), starts it, and prints the dashboard's address. A fresh install is set to scan **the
+router's own networks** (every `br-` bridge with a private address: `br-lan`, a guest or IoT bridge) and never
+the internet side; change them later in Settings, Scanning, Networks.
+
+- **Update:** unpack a newer download in a new folder and run its `install.sh`. It finds where BAMF is,
+  copies the database to `backups/` first, and keeps the database and `appsettings.json` (the new defaults go in
+  `appsettings.new.json`).
+- **Take it away:** `sh install.sh --uninstall` stops it and removes the start-up script and leaves the data;
+  add `--purge` to delete the data too. `sh install.sh --help` lists the options.
+- **It refuses** a router that isn't 64-bit ARM, a folder in memory (`/tmp`), and a place without the space,
+  and says why.
+- **Hardware offloading.** Scanning and finding devices work either way. The traffic monitor (bandwidth by device,
+  and DHCP and DNS watching) reads packets as they cross the router, and **hardware flow offloading** sends
+  established connections around the CPU, so those would be missed. If those views look empty, switch off
+  *hardware* flow offloading (LuCI: Network, Firewall, Routing/NAT Offloading). Software offloading shouldn't matter.
+  This hasn't been tried on a router with it on.
+- **Tried so far** only on OpenWrt 25.12 in a virtual machine, not yet on a router.
 
 ## Build
 

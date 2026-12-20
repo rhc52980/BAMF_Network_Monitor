@@ -38,7 +38,9 @@ it is on) work too.
 the musl C library, which the other Linux downloads don't. It needs a few packages (on OpenWrt:
 `apk add libstdcpp6 libopenssl3 libpcap1 ca-bundle`) and a place with about 150 MB free to keep it and its
 data, which an OpenWrt router's own flash often isn't: use a USB drive, an SD card or an extra partition.
-So far this one has been run on an OpenWrt 25.12 virtual machine, not yet on a router.
+The package has an installer for OpenWrt: `sh install.sh` from the extracted folder sets it all up, as a service
+that starts at boot (see the full documentation, *Install on OpenWrt*). So far this one has been run on an
+OpenWrt 25.12 virtual machine, not yet on a router.
 
 **Docker** (amd64 and arm64), on the host's network because ARP can't cross
 Docker's own:
