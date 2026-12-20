@@ -2,6 +2,16 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.61.0",
+      "date": "2026-12-20",
+      "items": [
+        "Firewalla country watch: Alert on a large upload, its own switch and off by default. A security alert when a device has sent a watched country more than a limit in one day: 100 MB unless you change it, with lower limits for a single device or every device with a tag (a few MB suits a smart-home hub). A device's own limit wins; otherwise the lowest limit among its tags.",
+        "Alert on more than usual, also off by default: a device that has sent a country more than three times its biggest day of the past two weeks, and at least 1 MB. It stays quiet for the first week while BAMF learns what is usual. Both are sent once for a device, a country and a day.",
+        "Fixed: the Countries card, the first-contact alert and the Leave out list showed a device's address instead of its name when Firewalla's device names were the only name it had. Reported by a tester on a real Firewalla.",
+        "Confirmed on a real Firewalla: a day's country totals match the figures in Firewalla's own flow export. The new alerts have only run against a stand-in so far."
+      ]
+    },
+    {
       "version": "2.60.0",
       "date": "2026-12-19",
       "items": [
