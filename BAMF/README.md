@@ -267,7 +267,7 @@ git tag v1.9.0 && git push --tags
 |---|---|
 | `Urls` | Listen address. Default `http://0.0.0.0:8840` (all interfaces). To use another port, change the number (or list two, separated by `;`), restart BAMF and open the port in the firewall; the Windows desktop shortcut and the installers' Dashboard line follow it. |
 | `Bamf:HttpsPort` | The port for HTTPS turned on under **Settings → Security → HTTPS**. Default `8843`. See [Serving the dashboard over HTTPS](#serving-the-dashboard-over-https). |
-| `Bamf:Subnets` | List of CIDRs to scan, e.g. `["192.168.1.0/24", "192.168.2.0/24"]`. Empty list = auto-detect every active IPv4 interface. (`Bamf:Subnet` as a single string still works for back-compat.) A list saved in **Settings → Scanning → Networks** replaces this one; see [Networks](#networks). |
+| `Bamf:Subnets` | List of CIDRs to scan, e.g. `["192.168.1.0/24", "192.168.2.0/24"]`. Empty (as shipped since 2.75) = auto-detect: every private network (10.x, 172.16-31.x, 192.168.x, 100.64-127.x) an active IPv4 interface has an address on. A public network is never scanned unless you list it, and the first-run screen and Settings let you pick. (`Bamf:Subnet` as a single string still works for back-compat.) A list saved in **Settings → Scanning → Networks** replaces this one; see [Networks](#networks). |
 | `Bamf:DeviceLinkTemplate` | Where a device's IP link points when it has no link of its own. `{ip}` is the device address. Default `http://{ip}`. |
 | `Bamf:HistoryRetentionDays` | Days of online/offline history to keep (default 90, pruned daily). |
 | `Bamf:Backup:CopyTo` | A folder each nightly backup is copied to as well, a NAS share say (default none). One saved in **Settings → System** replaces it. See [Backups](#backups). |

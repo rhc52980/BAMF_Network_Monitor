@@ -84,6 +84,20 @@ public partial class ScannerService
         return null;
     }
 
+    /// <summary>The ranges auto-detect will scan: the private ones. Not 169.254 (a machine with no address from DHCP), and never a public one.</summary>
+    private static readonly (IPAddress Network, int Prefix)[] AutoRanges =
+    [
+        (IPAddress.Parse("10.0.0.0"), 8), (IPAddress.Parse("172.16.0.0"), 12), (IPAddress.Parse("192.168.0.0"), 16), (IPAddress.Parse("100.64.0.0"), 10),
+    ];
+
+    /// <summary>
+    /// Whether auto-detect scans a network this machine is on: a private one with room for devices. A public network, or one an interface has by
+    /// default and means nothing as a LAN, is left alone: Settings only adds private networks for the same reason, so that nothing is swept and
+    /// port-scanned that its owner didn't pick. A wide private network is still scanned, from its first /21 (see EnumerateSubnet).
+    /// </summary>
+    public static bool AutoScans(IPAddress network, int prefix) =>
+        network.AddressFamily == AddressFamily.InterNetwork && prefix <= 30 && AutoRanges.Any(r => prefix >= r.Prefix && InSubnet(network, r.Network, r.Prefix));
+
     /// <summary>Every network this machine has an IPv4 address on, and the interface it's on.</summary>
     public static List<(IPAddress Network, int Prefix, string Interface)> DetectLocalNetworks()
     {
@@ -104,6 +118,9 @@ public partial class ScannerService
         }
         return result;
     }
+
+    /// <summary>Networks auto-detect left alone, so each is said once and not every pass.</summary>
+    private readonly HashSet<string> _warnedNotAutoScanned = new();
 
     private List<(IPAddress Network, int Prefix)> ResolveSubnets()
     {
@@ -135,10 +152,15 @@ public partial class ScannerService
             return result;
         }
 
-        // Auto-detect: every operational non-loopback IPv4 interface.
-        result.AddRange(DetectLocalNetworks().Select(n => (n.Network, n.Prefix)));
+        // Auto-detect: every operational non-loopback IPv4 interface with a private network on it.
+        foreach (var n in DetectLocalNetworks())
+        {
+            if (AutoScans(n.Network, n.Prefix)) result.Add((n.Network, n.Prefix));
+            else if (_warnedNotAutoScanned.Add($"{n.Network}/{n.Prefix}"))
+                _log.LogInformation("Not scanning {Network}/{Prefix} on {Interface}: it isn't a private network with room for devices. Add it in Settings if you mean to scan it.", n.Network, n.Prefix, n.Interface);
+        }
         if (result.Count == 0)
-            throw new InvalidOperationException("No active IPv4 interface found; set Bamf:Subnets in appsettings.json");
+            throw new InvalidOperationException("No private network found on this machine; add the networks to scan in Settings, or set Bamf:Subnets in appsettings.json");
         return result;
     }
 

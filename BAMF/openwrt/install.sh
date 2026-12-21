@@ -156,7 +156,8 @@ fi
 # the router's own can be put in. An install that has run, or whose list you have edited, is left as it is.
 FRESH=0
 if [ ! -f "$APP_DIR/bamf.db" ]; then
-    if [ ! -f "$APP_DIR/appsettings.json" ] || grep -q '"Subnets": *\[ *"192\.168\.1\.0/24", *"192\.168\.2\.0/24" *\]' "$APP_DIR/appsettings.json"; then FRESH=1; fi
+    # Shipped empty since 2.75; older packages shipped 192.168.1.0/24 and 192.168.2.0/24, which still counts.
+    if [ ! -f "$APP_DIR/appsettings.json" ] || grep -q -E '"Subnets": *\[ *(\]|"192\.168\.1\.0/24", *"192\.168\.2\.0/24" *\])' "$APP_DIR/appsettings.json"; then FRESH=1; fi
 fi
 
 if [ -x "$INIT" ]; then
