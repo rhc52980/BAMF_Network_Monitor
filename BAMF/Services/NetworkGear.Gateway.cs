@@ -402,11 +402,14 @@ public sealed partial class NetworkGear
             {
                 // The first read only sets where it starts from: what the gateway logged before is history, not news.
                 _store.SetSetting(key, mine.Count > 0 ? mine.Max(t => t.At)! : DateTime.UtcNow.ToString("o"));
+                if (source == "firewalla") LogEarlierAlarms(source, mine);
                 continue;
             }
             var fresh = mine.Where(t => string.CompareOrdinal(t.At, mark) > 0).ToList();
             if (fresh.Count == 0) continue;
             _store.SetSetting(key, fresh.Max(t => t.At)!);
+            if (source == "firewalla") fresh = ApplyAlarmPolicy(source, fresh);        // a firewall's alarms: the history, and the repeats of the day set aside
+            if (fresh.Count == 0) continue;
             _pendingThreats.AddRange(fresh);
         }
         if (_pendingThreats.Count == 0) return;
@@ -420,6 +423,8 @@ public sealed partial class NetworkGear
         {
             var list = kind.ToList();
             var (title, detail) = GatewayEvents.Summarize(list);
+            if (!kind.Key && TakeHeld(list.Select(e => e.Source)) is > 0 and var held)
+                detail += $" Plus {held} {(held == 1 ? "repeat" : "repeats")} of alarms already told, held back since the last alert.";
             await RaiseGatewayEvent("threat", title, detail, DateTime.UtcNow.ToString("o"), ct, DeviceOf(list));
         }
     }

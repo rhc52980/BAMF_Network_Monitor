@@ -660,6 +660,13 @@
   .act-card h3 .fw-range { display: inline-flex; gap: 4px; margin-left: 12px; font-weight: 400; vertical-align: middle; }
   .act-card h3 .fw-range[hidden] { display: none; }
   .fw-range .toggle { min-height: 32px; padding: 4px 12px; }
+  /* One Firewalla alarm: what it was and whether it was told, when, then who and where, wrapping rather than cutting anything off. */
+  .fwa { padding: 8px 0; border-top: 1px solid var(--line); }
+  .fwa:first-child { border-top: 0; }
+  .fwa-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; }
+  .fwa-title { font-weight: 500; }
+  .fwa-when { color: var(--text-dim); font-size: 12px; white-space: nowrap; }
+  .fwa-sub { color: var(--text-dim); font-size: 12px; margin-top: 4px; overflow-wrap: anywhere; }
   .fw-range .toggle[aria-pressed="true"] { color: var(--text); border-color: var(--focus); background: var(--panel-2); font-weight: 500; }
   .talker .fwt-bar i { display: block; height: 100%; background: var(--led-on); opacity: .7; border-radius: 4px; }
   .talker .strip { display: flex; align-items: flex-end; gap: 1px; height: 22px; }

@@ -34,6 +34,9 @@ let arpWatch = true, certWatch = true, ipv6Watch = true, raWatch = true, takeove
 let fwTotalsDays = 1;     // how far back the Firewalla card on Activity looks: 1, 7 or 30 days (kept per browser)
 let fwCountriesDays = 1;     // how far back the countries card looks: 1, 7 or 30 days (kept per browser)
 let fwCountriesCache = null;   // traffic to the watched countries, for its card on Activity
+let fwAlarmsDays = 1;          // how far back the alarms card looks: 1, 7 or 30 days (kept per browser)
+let fwAlarmsCache = null;      // the alarms BAMF kept, for its card on Activity
+let fwAlarmsState = "";        // "loading" while it asks, "failed" when the last ask did not get through
 let fwTotalsCache = null;   // Firewalla's 24-hour totals per device, for its card on Activity
 let dnsFilterCache = null;   // the Pi-hole or AdGuard Home reader, for its card on Activity and its rows in Settings
 let addressWatch = false, signInAlert = false;   // alert on a changed public address, on a sign-in from a new address

@@ -641,6 +641,69 @@ function fwCountriesExportLink(d) {
   if (range) for (const b of range.querySelectorAll("button")) b.onclick = () => setFwCountriesDays(+b.dataset.days);
 }
 
+// ---- Alarms (Firewalla) ----
+// Every alarm BAMF read from Firewalla, told or held back as a repeat, for the days it keeps (30). Only there while the history is switched on.
+const FW_ALARM_KEY = "bamf-fw-alarms-days";
+const FW_ALARM_BADGE = {
+  told: ["Told", "BAMF sent an alert for this alarm."],
+  held: ["Held back", "A repeat of an alarm already told today for the same device and destination, so no alert was sent."],
+  earlier: ["Earlier", "Already there when BAMF started reading alarms, so no alert and no device is known."],
+};
+function fwAlarmDaysSaved() { try { const n = +localStorage.getItem(FW_ALARM_KEY); return FW_RANGES.includes(n) ? n : 1; } catch { return 1; } }
+fwAlarmsDays = fwAlarmDaysSaved();
+async function loadFwAlarms() {
+  fwAlarmsState = "loading";
+  if (fwAlarmsCache) renderFwAlarmsCard();
+  try {
+    const r = await fetch("/api/firewalls/alarms?days=" + fwAlarmsDays);
+    if (r.ok) { fwAlarmsCache = await r.json(); fwAlarmsState = ""; }
+    else if (r.status === 409) { fwAlarmsCache = null; fwAlarmsState = ""; }          // the history is off
+    else fwAlarmsState = "failed";
+  } catch { fwAlarmsState = "failed"; }
+  renderFwAlarmsCard();
+}
+function setFwAlarmsDays(n) {
+  if (!FW_RANGES.includes(n) || n === fwAlarmsDays) return;
+  fwAlarmsDays = n;
+  try { localStorage.setItem(FW_ALARM_KEY, String(n)); } catch { /* private window */ }
+  loadFwAlarms();
+}
+function renderFwAlarmsCard() {
+  const card = $("fwAlarmsCard"), body = $("fwAlarmsBody"), d = fwAlarmsCache;
+  if (!card || !body) return;
+  card.hidden = !d;
+  if (card.hidden) return;
+  body.innerHTML = "";
+  for (const b of $("fwAlarmsRange").querySelectorAll("button")) b.setAttribute("aria-pressed", String(+b.dataset.days === d.days));
+  $("fwAlarmsTitle").textContent = d.days === 1 ? "Firewalla alarms, today" : `Firewalla alarms, last ${d.days} days`;
+  const link = $("fwAlarmsExport");
+  link.hidden = !d.total;
+  link.href = "/api/firewalls/alarms/export?days=" + d.days;
+  link.textContent = d.days > 1 ? `Download the last ${d.days} days as CSV` : "Download today as CSV";
+  const held = d.rows.filter(x => x.status === "held").length;
+  $("fwAlarmsSub").textContent = fwAlarmsState === "loading" ? "Loading\u2026" : d.total
+    ? `${d.total} alarm${d.total === 1 ? "" : "s"} ${d.days === 1 ? "today" : `in the last ${d.days} days`}${d.quiet ? `, ${held} held back as repeats` : ""}.`
+    : `No alarms ${d.days === 1 ? "today" : `in the last ${d.days} days`}. Alarms appear here as BAMF reads them from Firewalla, from the moment the history was switched on.`;
+  for (const x of d.rows) {
+    const [label, why] = FW_ALARM_BADGE[x.status] || [x.status, ""];
+    const where = x.remote ? ` \u00b7 to ${x.remote}${x.region ? " (" + (x.regionName || x.region) + ")" : ""}` : "";
+    const row = document.createElement("div");
+    row.className = "fwa";
+    row.title = x.message || "";
+    row.innerHTML = `<div class="fwa-top"><span class="fwa-title">${esc(x.title)} <span class="tag-chip" title="${esc(why)}">${esc(label)}</span></span>` +
+      `<span class="fwa-when" title="${esc(x.at)}">${esc(new Date(x.at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }))}</span></div>` +
+      `<div class="fwa-sub">${esc(x.who || (x.status === "earlier" ? "Device not looked up" : "Device unknown"))}${esc(where)}</div>`;
+    body.appendChild(row);
+  }
+  $("fwAlarmsNote").textContent = (d.total > d.shown ? `The newest ${d.shown} of ${d.total}. ` : "") +
+    (fwAlarmsState === "failed" ? "Couldn't reach BAMF just now, so this may be out of date. " : "") +
+    `Kept for ${d.keptDays} days. Hover an alarm for Firewalla's message.`;
+}
+{
+  const range = $("fwAlarmsRange");
+  if (range) for (const b of range.querySelectorAll("button")) b.onclick = () => setFwAlarmsDays(+b.dataset.days);
+}
+
 // ---- DNS filter (Pi-hole or AdGuard Home) ----
 // What the filter says each device asked and had blocked over the last day. Only there when the reader is switched on.
 function renderDnsFilterCard() {

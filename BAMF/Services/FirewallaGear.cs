@@ -363,8 +363,10 @@ public sealed class FirewallaGear : IGatewaySource
             if (ts <= 0 || ts > 4_000_000_000) continue;
             var at = DateTimeOffset.FromUnixTimeMilliseconds((long)(ts * 1000)).UtcDateTime.ToString("o");
             var message = Text(e, "message");
-            events.Add(new GearEvent(SourceId, at, "threat", title, message.Length > MostAlarmText ? message[..MostAlarmText] : message, Blocked: false, BlockKnown: false));
-            keys?.Add((Text(e, "gid"), e.TryGetProperty("aid", out var a) && a.ValueKind == JsonValueKind.Number && a.TryGetInt64(out var aid) ? aid : 0));
+            var gid = Text(e, "gid");
+            var number = e.TryGetProperty("aid", out var a) && a.ValueKind == JsonValueKind.Number && a.TryGetInt64(out var aid) ? aid : 0;
+            events.Add(new GearEvent(SourceId, at, "threat", title, message.Length > MostAlarmText ? message[..MostAlarmText] : message, Blocked: false, BlockKnown: false, Id: number == 0 ? "" : $"{gid}:{number}"));
+            keys?.Add((gid, number));
         }
         string? next = null;
         if (d.RootElement.ValueKind == JsonValueKind.Object) next = Text(d.RootElement, "next_cursor");
@@ -647,7 +649,7 @@ public sealed class FirewallaGear : IGatewaySource
             var ip = host?.Ip is { Length: > 0 } hip ? hip : detail.Ip;
             var label = ownName != "" ? ownName : detail.Name != "" ? detail.Name : ip != "" ? ip : mac;
             var who = label == "" ? "" : ip != "" && ip != label ? $"{label} ({ip})" : label;
-            result.Add(ev with { Mac = mac, Who = who, Detail = Describe(ev.Detail, detail, who) });
+            result.Add(ev with { Mac = mac, Who = who, Remote = detail.RemoteDomain != "" ? detail.RemoteDomain : detail.RemoteIp, Region = detail.Region, Detail = Describe(ev.Detail, detail, who) });
         }
         return result;
     }

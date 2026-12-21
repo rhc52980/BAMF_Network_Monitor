@@ -4914,6 +4914,23 @@ any other alert about one device. If a lookup fails the alert goes out as Firewa
 BAMF tries that alarm again on the next reads, up to three times. A Read Only token can read an alarm's
 record.
 
+Two more switches, each off until you switch it on, change what is done with the alarms:
+
+**Quiet repeated alarms** tells only the first alarm of a kind each day for the same device **and the same
+destination** (the remote domain, or its address when there is no domain). The same again that day is held
+back, and the next alert says how many: *Plus 3 repeats of alarms already told, held back since the last
+alert.* A new destination, a different kind of alarm or a different device is told at once, and an alarm
+BAMF could not match to a device (its lookup failed) is always told: only an alarm that is surely a repeat is
+held back. A day is the local day, and at most 2,000 kinds are remembered a day; past that nothing more is held.
+
+**Alarm history** keeps every alarm BAMF reads, told or held back, for 30 days, with its time, kind, device,
+destination and country, Firewalla's message, and whether it was told, held back as a repeat, or already
+there when BAMF started reading (*earlier*: no device is looked up for those). It is the **Firewalla alarms**
+card on Activity (Today, 7 days or 30 days, with a CSV download), and it works with or without the quiet
+switch. Switching it off, or removing Firewalla, forgets what it kept. It is read from
+`GET /api/firewalls/alarms?days=1|7|30` and `GET /api/firewalls/alarms/export` (409 while it is off); the
+list stops at the newest 1,000.
+
 An alert about exactly one device is **kept with that device**. On **Activity**, its row has a **Show
 device** button that opens it, and in that device's **History** it is listed with its detail (where it was
 talking to, and which way), not only its title. A device's history matches such an alert exactly, so a
@@ -5048,7 +5065,7 @@ differently, the card shows the error. An issue with what it said helps.
 
 The API is `GET /api/firewalls` (what can be added, and each one's address, interval, state and
 whether a token is saved, never the token, and how its alarms are doing), `POST /api/settings/firewalls`
-(`id`, and any of `on`, `alarms`, `names`, `totals`, `totalsHistory`, `url`, `token`, `minutes` and `remove`; for `"id":"opnsense"`, `on`, `url`, `key`, `secret`, `verify` and `remove`), `GET /api/firewalls/totals` (the last 24 hours per device, busiest first; `?days=7` or `?days=30` adds up the days kept while the history is on and says `daysRecorded` and the first day, `since`; any other value is the last 24 hours), and `POST /api/firewalls/test` (`id`, and a `url` and
+(`id`, and any of `on`, `alarms`, `alarmQuiet`, `alarmHistory`, `names`, `totals`, `totalsHistory`, `url`, `token`, `minutes` and `remove`; for `"id":"opnsense"`, `on`, `url`, `key`, `secret`, `verify` and `remove`), `GET /api/firewalls/totals` (the last 24 hours per device, busiest first; `?days=7` or `?days=30` adds up the days kept while the history is on and says `daysRecorded` and the first day, `since`; any other value is the last 24 hours), and `POST /api/firewalls/test` (`id`, and a `url` and
 `token` to try instead of the saved ones; 429 within ten seconds of the last).
 
 ### Checks on your network: before and after a change, segmentation, address pools
