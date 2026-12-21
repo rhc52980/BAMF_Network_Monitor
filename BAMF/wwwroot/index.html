@@ -1270,9 +1270,14 @@
           </label>
           <div class="set-row set-stack" id="fwCtyRows">
             <span class="set-label">Countries to watch
-              <span class="set-hint">Two-letter codes, separated by commas, like <code>CN, RU</code>: up to 10. They are Firewalla's own codes, so the United Kingdom is <code>GB</code>. Adding a country learns what has talked to it over the past week quietly, so only what happens after counts as news.</span>
+              <span class="set-hint">Search by name or code and pick one: up to 10, saved as you add or remove them. Firewalla's codes are the usual two letters, so the United Kingdom is <code>GB</code>. Adding a country learns what has talked to it over the past week quietly, so only what happens after counts as news.</span>
             </span>
-            <span class="set-field"><input class="modal-input" id="fwCtyList" size="24" placeholder="CN, RU" autocomplete="off" spellcheck="false" aria-label="Countries to watch, as two-letter codes"> <button type="button" class="export-btn" id="fwCtySave">Save countries</button></span>
+            <span class="tag-pick" id="fwCtyChips" aria-live="polite"></span>
+            <div class="fw-combo">
+              <input class="modal-input" id="fwCtyAdd" role="combobox" aria-expanded="false" aria-controls="fwCtyOptions" aria-autocomplete="list" aria-label="Add a country to watch: type its name or code" placeholder="Search countries, like Germany or DE" autocomplete="off" spellcheck="false">
+              <ul class="fw-options" id="fwCtyOptions" role="listbox" aria-label="Matching countries" hidden></ul>
+            </div>
+            <span class="set-hint" id="fwCtyAddNote" aria-live="polite"></span>
           </div>
           <label class="set-row">
             <span class="set-label">Alert on first contact

@@ -58,7 +58,7 @@ function run(state) {
     setToggleState: (el, on) => { el.on = on; }, fmtAgo: () => "just now", dispName: h => h.name, hosts: [],
     fwAdding: null, fwCache: state,
   });
-  vm.runInContext([take(js, "function renderFirewalls("), take(js, "function renderFirewalla("), take(js, "function renderOpnsense("), take(js, "function renderPfsense("), take(js, "function fwReadLine("), take(js, "function fwCtyLabel("), take(js, "function fwLimitSplit("), ["const fwLimitBytes", "const fwLimitText"].map(start => js.split("\n").find(l => l.startsWith(start)).trim()).join("\n"), take(js, "function renderFwCountryLimits("), take(js, "function renderFwCountries("),
+  vm.runInContext([take(js, "function renderFirewalls("), take(js, "function renderFirewalla("), take(js, "function renderOpnsense("), take(js, "function renderPfsense("), take(js, "function fwReadLine("), take(js, "function fwCtyLabel("), take(js, "function fwLimitSplit("), ["const fwLimitBytes", "const fwLimitText"].map(start => js.split("\n").find(l => l.startsWith(start)).trim()).join("\n"), take(js, "function renderFwCountryLimits("), "function renderFwCtyPicker() {}", take(js, "function renderFwCountries("),
     "globalThis.renderFirewalls = renderFirewalls;"].join(";\n"), ctx);
   vm.runInContext(`var $c = (typeof $ !== "undefined");`, ctx);
   return { els, render: () => ctx.renderFirewalls(), ctx };
