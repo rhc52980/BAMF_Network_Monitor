@@ -184,7 +184,7 @@ public class FirewallCountriesTests
         Assert.Equal("First contact with China (CN)", alert.Title);
         Assert.Contains("192.168.30.13", alert.Detail);
         Assert.Contains("for the first time", alert.Detail);
-        Assert.Contains("4.0 MB sent", alert.Detail);
+        Assert.Contains("4.2 MB sent", alert.Detail);
         Assert.Equal(store.GetAll().Single(h => h.Mac == Camera).Id, alert.HostId);                         // kept with the device, so Activity can open it
 
         await Again(gear, g);                                                                               // the same again: told once

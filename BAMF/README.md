@@ -24,6 +24,11 @@ Every scan cycle (default 60 s) the service:
 
 The dashboard at `http://<server>:8840` polls `/api/hosts` every 10 seconds.
 
+**Sizes are counted in thousands**, the way a router, a Firewalla and a speed test count them: 1 kB is 1,000
+bytes, 1 MB is 1,000 kB, 1 GB is 1,000 MB. So a figure here lines up with the same one on your firewall. (Before
+2.65.0 BAMF counted in 1,024s and still wrote kB, so its figures ran 2 to 5% higher than the firewall's.) An
+upload limit of "100 MB" means 100,000,000 bytes.
+
 ## Requirements
 
 - **Windows**: Server 2022 (also fine on Win 10/11 and Server 2019).

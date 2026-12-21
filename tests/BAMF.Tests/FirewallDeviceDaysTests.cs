@@ -117,7 +117,7 @@ public class FirewallDeviceDaysTests
 
         store.SaveTotalsDay("firewalla", day(2), new[] { T(Tv, 1_000_000_000, 0), T(Laptop, 200, 20) });
         var (_, text, fields) = reports.Compose(TimeSpan.FromDays(7));
-        Assert.Contains("Busiest by Firewalla, last 7 days (2 of 7 days read): Lounge TV (down 5.59 GB, up 977 kB); 192.168.30.12 (down 300 B, up 30 B)", text);
+        Assert.Contains("Busiest by Firewalla, last 7 days (2 of 7 days read): Lounge TV (down 6.00 GB, up 1.0 MB); 192.168.30.12 (down 300 B, up 30 B)", text);
         Assert.Contains(fields, f => f.Name == "Busiest by Firewalla, last 7 days (2 of 7 days read)");
 
         await c.PostAsJsonAsync("/api/settings/firewalls", new { id = "firewalla", totalsHistory = false });

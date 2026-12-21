@@ -340,9 +340,9 @@ test("pressing it asks for that device, country and span, shows it is asking, an
   await c.done();
   const out = destBlock(c).innerHTML;
   assert.match(out, /aria-expanded="true"[^>]*>Hide<\/button>/);
-  assert.match(out, /Today: 11 connections to 2 places, 8\.9 kB sent, 1\.1 kB received\. <b>4 blocked<\/b>, 7 allowed\./);
+  assert.match(out, /Today: 11 connections to 2 places, 9\.2 kB sent, 1\.1 kB received\. <b>4 blocked<\/b>, 7 allowed\./);
   assert.match(out, /<span class="nm" title="cdn\.example\.cn">cdn\.example\.cn<small>8\.149\.241\.96 \u00b7 :443 TCP<\/small><\/span>/);
-  assert.match(out, /\u2191 8\.8 kB \u2193 1000 B/);
+  assert.match(out, /\u2191 9\.0 kB \u2193 1\.0 kB/);
   assert.match(out, /<span class="dest-blocked">4 of 9 blocked<\/span>/);              // the flag says it in words
   assert.equal([...out.matchAll(/dest-blocked/g)].length, 1);                          // a place nothing was blocked at has none
 });

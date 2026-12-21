@@ -320,5 +320,5 @@ public sealed class ReportService : BackgroundService
         if (s.TotalDays < 1) return $"{(int)s.TotalHours} h";
         return $"{(int)s.TotalDays} d {s.Hours} h";
     }
-    private static string Bytes(long n) => n < 1024 ? $"{n} B" : n < 1048576 ? $"{n / 1024.0:F0} kB" : n < 1073741824 ? $"{n / 1048576.0:F1} MB" : $"{n / 1073741824.0:F2} GB";
+    private static string Bytes(long n) => n < 1000 ? $"{n} B" : n < 1_000_000 ? $"{n / 1e3:F0} kB" : n < 1_000_000_000 ? $"{n / 1e6:F1} MB" : $"{n / 1e9:F2} GB";
 }

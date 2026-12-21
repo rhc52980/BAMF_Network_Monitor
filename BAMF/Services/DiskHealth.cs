@@ -9,7 +9,7 @@ public sealed class DiskHealth : BackgroundService
 {
     public const int DefaultPercent = 10, MinPercent = 2, MaxPercent = 50;
     /// <summary>Whatever the percentage says, less than this free is low: a big disk at 12% free can still have only a few hundred megabytes.</summary>
-    public const long MinFreeBytes = 500L * 1024 * 1024;
+    public const long MinFreeBytes = 500_000_000;
     public static readonly TimeSpan Repeat = TimeSpan.FromHours(24);
 
     public sealed record Volume(string Role, string Path, long TotalBytes, long FreeBytes, double FreePercent, bool Low);
@@ -105,8 +105,8 @@ public sealed class DiskHealth : BackgroundService
         return say;
     }
 
-    private static string Gb(long b) => b >= 1L << 30 ? $"{b / (double)(1L << 30):0.#} GB" : $"{b / (double)(1L << 20):0} MB";
-    private static string Mb(long b) => b >= 1L << 30 ? $"{b / (double)(1L << 30):0.#} GB" : b >= 1L << 20 ? $"{b / (double)(1L << 20):0.#} MB" : $"{b / 1024.0:0} KB";
+    private static string Gb(long b) => b >= 1_000_000_000 ? $"{b / 1e9:0.#} GB" : $"{b / 1e6:0} MB";
+    private static string Mb(long b) => b >= 1_000_000_000 ? $"{b / 1e9:0.#} GB" : b >= 1_000_000 ? $"{b / 1e6:0.#} MB" : $"{b / 1e3:0} kB";
 
     protected override async Task ExecuteAsync(CancellationToken ct)
     {

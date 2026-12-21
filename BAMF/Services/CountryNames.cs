@@ -26,5 +26,5 @@ public static class CountryNames
     public static string Label(string code) => Names.TryGetValue(code, out var n) ? $"{n} ({code})" : code;
 
     /// <summary>A byte count in words: "4.2 MB".</summary>
-    public static string Bytes(long n) => n < 1024 ? $"{n} B" : n < 1048576 ? $"{n / 1024.0:F0} kB" : n < 1073741824 ? $"{n / 1048576.0:F1} MB" : $"{n / 1073741824.0:F2} GB";
+    public static string Bytes(long n) => n < 1000 ? $"{n} B" : n < 1_000_000 ? $"{n / 1e3:F0} kB" : n < 1_000_000_000 ? $"{n / 1e6:F1} MB" : $"{n / 1e9:F2} GB";
 }

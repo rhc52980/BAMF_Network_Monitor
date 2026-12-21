@@ -280,13 +280,13 @@ test("the Activity card is not there when totals are off and says it is waiting 
 test("the Activity card lists the busiest first, scaled to the busiest, says what the figures are, and keeps a name from becoming markup", () => {
   const a = activity(day()); a.render();
   assert.equal(a.els.fwTotalsCard.hidden, false);
-  assert.match(a.els.fwTotalsSub.textContent, /^30 devices moved data in the last 24 hours: 4.66 GB down, 953.7 MB up, as Firewalla counted it\. Read 1 min ago\./);
+  assert.match(a.els.fwTotalsSub.textContent, /^30 devices moved data in the last 24 hours: 5.00 GB down, 1.00 GB up, as Firewalla counted it\. Read 1 min ago\./);
   const rows = a.els.fwTotalsBody.children;
   assert.equal(rows.length, 2);
   assert.match(rows[0].innerHTML, /Living room TV/);
   assert.match(rows[0].innerHTML, /width:100%/);                                         // the busiest fills the bar
   assert.match(rows[1].innerHTML, /width:44%/);                                          // 1.4 GB against 3.2 GB
-  assert.match(rows[0].innerHTML, /\u2193 2.79 GB \u2191 190.7 MB/);
+  assert.match(rows[0].innerHTML, /\u2193 3.00 GB \u2191 200.0 MB/);
   assert.doesNotMatch(rows[1].innerHTML, /<b>Laptop/);                                    // escaped
   assert.match(rows[1].innerHTML, /&lt;b&gt;Laptop/);
   assert.match(a.els.fwTotalsNote.textContent, /busiest 2 of 30/);
