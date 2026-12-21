@@ -5042,6 +5042,19 @@ but Firewalla's flows only start part-way into the span, it says when they start
 Firewalla keeps. A quiet device, such as a smart-home hub, usually fits in a page or two even over 30 days.
 Switching Watch countries off, or removing Firewalla, takes it away.
 
+A **Places | Ports** switch above the list shows the same read by port instead of by place: one row for each
+protocol and port, named where it is a well-known one (UDP 123 is NTP, UDP 443 is QUIC), with its share of the
+connections and its share of the traffic (the bytes sent and received), the biggest by bytes first, ten of them
+and the rest as one row. A share that is there but under one percent reads "<1%". It is worked out from the flows
+already read, so it costs Firewalla nothing. Under the list, **Download the places as CSV** (or **the ports**, on
+that view) saves what that read found, every place or port rather than the busiest few: the places with their
+host, address, port, protocol, bytes sent and received, connections and blocked connections; the ports with
+their service, connections, blocked, bytes and both shares to one decimal. It is the same read as the panel, so
+a cut-off read gives a cut-off file, and the link says so. The file is made when you ask and not kept, and a name
+a spreadsheet could read as a formula gets a quote in front of it. The two downloads are
+`GET /api/firewalls/countries/destinations/export?mac=…&region=CN&days=7&view=places` (or `view=ports`), and the
+panel's own answer, `GET /api/firewalls/countries/destinations`, now has `ports`, `portCount` and `portsOther`.
+
 **Download as CSV**, under the Countries card, saves what the card is showing (today, 7 or 30 days) for a
 spreadsheet: a row for each device, country and day, with the day, the device's name, address and MAC, the
 country, and the bytes sent and received as plain numbers so they can be added up. It has the same countries

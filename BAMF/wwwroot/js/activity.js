@@ -583,6 +583,25 @@ const FW_DEST_SPAN = { 1: ["today", "Today"], 2: ["yesterday and today", "Yester
 const fwDestWhen = t => new Date(t).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 const fwDestDay = t => new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 const fwDestKey = (x, d) => `${x.mac}|${x.region}|${fwDestSpan(d)}`;
+// A share (0 to 1) as the panel says it: "58%", "<1%" for something there but small, "0%" for nothing.
+const fwShare = s => { const p = (s || 0) * 100; return p <= 0 ? "0%" : p < 1 ? "<1%" : Math.round(p) + "%"; };
+// The panel's two views of the same read: the places it went, or the ports it used.
+function fwDestPorts(r) {
+  const ports = r.ports || [];
+  const row = (title, sub, conns, bytes, blocked) =>
+    `<div class="dest-row"><span class="nm" title="${esc(title)}">${esc(title)}${sub ? `<small>${esc(sub)}</small>` : ""}</span>` +
+    `<span class="amt" title="${esc(conns.text)} of the connections, ${esc(bytes.text)} of the traffic">${esc(conns.text)} \u00b7 ${esc(bytes.text)}</span>${blocked}</div>`;
+  const flag = (b, n) => b ? `<span class="dest-blocked">${b === n ? "all blocked" : `${b} of ${n} blocked`}</span>` : "";
+  const lines = ports.map(p => {
+    const name = p.port ? `${(p.protocol || "").toUpperCase()} ${p.port}`.trim() : (p.protocol ? p.protocol.toUpperCase() : "No port");
+    const sub = [p.name, `${p.connections.toLocaleString()} connection${p.connections === 1 ? "" : "s"}`, fmtBytes(p.up + p.down)].filter(Boolean).join(" \u00b7 ");
+    return row(name, sub, { text: fwShare(p.connectionShare) }, { text: fwShare(p.byteShare) }, flag(p.blocked, p.connections));
+  });
+  const o = r.portsOther;
+  if (o) lines.push(row(`${o.ports.toLocaleString()} other port${o.ports === 1 ? "" : "s"}`, `${o.connections.toLocaleString()} connection${o.connections === 1 ? "" : "s"} \u00b7 ${fmtBytes(o.up + o.down)}`, { text: fwShare(o.connectionShare) }, { text: fwShare(o.byteShare) }, flag(o.blocked, o.connections)));
+  const head = `<div class="dest-head" aria-hidden="true"><span>Port</span><span>connections \u00b7 traffic</span></div>`;
+  return `<div class="watch-note">Shares are of the connections, and of the bytes sent and received.</div>${head}${lines.join("")}`;
+}
 function fwDestBody(st, x, d) {
   if (st.loading) return `<div class="watch-note">Asking Firewalla\u2026${fwDestSpan(d) > 2 ? " A longer range can take a few seconds." : ""}</div>`;
   if (st.error) return `<div class="watch-note">${esc(st.error)} <button type="button" class="toggle" data-act="retry">Try again</button></div>`;
@@ -592,7 +611,7 @@ function fwDestBody(st, x, d) {
   if (!r.matched) return `<div class="watch-note">${r.scanned
     ? `Firewalla sent ${r.scanned.toLocaleString()} flows, but none were ${esc(x.name)}'s to ${esc(r.country)}, so it may not filter flows this way. Tell the developer.`
     : `Firewalla has no flows from ${esc(x.name)} to ${esc(r.country)} ${span}. It may keep less history than that.`}</div>`;
-  const places = r.count === 1 ? "1 place" : `${r.count.toLocaleString()} places`;
+  const placeCount = r.count === 1 ? "1 place" : `${r.count.toLocaleString()} places`;
   const blocked = r.blocked ? `<b>${r.blocked.toLocaleString()} blocked</b>, ${(r.connections - r.blocked).toLocaleString()} allowed.` : "None blocked.";
   // A read that was cut off says how far back it got and, when BAMF's own daily totals allow, how much of the period it covers. One that wasn't says
   // where Firewalla's flows start if that is later than the span, which is how much history it keeps.
@@ -600,19 +619,27 @@ function fwDestBody(st, x, d) {
   const covers = r.truncated && r.periodUp > 0 && r.periodUp >= r.up ? ` They cover ${fmtBytes(r.up)} of the ${fmtBytes(r.periodUp)} sent ${span}.` : "";
   const starts = !r.truncated && r.oldest && r.days > 2 && new Date(r.oldest) - new Date(r.from + "T00:00:00") > 864e5 ? ` Firewalla's flows here start on ${fwDestDay(r.oldest)}.` : "";
   const notes = (r.truncated ? ` Only the newest ${r.scanned.toLocaleString()} flows were read${reach}; older ones aren't here.${covers}` : starts) + (r.count > r.rows.length ? ` The busiest ${r.rows.length} of ${r.count.toLocaleString()} places.` : "");
-  const rows = r.rows.map(p => {
+  const places = r.rows.map(p => {
     const where = p.host || p.ip || "unknown";
     const sub = [p.host ? p.ip : "", [p.port ? ":" + p.port : "", p.protocol ? " " + p.protocol.toUpperCase() : ""].join("").trim()].filter(Boolean).join(" \u00b7 ");
     const flag = p.blocked ? `<span class="dest-blocked">${p.blocked === p.connections ? "all blocked" : `${p.blocked} of ${p.connections} blocked`}</span>` : "";
     return `<div class="dest-row"><span class="nm" title="${esc(where)}">${esc(where)}${sub ? `<small>${esc(sub)}</small>` : ""}</span>` +
       `<span class="amt" title="Sent ${fmtBytes(p.up)} \u00b7 received ${fmtBytes(p.down)}">\u2191 ${fmtBytes(p.up)} \u2193 ${fmtBytes(p.down)}</span>${flag}</div>`;
   }).join("");
-  return `<div class="watch-note">${lead}: ${r.connections.toLocaleString()} connection${r.connections === 1 ? "" : "s"} to ${places}, ${fmtBytes(r.up)} sent, ${fmtBytes(r.down)} received. ${blocked}${notes}</div>${rows}`;
+  const byPort = st.view === "ports" && !!r.ports;
+  const head = `<div class="watch-note">${lead}: ${r.connections.toLocaleString()} connection${r.connections === 1 ? "" : "s"} to ${placeCount}, ${fmtBytes(r.up)} sent, ${fmtBytes(r.down)} received. ${blocked}${notes}</div>`;
+  // The switch needs the ports, which a server from before this view doesn't send.
+  const sw = r.ports ? `<div class="dest-switch" role="group" aria-label="Show this traffic by"><button type="button" class="toggle" data-act="view" data-view="places" aria-pressed="${!byPort}">Places</button><button type="button" class="toggle" data-act="view" data-view="ports" aria-pressed="${byPort}">Ports</button></div>` : "";
+  const link = `/api/firewalls/countries/destinations/export?mac=${encodeURIComponent(x.mac)}&region=${encodeURIComponent(x.region)}&days=${fwDestSpan(d)}&view=${byPort ? "ports" : "places"}`;
+  const cut = r.truncated ? ` (newest ${r.scanned.toLocaleString()} flows)` : "";
+  const dl = `<div class="dest-download"><a class="toggle" href="${link}" download>Download the ${byPort ? "ports" : "places"} as CSV${cut}</a></div>`;
+  return head + sw + (byPort ? fwDestPorts(r) : places) + dl;
 }
 function fwDestBlock(x, d) {
   const key = fwDestKey(x, d), st = fwDestState[key] || {};
   const el = document.createElement("div");
   el.className = "fwt-dest";
+  el.dataset.destKey = key;
   const label = st.loading ? "Asking Firewalla\u2026" : st.open ? "Hide" : "Where did it go?";
   el.innerHTML = `<button type="button" class="toggle" data-act="toggle" aria-expanded="${!!st.open}" aria-label="${esc(st.open ? "Hide" : "Show")} where ${esc(x.name)}'s traffic to ${esc(x.country)} went"${st.loading ? " disabled" : ""}>${label}</button>` +
     (st.open ? `<div class="fwt-dest-body" aria-live="polite">${fwDestBody(st, x, d)}</div>` : "");
@@ -620,6 +647,13 @@ function fwDestBlock(x, d) {
     const b = e.target && e.target.closest ? e.target.closest("button") : null;
     if (!b) return;
     if (b.dataset.act === "retry") return loadFwDest(x, d);
+    if (b.dataset.act === "view") {
+      st.view = b.dataset.view === "ports" ? "ports" : "places";
+      renderFwCountriesCard();
+      // The card is drawn again from scratch, so put the keyboard back on the button that was pressed.
+      [...document.querySelectorAll(".fwt-dest")].find(n => n.dataset.destKey === key)?.querySelector(`[data-view="${st.view}"]`)?.focus();
+      return;
+    }
     if (st.open) { st.open = false; renderFwCountriesCard(); return; }
     if (st.data && Date.now() - st.at < FW_DEST_HOLD_MS) { st.open = true; renderFwCountriesCard(); return; }
     loadFwDest(x, d);

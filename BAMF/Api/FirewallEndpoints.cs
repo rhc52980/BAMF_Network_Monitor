@@ -215,18 +215,16 @@ internal static class FirewallEndpoints
         // periodUp and periodDown are what BAMF's own daily totals say that device sent and received over the same span, so a read that was cut off can say how much of it it covers.
         app.MapGet("/api/firewalls/countries/destinations", async (string? mac, string? region, int? days, HostStore store, NetworkGear gear, FirewallaGear firewalla, CancellationToken ct) =>
         {
-            if (!(firewalla.Enabled && firewalla.WantsCountries)) return Results.Conflict(new { error = "Watch countries is switched off in Settings." });
-            var device = (mac ?? "").Trim().ToUpperInvariant();
-            var code = (region ?? "").Trim().ToUpperInvariant();
-            if (!System.Text.RegularExpressions.Regex.IsMatch(device, "^[0-9A-F]{2}(:[0-9A-F]{2}){5}$")) return Results.BadRequest(new { error = "That isn't a device BAMF can look up." });
-            if (!firewalla.CountryList.Contains(code)) return Results.BadRequest(new { error = "That country isn't being watched." });
-            if (gear.CountryExcluded(firewalla.Id).Contains(device)) return Results.BadRequest(new { error = "That device is left out under Watch countries." });
+            var (device, code, refused) = DrillTarget(mac, region, gear, firewalla);
+            if (refused is not null) return refused;
             var span = FirewallaGear.DestinationSpan(days);
             try
             {
                 var r = await firewalla.CountryDestinations(device, code, span, ct);
                 var fromDay = DateTime.ParseExact(gear.Today(), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture).AddDays(1 - span).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
                 var kept = store.GetCountryDays(firewalla.Id, fromDay).Where(k => k.Mac == device && k.Region == code).ToList();
+                var ports = DestinationPorts.Build(r.Rows);
+                var rest = DestinationPorts.Rest(ports);
                 var shown = r.Rows.Take(MostDestinations).Select(x => new { host = x.Host, ip = x.Ip, port = x.Port, protocol = x.Protocol, up = x.UpBytes, down = x.DownBytes, connections = x.Connections, blocked = x.Blocked }).ToList();
                 return Results.Json(new
                 {
@@ -237,7 +235,28 @@ internal static class FirewallEndpoints
                     periodUp = kept.Sum(k => k.Up), periodDown = kept.Sum(k => k.Down),
                     up = r.Rows.Sum(x => x.UpBytes), down = r.Rows.Sum(x => x.DownBytes), connections = r.Rows.Sum(x => x.Connections), blocked = r.Rows.Sum(x => x.Blocked),
                     count = r.Rows.Count, rows = shown,
+                    // The same flows by protocol and port: the biggest few with their shares, and the rest as one row.
+                    portCount = ports.Count,
+                    ports = ports.Take(DestinationPorts.Listed).Select(PortJson).ToList(),
+                    portsOther = rest is not { } o ? null : new { ports = o.Ports, connections = o.Connections, blocked = o.Blocked, up = o.Up, down = o.Down, connectionShare = Share(o.ConnectionShare), byteShare = Share(o.ByteShare) },
                 });
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or TimeoutException) { return Results.Json(new { error = ex.Message }, statusCode: 502); }
+        });
+
+        // What the panel shows as a CSV: every place (view=places, the default) or every port (view=ports) that the read found, not just the busiest few.
+        app.MapGet("/api/firewalls/countries/destinations/export", async (string? mac, string? region, int? days, string? view, NetworkGear gear, FirewallaGear firewalla, CancellationToken ct) =>
+        {
+            var (device, code, refused) = DrillTarget(mac, region, gear, firewalla);
+            if (refused is not null) return refused;
+            var span = FirewallaGear.DestinationSpan(days);
+            var byPort = string.Equals(view, "ports", StringComparison.OrdinalIgnoreCase);
+            try
+            {
+                var r = await firewalla.CountryDestinations(device, code, span, ct);
+                var csv = byPort ? PortsCsv(DestinationPorts.Build(r.Rows)) : PlacesCsv(r.Rows);
+                return Results.File(System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(csv)).ToArray(), "text/csv; charset=utf-8",
+                    $"bamf-{(byPort ? "ports" : "places")}-{code}-{device.Replace(":", "")}-{span}d-{DateTime.Now:yyyyMMdd}.csv");
             }
             catch (Exception ex) when (ex is InvalidOperationException or TimeoutException) { return Results.Json(new { error = ex.Message }, statusCode: 502); }
         });
@@ -516,6 +535,45 @@ internal static class FirewallEndpoints
     /// The kept days as a CSV for a spreadsheet: a row for each device, country and day, with the bytes as plain numbers so they can be added up.
     /// The same countries and devices the card shows (watched countries only, nothing left out), but every row, not the busiest few.
     /// </summary>
+    /// <summary>Which device and country a drill-down is for, or the answer that says why it can't be: the same checks for the panel and for its downloads.</summary>
+    private static (string Device, string Code, IResult? Refused) DrillTarget(string? mac, string? region, NetworkGear gear, FirewallaGear firewalla)
+    {
+        var device = (mac ?? "").Trim().ToUpperInvariant();
+        var code = (region ?? "").Trim().ToUpperInvariant();
+        if (!(firewalla.Enabled && firewalla.WantsCountries)) return (device, code, Results.Conflict(new { error = "Watch countries is switched off in Settings." }));
+        if (!System.Text.RegularExpressions.Regex.IsMatch(device, "^[0-9A-F]{2}(:[0-9A-F]{2}){5}$")) return (device, code, Results.BadRequest(new { error = "That isn't a device BAMF can look up." }));
+        if (!firewalla.CountryList.Contains(code)) return (device, code, Results.BadRequest(new { error = "That country isn't being watched." }));
+        if (gear.CountryExcluded(firewalla.Id).Contains(device)) return (device, code, Results.BadRequest(new { error = "That device is left out under Watch countries." }));
+        return (device, code, null);
+    }
+
+    private static double Share(double s) => Math.Round(s, 4);
+
+    private static object PortJson(PortShare p) => new { protocol = p.Protocol, port = p.Port, name = p.Name, connections = p.Connections, blocked = p.Blocked, up = p.Up, down = p.Down, connectionShare = Share(p.ConnectionShare), byteShare = Share(p.ByteShare) };
+
+    private static string Plain(long n) => n.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>A drill-down's places, one row each: where it went, the port, what was sent and received and how many connections, as plain numbers.</summary>
+    private static string PlacesCsv(IEnumerable<GearDestination> rows)
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.Append(string.Join(",", new[] { "Place", "Address", "Port", "Protocol", "Sent (bytes)", "Received (bytes)", "Connections", "Blocked connections" }.Select(CsvText.Cell))).Append("\r\n");
+        foreach (var r in rows)
+            sb.Append(string.Join(",", new[] { r.Host, r.Ip, r.Port > 0 ? Plain(r.Port) : "", r.Protocol.ToUpperInvariant(), Plain(r.UpBytes), Plain(r.DownBytes), Plain(r.Connections), Plain(r.Blocked) }.Select(CsvText.Cell))).Append("\r\n");
+        return sb.ToString();
+    }
+
+    /// <summary>A drill-down's ports, one row each, with each one's share of the connections and of the bytes (sent plus received) as a percentage to one decimal.</summary>
+    private static string PortsCsv(IEnumerable<PortShare> ports)
+    {
+        static string Pct(double share) => (share * 100).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
+        var sb = new System.Text.StringBuilder();
+        sb.Append(string.Join(",", new[] { "Protocol", "Port", "Service", "Connections", "Blocked connections", "Sent (bytes)", "Received (bytes)", "Share of connections (%)", "Share of bytes (%)" }.Select(CsvText.Cell))).Append("\r\n");
+        foreach (var p in ports)
+            sb.Append(string.Join(",", new[] { p.Protocol.ToUpperInvariant(), p.Port > 0 ? Plain(p.Port) : "", p.Name, Plain(p.Connections), Plain(p.Blocked), Plain(p.Up), Plain(p.Down), Pct(p.ConnectionShare), Pct(p.ByteShare) }.Select(CsvText.Cell))).Append("\r\n");
+        return sb.ToString();
+    }
+
     private static string CountriesCsv(HostStore store, NetworkGear gear, FirewallaGear firewalla, int days)
     {
         var from = DateTime.ParseExact(gear.Today(), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture).AddDays(1 - days).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);

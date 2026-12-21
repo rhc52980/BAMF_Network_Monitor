@@ -319,4 +319,203 @@ public class FirewallCountryDestinationTests
         var d = await c.GetFromJsonAsync<JsonElement>($"{Url}?mac={Tv}&region=CN&days=7");
         Assert.Equal((0L, 0L), (d.GetProperty("periodUp").GetInt64(), d.GetProperty("periodDown").GetInt64()));
     }
+
+    // ---------- by port ----------
+
+    private static GearDestination G(string host, string ip, int port, string protocol, long up, long down, int connections = 1, int blocked = 0) =>
+        new(host, ip, port, protocol, down, up, connections, blocked);
+
+    [Fact]
+    public void Ports_fold_the_places_by_protocol_and_port_whatever_the_host_and_whatever_the_case()
+    {
+        var ports = DestinationPorts.Build(new[]
+        {
+            G("a.example.cn", "1.1.1.1", 443, "tcp", 600, 100, 3),
+            G("b.example.cn", "2.2.2.2", 443, "TCP", 300, 0, 2),          // another host on the same port, written in capitals
+            G("ntp.example.cn", "3.3.3.3", 123, "udp", 50, 50, 10, 4),
+            G("", "4.4.4.4", 443, "udp", 0, 0, 5, 5),                     // UDP on 443 is its own row, blocked and carrying nothing
+        });
+        Assert.Equal(new[] { ("tcp", 443), ("udp", 123), ("udp", 443) }, ports.Select(p => (p.Protocol, p.Port)).ToArray());
+        var https = ports[0];
+        Assert.Equal((5, 0, 900L, 100L), (https.Connections, https.Blocked, https.Up, https.Down));
+        Assert.Equal((10, 4), (ports[1].Connections, ports[1].Blocked));
+        Assert.Equal((5, 5), (ports[2].Connections, ports[2].Blocked));
+    }
+
+    [Fact]
+    public void Each_port_has_a_share_of_the_connections_and_of_the_bytes_sent_and_received_and_each_set_adds_up_to_the_whole()
+    {
+        var ports = DestinationPorts.Build(new[]
+        {
+            G("a", "1.1.1.1", 443, "tcp", 600, 100, 3),
+            G("b", "2.2.2.2", 123, "udp", 100, 100, 1),
+        });
+        var https = ports.Single(p => p.Port == 443);
+        Assert.Equal(0.75, https.ConnectionShare, 6);                      // 3 of 4 connections
+        Assert.Equal(0.7777777778, https.ByteShare, 6);                    // 700 of 900 bytes
+        Assert.Equal(1.0, ports.Sum(p => p.ConnectionShare), 9);
+        Assert.Equal(1.0, ports.Sum(p => p.ByteShare), 9);
+    }
+
+    [Fact]
+    public void Nothing_to_divide_gives_a_share_of_zero_and_a_port_that_was_only_blocked_still_lists_after_the_ones_with_bytes()
+    {
+        var blockedOnly = DestinationPorts.Build(new[] { G("a", "1.1.1.1", 23, "tcp", 0, 0, 6, 6), G("b", "2.2.2.2", 80, "tcp", 10, 0, 1) });
+        Assert.Equal(new[] { 80, 23 }, blockedOnly.Select(p => p.Port).ToArray());
+        Assert.Equal(0, blockedOnly[1].ByteShare);
+        Assert.Equal(6.0 / 7, blockedOnly[1].ConnectionShare, 9);
+        var none = DestinationPorts.Build(new[] { G("a", "1.1.1.1", 80, "tcp", 0, 0, 0) });
+        Assert.Equal((0.0, 0.0), (none[0].ConnectionShare, none[0].ByteShare));
+        Assert.Empty(DestinationPorts.Build(Array.Empty<GearDestination>()));
+    }
+
+    [Theory]
+    [InlineData(443, "tcp", "HTTPS")]
+    [InlineData(443, "udp", "QUIC")]
+    [InlineData(443, "UDP", "QUIC")]
+    [InlineData(123, "udp", "NTP")]
+    [InlineData(53, "udp", "DNS")]
+    [InlineData(8883, "tcp", "MQTT over TLS")]
+    [InlineData(51111, "tcp", "")]
+    [InlineData(0, "icmp", "")]
+    public void A_well_known_port_has_a_name_and_any_other_has_none(int port, string protocol, string name) =>
+        Assert.Equal(name, DestinationPorts.Name(port, protocol));
+
+    [Fact]
+    public void Past_the_first_ten_the_rest_fold_into_one_row_that_keeps_the_shares()
+    {
+        var rows = Enumerable.Range(1, 14).Select(i => G($"h{i}", "9.9.9.9", 9000 + i, "tcp", 1000 - i * 10, 0, 2, i == 14 ? 2 : 0)).ToList();
+        var all = DestinationPorts.Build(rows);
+        Assert.Equal(14, all.Count);
+        var rest = DestinationPorts.Rest(all)!.Value;
+        Assert.Equal((4, 8, 2), (rest.Ports, rest.Connections, rest.Blocked));
+        Assert.Equal(all.Skip(10).Sum(p => p.Up), rest.Up);
+        Assert.Equal(1.0, all.Take(10).Sum(p => p.ByteShare) + rest.ByteShare, 9);
+        Assert.Equal(1.0, all.Take(10).Sum(p => p.ConnectionShare) + rest.ConnectionShare, 9);
+        Assert.Null(DestinationPorts.Rest(all.Take(10).ToList()));
+        Assert.Null(DestinationPorts.Rest(new List<PortShare>()));
+    }
+
+    [Fact]
+    public async Task The_answer_carries_the_ports_from_every_place_read_not_just_the_busiest_shown()
+    {
+        using var app = new BamfApp();
+        var (c, f, _) = await Watching(app);
+        // Forty places, all on the same port: the list shows 25 places, but the port is one row holding all forty.
+        f.Pages.Add(Enumerable.Range(0, 40).Select(i => Flow(Tv, "CN", $"h{i}.example.cn", "10.0.0.1", 443, "tcp", 100, 100)).Concat(new[] { Flow(Tv, "CN", "ntp.example.cn", "203.107.6.88", 123, "udp", 10, 10, count: 4, block: true) }).ToList());
+        var d = await c.GetFromJsonAsync<JsonElement>($"{Url}?mac={Tv}&region=CN");
+        Assert.Equal(25, d.GetProperty("rows").GetArrayLength());
+        Assert.Equal(2, d.GetProperty("portCount").GetInt32());
+        var ports = d.GetProperty("ports").EnumerateArray().ToList();
+        Assert.Equal((443, "tcp", "HTTPS", 40), (ports[0].GetProperty("port").GetInt32(), ports[0].GetProperty("protocol").GetString(), ports[0].GetProperty("name").GetString(), ports[0].GetProperty("connections").GetInt32()));
+        Assert.Equal(8_000L, ports[0].GetProperty("up").GetInt64() + ports[0].GetProperty("down").GetInt64());     // all forty places, 200 bytes each
+        Assert.Equal(JsonValueKind.Null, d.GetProperty("portsOther").ValueKind);
+        var ntp = ports[1];
+        Assert.Equal((4, 4), (ntp.GetProperty("connections").GetInt32(), ntp.GetProperty("blocked").GetInt32()));
+        Assert.InRange(ports[0].GetProperty("byteShare").GetDouble(), 0.99, 1.0);
+        Assert.InRange(ntp.GetProperty("connectionShare").GetDouble(), 0.09, 0.1);       // 4 of 44
+    }
+
+    [Fact]
+    public async Task More_than_ten_ports_list_ten_and_say_how_many_the_rest_are()
+    {
+        using var app = new BamfApp();
+        var (c, f, _) = await Watching(app);
+        f.Pages.Add(Enumerable.Range(0, 13).Select(i => Flow(Tv, "CN", $"h{i}.example.cn", "10.0.0.1", 9000 + i, "tcp", 100 - i, 1)).ToList());
+        var d = await c.GetFromJsonAsync<JsonElement>($"{Url}?mac={Tv}&region=CN");
+        Assert.Equal(13, d.GetProperty("portCount").GetInt32());
+        Assert.Equal(10, d.GetProperty("ports").GetArrayLength());
+        var other = d.GetProperty("portsOther");
+        Assert.Equal((3, 3), (other.GetProperty("ports").GetInt32(), other.GetProperty("connections").GetInt32()));
+    }
+
+    // ---------- the downloads ----------
+
+    private static async Task<(System.Net.HttpStatusCode Status, string Body, string? Name, string? Type, byte[] Raw)> Download(HttpClient c, string query)
+    {
+        var r = await c.GetAsync($"{Url}/export?{query}");
+        var raw = await r.Content.ReadAsByteArrayAsync();
+        return (r.StatusCode, System.Text.Encoding.UTF8.GetString(raw), r.Content.Headers.ContentDisposition?.FileName, r.Content.Headers.ContentType?.ToString(), raw);
+    }
+
+    [Fact]
+    public async Task The_places_download_is_every_place_read_with_plain_numbers_a_byte_order_mark_and_a_spreadsheet_safe_name()
+    {
+        using var app = new BamfApp();
+        var (c, f, _) = await Watching(app);
+        f.Pages.Add(new()
+        {
+            Flow(Tv, "CN", "ntp.example.cn", "203.107.6.88", 123, "udp", 150, 100, count: 3),
+            Flow(Tv, "CN", "=SUM(1+1)", "9.9.9.9", 443, "tcp", 9_000, 1_000),
+            Flow(Tv, "CN", "a, b host", "8.8.8.8", 80, "tcp", 5, 5),
+        });
+        var d = await Download(c, $"mac={Tv}&region=CN&days=7");
+        Assert.Equal(System.Net.HttpStatusCode.OK, d.Status);
+        Assert.Equal("text/csv; charset=utf-8", d.Type);
+        Assert.Equal(new byte[] { 0xEF, 0xBB, 0xBF }, d.Raw.Take(3).ToArray());
+        Assert.Matches($@"^bamf-places-CN-{Tv.Replace(":", "")}-7d-\d{{8}}\.csv$", d.Name!.Trim('"'));
+        var lines = d.Body.TrimStart('\uFEFF').Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal("Place,Address,Port,Protocol,Sent (bytes),Received (bytes),Connections,Blocked connections", lines[0]);
+        Assert.Equal(4, lines.Length);
+        Assert.Equal("'=SUM(1+1),9.9.9.9,443,TCP,9000,1000,1,0", lines[1]);                                  // a name a spreadsheet could run as a formula gets a quote in front
+        Assert.Equal("ntp.example.cn,203.107.6.88,123,UDP,150,100,3,0", lines[2]);
+        Assert.Equal("\"a, b host\",8.8.8.8,80,TCP,5,5,1,0", lines[3]);                                       // a comma in a name is quoted
+    }
+
+    [Fact]
+    public async Task The_ports_download_has_every_port_with_its_service_and_both_shares_to_one_decimal()
+    {
+        using var app = new BamfApp();
+        var (c, f, _) = await Watching(app);
+        f.Pages.Add(new()
+        {
+            Flow(Tv, "CN", "a.example.cn", "1.1.1.1", 443, "tcp", 600, 100, count: 3),
+            Flow(Tv, "CN", "b.example.cn", "2.2.2.2", 123, "udp", 100, 100, count: 1),
+            Flow(Tv, "CN", "c.example.cn", "3.3.3.3", 51111, "tcp", 0, 0, block: true, count: 4),
+        });
+        var d = await Download(c, $"mac={Tv}&region=CN&view=ports");
+        Assert.Matches($@"^bamf-ports-CN-{Tv.Replace(":", "")}-1d-\d{{8}}\.csv$", d.Name!.Trim('"'));
+        var lines = d.Body.TrimStart('\uFEFF').Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal("Protocol,Port,Service,Connections,Blocked connections,Sent (bytes),Received (bytes),Share of connections (%),Share of bytes (%)", lines[0]);
+        Assert.Equal("TCP,443,HTTPS,3,0,600,100,37.5,77.8", lines[1]);         // 3 of 8 connections, 700 of 900 bytes
+        Assert.Equal("UDP,123,NTP,1,0,100,100,12.5,22.2", lines[2]);
+        Assert.Equal("TCP,51111,,4,4,0,0,50.0,0.0", lines[3]);                  // blocked only: no name, no bytes
+    }
+
+    [Fact]
+    public async Task A_download_after_the_panel_was_open_is_served_from_the_five_minutes_and_doesnt_ask_Firewalla_again()
+    {
+        using var app = new BamfApp();
+        var (c, f, _) = await Watching(app);
+        f.Pages.Add(new() { Flow(Tv, "CN", "a.example.cn", "1.1.1.1", 443, "tcp", 1, 1) });
+        await c.GetFromJsonAsync<JsonElement>($"{Url}?mac={Tv}&region=CN&days=7");
+        Assert.Equal(1, f.Asked.Count);
+        await Download(c, $"mac={Tv}&region=CN&days=7&view=places");
+        await Download(c, $"mac={Tv}&region=CN&days=7&view=ports");
+        Assert.Equal(1, f.Asked.Count);
+    }
+
+    [Fact]
+    public async Task A_download_is_refused_in_the_same_words_as_the_panel_and_a_failed_read_says_so()
+    {
+        using var app = new BamfApp();
+        var (c, f, _) = await Watching(app);
+        async Task<(System.Net.HttpStatusCode, string)> Err(string q) { var r = await c.GetAsync($"{Url}/export?{q}"); return (r.StatusCode, (await r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString()!); }
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, (await Err("mac=nope&region=CN")).Item1);
+        Assert.Contains("isn't being watched", (await Err($"mac={Tv}&region=US")).Item2);
+        await c.PostAsJsonAsync("/api/settings/firewalls", new { id = "firewalla", excludeMacs = new[] { Laptop } });
+        Assert.Contains("left out", (await Err($"mac={Laptop}&region=CN")).Item2);
+        Assert.Empty(f.Asked);
+
+        f.Fail = () => (401, "");
+        f.Pages.Add(new() { Flow(Tv, "CN", "a.example.cn", "1.1.1.1", 443, "tcp", 1, 1) });
+        var failed = await c.GetAsync($"{Url}/export?mac={Tv}&region=CN");
+        Assert.Equal(System.Net.HttpStatusCode.BadGateway, failed.StatusCode);
+        Assert.Contains("Read Only token", (await failed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString());
+
+        await c.PostAsJsonAsync("/api/settings/firewalls", new { id = "firewalla", countries = false });
+        var off = await Err($"mac={Tv}&region=CN");
+        Assert.Equal(System.Net.HttpStatusCode.Conflict, off.Item1);
+        Assert.Contains("switched off", off.Item2);
+    }
 }
