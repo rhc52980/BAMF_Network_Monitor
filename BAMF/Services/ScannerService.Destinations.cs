@@ -28,7 +28,7 @@ public partial class ScannerService
     /// and isn't taken by a destination that has OnlyTags.
     /// </summary>
     public sealed record Destination(string Id, string Name, string Url, string Format, IReadOnlyList<string> Kinds,
-        IReadOnlyList<string>? OnlyTags = null, IReadOnlyList<string>? NotTags = null);
+        IReadOnlyList<string>? OnlyTags = null, IReadOnlyList<string>? NotTags = null, string? Token = null);
 
     /// <summary>The kinds of alert, in the order the dashboard lists them.</summary>
     public static readonly string[] AlertKinds = { "devices", "status", "unusual", "security", "internet", "reports" };
@@ -36,7 +36,33 @@ public partial class ScannerService
     /// <summary>How many destinations besides the main one.</summary>
     public const int MaxExtraDestinations = 8;
 
-    private sealed record StoredDestination(string Id, string Name, string Url, string Format, List<string> Kinds, List<string>? Tags = null, List<string>? NotTags = null);
+    private sealed record StoredDestination(string Id, string Name, string Url, string Format, List<string> Kinds, List<string>? Tags = null, List<string>? NotTags = null, string? Token = null);
+
+    /// <summary>The longest access token a destination keeps.</summary>
+    public const int MaxTokenLength = 500;
+
+    /// <summary>Why a typed access token can't be used, or null if it can: a token is one run of printable characters, since it goes into a header.</summary>
+    public static string? TokenError(string token) =>
+        token.Length > MaxTokenLength ? "That access token is implausibly long."
+        : token.Any(c => c < '!' || c > '~') ? "An access token has no spaces or special characters. Paste it exactly as it was given."
+        : null;
+
+    /// <summary>True when two addresses are on the same server (scheme, host and port): a saved token follows an address that only changes its path, never one that moves to another server.</summary>
+    internal static bool SameServer(string? a, string? b) =>
+        Uri.TryCreate(a, UriKind.Absolute, out var x) && Uri.TryCreate(b, UriKind.Absolute, out var y)
+        && x.Scheme == y.Scheme && string.Equals(x.Host, y.Host, StringComparison.OrdinalIgnoreCase) && x.Port == y.Port;
+
+    /// <summary>Puts a destination's access token on a request as a Bearer header; no token, no header.</summary>
+    internal static void ApplyToken(HttpRequestMessage req, string? token)
+    {
+        if (!string.IsNullOrEmpty(token)) req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+    }
+
+    /// <summary>What the Test button says when a destination didn't take an alert: a refusal gets a hint about the token.</summary>
+    internal static string DeliveryFailure(Destination d, int status) =>
+        status is 401 or 403
+            ? $"{d.Name} refused it (HTTP {status}). " + (d.Token is null ? "It may need an access token: add one in this destination's settings." : "Check the access token saved for it.")
+            : $"{d.Name} answered HTTP {status}.";
 
     /// <summary>Tags as typed: trimmed, not empty, not longer than a tag can be, each once whatever the case, and at most as many as a device can carry.</summary>
     public static List<string> CleanTags(IEnumerable<string>? tags) =>
@@ -99,7 +125,7 @@ public partial class ScannerService
             {
                 return (JsonSerializer.Deserialize<List<StoredDestination>>(_store.GetSetting("alertDestinations") ?? "[]") ?? new())
                     .Where(d => !string.IsNullOrWhiteSpace(d.Url))
-                    .Select(d => new Destination(d.Id, d.Name, d.Url, CleanFormat(d.Format), CleanKinds(d.Kinds), CleanTags(d.Tags), CleanTags(d.NotTags)))
+                    .Select(d => new Destination(d.Id, d.Name, d.Url, CleanFormat(d.Format), CleanKinds(d.Kinds), CleanTags(d.Tags), CleanTags(d.NotTags), string.IsNullOrEmpty(d.Token) ? null : d.Token))
                     .ToList();
             }
             catch (JsonException) { return new(); }
@@ -113,7 +139,7 @@ public partial class ScannerService
         if (!string.IsNullOrWhiteSpace(WebhookUrl))
         {
             var (tags, notTags) = MainRoute;
-            list.Add(new Destination("main", "Main webhook", WebhookUrl!, WebhookFormat, MainKinds, tags, notTags));
+            list.Add(new Destination("main", "Main webhook", WebhookUrl!, WebhookFormat, MainKinds, tags, notTags, WebhookToken));
         }
         list.AddRange(ExtraDestinations);
         return list;
@@ -125,8 +151,12 @@ public partial class ScannerService
     /// <summary>True when some destination takes this kind of alert.</summary>
     public bool Takes(string kind) => Destinations().Any(d => d.Kinds.Contains(kind));
 
-    /// <summary><c>Tags</c> and <c>NotTags</c> left out keep what a saved destination has; an empty list clears them.</summary>
-    public sealed record DestinationInput(string? Id, string? Name, string? Url, string? Format, List<string>? Kinds, List<string>? Tags = null, List<string>? NotTags = null);
+    /// <summary>
+    /// <c>Tags</c> and <c>NotTags</c> left out keep what a saved destination has; an empty list clears them. <c>Token</c> left empty keeps the
+    /// saved access token (unless the address moved to another server, which drops it); <c>ClearToken</c> removes it.
+    /// </summary>
+    public sealed record DestinationInput(string? Id, string? Name, string? Url, string? Format, List<string>? Kinds, List<string>? Tags = null, List<string>? NotTags = null,
+        string? Token = null, bool ClearToken = false);
 
     /// <summary>
     /// Replaces the extra destinations. A destination that's already saved can
@@ -160,7 +190,18 @@ public partial class ScannerService
             var had = saved.TryGetValue(id, out var prior) ? prior : null;
             var tags = d.Tags is not null ? CleanTags(d.Tags) : had?.OnlyTags?.ToList() ?? new();
             var notTags = d.NotTags is not null ? CleanTags(d.NotTags) : had?.NotTags?.ToList() ?? new();
-            outList.Add(new StoredDestination(id, name, url, CleanFormat(d.Format), CleanKinds(d.Kinds), tags, notTags));
+            var format = CleanFormat(d.Format);
+            var token = had?.Token;
+            var typed = (d.Token ?? "").Trim();
+            if (d.ClearToken) token = null;
+            if (typed.Length > 0)
+            {
+                if (TokenError(typed) is { } bad) return bad;
+                token = typed;
+            }
+            else if (token is not null && had is not null && !SameServer(had.Url, url)) token = null;   // a token never follows an address to another server
+            if (format == "email") token = null;                                                          // mail has its own login
+            outList.Add(new StoredDestination(id, name, url, format, CleanKinds(d.Kinds), tags, notTags, token));
         }
         if (outList.Count > MaxExtraDestinations) return $"At most {MaxExtraDestinations} destinations besides the main one.";
         _store.SetSetting("alertDestinations", JsonSerializer.Serialize(outList));
@@ -214,13 +255,14 @@ public partial class ScannerService
             {
                 var format = ResolveFormat(d.Url, d.Format);
                 using var req = build(d.Url, format);
+                ApplyToken(req, d.Token);
                 using var resp = await client.SendAsync(req, ct);
                 if (resp.IsSuccessStatusCode) _log.LogInformation("Alert ({Kind}) to {Name} via {Format}: {Status}", kind, d.Name, format, (int)resp.StatusCode);
                 else _log.LogWarning("An alert ({Kind}) wasn't taken by {Name}: it answered HTTP {Status}", kind, d.Name, (int)resp.StatusCode);
                 any |= resp.IsSuccessStatusCode;
                 if (!resp.IsSuccessStatusCode)
                 {
-                    _lastDeliveryError = $"{d.Name} answered HTTP {(int)resp.StatusCode}.";
+                    _lastDeliveryError = DeliveryFailure(d, (int)resp.StatusCode);
                     if (retry && AlertRetryEnabled) QueueRetry(d, kind, title, build, DateTime.UtcNow, text);
                 }
             }

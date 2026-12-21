@@ -193,6 +193,7 @@ internal static class DeviceEndpoints
                 // Masked, never the full URL: anyone who can load the dashboard could
                 // read it, and the token in a Discord webhook URL is the credential.
                 webhookMasked = MaskWebhook(scanner.WebhookUrl),
+                webhookHasToken = scanner.WebhookToken is not null,
                 webhookFormat = scanner.WebhookFormat,
                 lastScan = scanner.LastScanUtc?.ToString("o"),
                 // The default interval, kept as-is so existing dashboard code and any

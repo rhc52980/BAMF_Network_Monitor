@@ -99,9 +99,9 @@ internal static class ApiHelpers
         return store.GetSwitches().Select(s => SwitchJson(s, labels, auto.GetValueOrDefault(s.Id))).ToList();
     }
 
-    // The destinations besides the main webhook, each URL masked like the main one's.
+    // The destinations besides the main webhook, each URL masked like the main one's. Whether an access token is saved, never the token.
     internal static object DestinationsJson(ScannerService scanner) =>
-        scanner.ExtraDestinations.Select(d => new { id = d.Id, name = d.Name, masked = MaskWebhook(d.Url), format = d.Format, kinds = d.Kinds, tags = d.OnlyTags ?? new List<string>(), notTags = d.NotTags ?? new List<string>() }).ToList();
+        scanner.ExtraDestinations.Select(d => new { id = d.Id, name = d.Name, masked = MaskWebhook(d.Url), format = d.Format, kinds = d.Kinds, tags = d.OnlyTags ?? new List<string>(), notTags = d.NotTags ?? new List<string>(), hasToken = d.Token is not null }).ToList();
 
     // Enough of the URL to recognise which webhook is saved, never enough to use it.
     // A Discord URL ends /webhooks/<id>/<token>; the token is the secret.

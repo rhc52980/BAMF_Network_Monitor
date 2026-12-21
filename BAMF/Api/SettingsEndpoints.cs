@@ -297,6 +297,7 @@ internal static class SettingsEndpoints
                     updateCheck = updates.Enabled,
                     webhookConfigured = !string.IsNullOrWhiteSpace(scanner.WebhookUrl),
                     webhookMasked = MaskWebhook(scanner.WebhookUrl),
+                    webhookHasToken = scanner.WebhookToken is not null,
                 webhookFormat = scanner.WebhookFormat,
                     webhookKinds = scanner.MainKinds,
                     webhookTags = scanner.MainRoute.Tags,
