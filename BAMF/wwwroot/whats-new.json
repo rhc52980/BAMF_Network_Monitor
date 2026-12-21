@@ -2,6 +2,15 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.70.0",
+      "date": "2026-12-21",
+      "items": [
+        "Firewalla country watch: Alert on a large total (Settings, Firewalls, off by default). A security alert when all devices together have sent a watched country more than an amount in one day: 1 GB unless you change it, from 1 kB to 1000 GB. Each country is counted on its own and devices you leave out aren't counted. It names the five biggest senders. Once for each country and day.",
+        "It is for what the per-device limits miss, many devices each under their own limit. If the devices that have already raised their own upload alert account for the whole total, those alerts have said it and this one stays quiet.",
+        "Not yet run against a real Firewalla. It reads the same daily totals as the per-device limit, which a tester has checked against Firewalla's own figures."
+      ]
+    },
+    {
       "version": "2.69.0",
       "date": "2026-12-21",
       "items": [
