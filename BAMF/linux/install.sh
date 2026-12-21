@@ -9,6 +9,7 @@ set -euo pipefail
 
 APP_DIR="/opt/bamf"
 TMP_SRC=""
+WORK_TMP=""
 
 # Source resolution:
 #   bash install.sh /path/to/BAMF.zip   -> extract zip to temp, build, clean up
@@ -30,11 +31,22 @@ resolve_source() {
     SRC_DIR="$(dirname "$(find "$TMP_SRC" -name BAMF.csproj | head -1)")"
     [ -f "$SRC_DIR/BAMF.csproj" ] || { echo "BAMF.csproj not found in zip."; exit 1; }
 }
-cleanup() { [ -n "$TMP_SRC" ] && rm -rf "$TMP_SRC"; }
+# Ends with a plain command, not a failed test: a "[ -n ... ] && ..." that finds nothing to clean made a good install exit 1.
+cleanup() {
+    if [ -n "$TMP_SRC" ]; then rm -rf "$TMP_SRC"; fi
+    if [ -n "$WORK_TMP" ]; then rm -rf "$WORK_TMP"; fi
+    return 0
+}
 trap cleanup EXIT
 
 step() { echo -e "\e[36m==> $*\e[0m"; }
 [ "$(id -u)" -eq 0 ] || { echo "Run as root (inside the container)."; exit 1; }
+
+# Temporary files go on the disk. The .NET installer unpacks the whole SDK (about 800 MB) into a temporary folder before copying it into
+# place, and on current Debian /tmp is in memory with half the RAM: on a 1 GB machine that is 480 MB, so it ran out ("No space left on
+# device") with plenty of disk free.
+WORK_TMP="$(mktemp -d /var/tmp/bamf-install.XXXXXX)"
+export TMPDIR="$WORK_TMP"
 
 # The program is built for the machine it will run on: a Raspberry Pi, or any other 64-bit ARM
 # board, needs an ARM build, and an x64 one would not start on it. This is checked first, before
@@ -89,10 +101,16 @@ export DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
 # --- .NET SDK (distro-agnostic install, works on any Debian version) ---
 # BAMF builds with .NET 10. An install from before has only the .NET 8 SDK in
 # $DOTNET_DIR, so 10 is added beside it.
-if [ ! -x "$DOTNET_DIR/dotnet" ] || ! "$DOTNET_DIR/dotnet" --list-sdks 2>/dev/null | grep -q '^10\.'; then
+sdk10_ok() { [ -x "$DOTNET_DIR/dotnet" ] && "$DOTNET_DIR/dotnet" --list-sdks 2>/dev/null | grep -q '^10\.'; }
+if ! sdk10_ok; then
+    # An install that stopped half way leaves folders the .NET installer takes for a finished one, so it would skip the download and
+    # leave an empty "dotnet" file that "runs" without doing anything. Clear the half-done version 10 pieces (an older SDK beside it stays).
+    rm -rf "$DOTNET_DIR"/sdk/10.* "$DOTNET_DIR"/shared/*/10.* "$DOTNET_DIR"/host/fxr/10.* 2>/dev/null || true
+    [ -s "$DOTNET_DIR/dotnet" ] || rm -f "$DOTNET_DIR/dotnet"
     step "Installing .NET 10 SDK to $DOTNET_DIR (one-time, ~200 MB)"
-    curl -fsSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh
-    bash /tmp/dotnet-install.sh --channel 10.0 --install-dir "$DOTNET_DIR"
+    curl -fsSL --retry 4 --retry-delay 3 --retry-all-errors https://dot.net/v1/dotnet-install.sh -o "$WORK_TMP/dotnet-install.sh"
+    bash "$WORK_TMP/dotnet-install.sh" --channel 10.0 --install-dir "$DOTNET_DIR"
+    sdk10_ok || { echo "The .NET SDK didn't install properly. Delete $DOTNET_DIR/sdk/10.* and run this again; if it keeps happening, tell us what it printed above." >&2; exit 1; }
 fi
 export DOTNET_ROOT="$DOTNET_DIR"
 export PATH="$DOTNET_DIR:$PATH"
@@ -122,6 +140,7 @@ fi
 step "Building (first build takes a few minutes)"
 cd "$SRC_DIR"
 dotnet publish -c Release -r "$RID" -p:PublishSingleFile=true --self-contained true -o "$APP_DIR"
+[ -x "$APP_DIR/BAMF" ] || { echo "The build finished but there is no BAMF program in $APP_DIR, so something went wrong above." >&2; exit 1; }
 
 # --- restore config ---
 if [ -n "$CONFIG_BAK" ]; then

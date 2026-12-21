@@ -33,6 +33,8 @@ The dashboard at `http://<server>:8840` polls `/api/hosts` every 10 seconds.
   builds for whichever it finds and refuses a 32-bit system before changing anything, and the
   Docker image covers both. Nothing else needs installing for the downloads to start: they run
   without the ICU language library, which a minimal Debian often lacks.
+  The source installer was tried on a 1 GB, 2-core 64-bit ARM Debian 13 virtual machine (a Raspberry Pi's size): the
+  build peaked at about 800 MB with no swap, and the whole install took under two minutes.
 - **OpenWrt and Alpine** (they use the musl C library): a 64-bit ARM router or board, with the
   `linux-musl-arm64` download and the installer inside it. See [Install on OpenWrt](#install-on-openwrt).
 - .NET 10 SDK to build (https://dotnet.microsoft.com/download/dotnet/10.0)
