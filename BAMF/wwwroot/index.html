@@ -837,6 +837,11 @@
             <option value="json">Generic JSON</option>
           </select>
         </label>
+        <label class="modal-row">Access token (optional)
+          <input id="notifyToken" class="modal-input" type="password" placeholder="Sent as a Bearer header" autocomplete="new-password" spellcheck="false">
+        </label>
+        <div class="modal-note token-state" id="notifyTokenState"><span id="notifyTokenText"></span> <button type="button" class="toggle" id="notifyTokenClear" hidden>Remove token</button></div>
+        <p class="modal-help">Optional. Sent with every alert as an <code>Authorization: Bearer</code> header, so the secret stays out of the address and out of the server's logs. ntfy and Gotify take one, and so do many generic endpoints. Discord, Slack and Telegram keep their key in the address and don't need one.</p>
         <div class="modal-note" id="notifyCurrent"></div>
         <div class="modal-actions">
           <button class="toggle" id="notifyClear">Remove</button>
@@ -876,6 +881,13 @@
           <label class="modal-row" id="destUrlRow">URL
             <input id="destUrl" class="modal-input" placeholder="https://ntfy.sh/topic, a Discord or Slack webhook URL, or https://api.telegram.org/bot&lt;token&gt;/sendMessage?chat_id=&lt;id&gt;" autocomplete="off" spellcheck="false">
           </label>
+          <div id="destTokenRow">
+            <label class="modal-row">Access token (optional)
+              <input id="destToken" class="modal-input" type="password" placeholder="Sent as a Bearer header" autocomplete="new-password" spellcheck="false">
+            </label>
+            <div class="modal-note token-state"><span id="destTokenText"></span> <button type="button" class="toggle" id="destTokenClear" hidden>Remove token</button></div>
+            <p class="modal-help">Sent with every alert as an <code>Authorization: Bearer</code> header. Not needed for Discord, Slack or Telegram.</p>
+          </div>
           <div id="destEmail" hidden>
             <p class="modal-help" style="margin:0 0 6px">Sends each alert as an email through a mail server you give: your provider's, Gmail's (smtp.gmail.com, port 587, an app password) or a relay on your own network. The password is kept on this machine and never shown again; leave every box empty while editing to keep what's saved.</p>
             <label class="modal-row">Mail server

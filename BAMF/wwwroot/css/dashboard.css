@@ -95,6 +95,7 @@
   /* The backup card's notes are sentences, not URLs: wrap them at words, and
      break only a long file name that won't fit. */
   #backupCard .modal-note { word-break: normal; overflow-wrap: anywhere; }
+  .modal-note.token-state { word-break: normal; overflow-wrap: anywhere; }
   .update-badge {
     display: inline-flex; align-items: center; height: 20px; padding: 0 8px;
     font-family: "IBM Plex Mono", monospace; font-size: 11px; line-height: 1;

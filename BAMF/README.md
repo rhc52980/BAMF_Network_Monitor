@@ -2116,7 +2116,7 @@ scan, or delete a thing.
 | POST | `/api/webhook/test` | Send a test notification to `Bamf:WebhookUrl` (**Test** under Settings → Alerts). Returns `{ok:true}` or `{ok:false,error:"…"}` |
 | POST | `/api/destinations/{id}/test` | Send a test to one destination: `main` for the main webhook, or another's `id`. Returns `{ok:true}` or `{ok:false,error:"…"}` |
 | POST | `/api/settings/webhookkinds` | Body `{"kinds": ["devices", "status"]}` — which kinds of alert the main webhook gets: `devices`, `status`, `unusual`, `security`, `internet`, `reports`. `GET /api/settings` returns it as `webhookKinds` |
-| POST | `/api/settings/destinations` | Body `{"destinations": [{"id": "…", "name": "Phone", "url": "https://…", "format": "ntfy", "kinds": ["security", "internet"], "tags": ["kids"], "notTags": []}]}` — replace the destinations besides the main webhook, up to 8. `id` blank adds one; a saved one sent with `url` empty keeps its URL. `GET /api/settings` returns them as `destinations`, URLs masked. `format` is `auto`, `ntfy`, `gotify`, `slack`, `telegram`, `json` or `discord`, or `email` for a destination whose `url` is `smtp://[user:password@]host[:port]/?to=a@x.com,b@x.com[&from=…][&tls=0]` (encrypted unless `tls=0`). `tags` and `notTags` (lists, any case) route by the tags on the device an alert is about: only those, never those; left out they are kept, an empty list clears them |
+| POST | `/api/settings/destinations` | Body `{"destinations": [{"id": "…", "name": "Phone", "url": "https://…", "format": "ntfy", "kinds": ["security", "internet"], "tags": ["kids"], "notTags": []}]}` — replace the destinations besides the main webhook, up to 8. `id` blank adds one; a saved one sent with `url` empty keeps its URL. An optional `token` sets the destination's access token (sent as `Authorization: Bearer`); empty or left out keeps the saved one, `"clearToken": true` removes it, and `hasToken` in `destinations` says whether one is saved, never what it is. `GET /api/settings` returns them as `destinations`, URLs masked. `format` is `auto`, `ntfy`, `gotify`, `slack`, `telegram`, `json` or `discord`, or `email` for a destination whose `url` is `smtp://[user:password@]host[:port]/?to=a@x.com,b@x.com[&from=…][&tls=0]` (encrypted unless `tls=0`). `tags` and `notTags` (lists, any case) route by the tags on the device an alert is about: only those, never those; left out they are kept, an empty list clears them |
 | POST | `/api/settings/webhookroute` | Body `{"tags": ["kids"], "notTags": []}`, either — the same routing for the main webhook. `GET /api/settings` has it as `webhookTags` and `webhookNotTags` |
 | POST | `/api/settings/networks` | Body `{"networks": ["192.168.1.0/24"]}` — the networks to scan, replacing `Bamf:Subnets`, and scan them now. Private networks from /21 to /30 only; see [Networks](#networks). `GET /api/settings` returns them as `editable.networks`, with where they come from and the ones this machine is on |
 | POST | `/api/settings/networks/reset` | Hand the networks back to `appsettings.json` |
@@ -2138,7 +2138,8 @@ scan, or delete a thing.
 | POST | `/api/setup` | Body `{"networks": [...], "password": "…", "open": false, "skip": false}` — finish the first-run setup; `409` once it's done |
 | POST | `/api/settings/active-arp` | Body `{"enabled": true}` — toggle active ARP scanning at runtime |
 | POST | `/api/settings/auto-ignore-random` | Body `{"enabled": true}` — toggle auto-ignoring of randomized MACs at runtime |
-| POST | `/api/settings/webhook` | Body `{"url": "https://..."}` — save the notification webhook (empty string clears it). Returns a masked form; the full URL is never read back |
+| POST | `/api/settings/webhook` | Body `{"url": "https://..."}` — save the notification webhook (empty string clears it, and its access token with it). Returns a masked form; the full URL is never read back. A saved access token is dropped, and `tokenDropped` says so, if the address moves to another server |
+| POST | `/api/settings/webhooktoken` | Body `{"token": "…"}` or `{"clear": true}` — the main webhook's access token, sent as `Authorization: Bearer` with every alert. 400 until a webhook is saved, or if the token has spaces or special characters or is over 500 characters. `GET /api/settings` and `/api/hosts` say only `webhookHasToken`; the token is never read back |
 | POST | `/api/settings/update-check` | Body `{"enabled": true}` — toggle the daily GitHub update check. Turning it on checks immediately and returns the result |
 | POST | `/api/hosts/{id}/watch` | Body `{"watched": true}` — watch a host for downtime (star toggle in the UI) |
 | POST | `/api/hosts/{id}/tool` | Body `{"tool": "ping"}` (or `trace`, `path`, `dns`) — run it at that device's own address from this machine: `{"tool", "target", "ok", "lines", "summary"}`. `409` when switched off, `429` while another tool runs. `GET /api/hosts` carries `networkToolsEnabled`; `POST /api/settings/network-tools` with `{"enabled": false}` switches it |
@@ -3239,11 +3240,24 @@ Six formats, chosen in the dialog (or with `Bamf:WebhookFormat`), and a seventh,
 | Format | What BAMF sends | Your URL |
 |---|---|---|
 | **Auto** (default) | A rich Discord embed for a Discord URL; the generic JSON body for anything else | either |
-| **ntfy** | Plain text with `Title`, `Priority` and `Tags` headers, the way ntfy expects | your topic, e.g. `https://ntfy.sh/bamf-alerts` — add `?auth=…` if the topic needs a token |
+| **ntfy** | Plain text with `Title`, `Priority` and `Tags` headers, the way ntfy expects | your topic, e.g. `https://ntfy.sh/bamf-alerts` — if the topic needs a token, put it in the **Access token** box below rather than in the address |
 | **Gotify** | Gotify's `{title, message, priority}` JSON | your server's `/message?token=…` |
 | **Slack** | `{"text": …}` with the title in bold, the way Slack's incoming webhooks expect. **Auto** picks it for a `hooks.slack.com` URL | the **Incoming Webhook** URL from a Slack app, `https://hooks.slack.com/services/…` |
 | **Telegram** | `{"text": …}` through the Bot API's `sendMessage`, plain text, cut at Telegram's 4096-character limit. **Auto** picks it for an `api.telegram.org/bot…` URL | `https://api.telegram.org/bot<token>/sendMessage?chat_id=<id>`: make a bot with @BotFather for the token, message it once, and read your `chat_id` from `https://api.telegram.org/bot<token>/getUpdates` |
 | **Generic JSON** | `{content, message, mac, ip, …}` — `content` and `message` both carry the text, so most simple endpoints show it | anything |
+
+**Access token (optional).** Under the format, on the main webhook and on every extra destination
+except email. When one is saved, BAMF sends `Authorization: Bearer <token>` with every alert to that
+destination, so the secret stays out of the address, and so out of the access logs of your ntfy
+server or the reverse proxy in front of it, which record the whole address they are asked for.
+ntfy and Gotify take a Bearer token, and so do many generic endpoints. Discord, Slack and Telegram
+keep their key in the address and don't need one. It is stored like the webhook address, shown
+only as "token saved", left out of the settings export, and never written to the log. Leave
+the box empty to keep a saved token; **Remove token** clears it. A token stays with its server: if
+you change a saved address to another server, the token is dropped rather than sent there, and
+you add it again if it needs one. An address with `?auth=…` in it keeps working as before. If the
+address is `http://`, the token would travel unencrypted, and the dashboard says so. A destination
+that answers 401 or 403 says so on Test, with a hint to add a token or check the one saved.
 
 Priorities, by kind of alert, on ntfy's 1 to 5 scale (Gotify gets double): **security** alerts are
 **5**, the top (the ARP watch, a gateway's threats, a Firewalla's alarms); a new device, a device

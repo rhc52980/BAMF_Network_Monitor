@@ -95,6 +95,7 @@ let traceAnywhereEnabled = false;  // the Tools tab takes an address that was ty
 let networkToolsEnabled = true;  // the Tools tab, and its entries in a device's menu
 let alertsNudgeOff = false;     // "Don't remind me" on the alerts-off banner
 let webhookMasked = null;   // masked form only; the server never sends the full URL
+let webhookHasToken = false; // whether an access token is saved; the token itself is never sent
 let webhookFormat = "auto"; // auto | ntfy | gotify | json
 let repoUrl = "";           // project page, for the feedback link
 let updateInfo = null;      // { enabled, available, latest, url } from /api/hosts
@@ -247,6 +248,7 @@ async function refresh() {
     renderPause();
     loadUnseen();
     webhookMasked = data.webhookMasked || null;
+    webhookHasToken = !!data.webhookHasToken;
     webhookFormat = data.webhookFormat || "auto";
     repoUrl = data.repoUrl || repoUrl;
     $("notifyTest").style.display = webhookConfigured ? "" : "none";

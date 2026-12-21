@@ -32,6 +32,7 @@ record MapLayoutRequest(string? Subnet, string? Name, Dictionary<string, double[
 record PortLabel(int Port, string? Label);
 record SwitchPortsRequest(List<PortEntry>? Ports, List<PortLabel>? Labels);
 record WebhookRequest(string? Url, string? Format);
+record TokenRequest(string? Token, bool Clear);
 record IgnoreRequest(bool Ignored);
 record SnoozeRequest(int Minutes);
 record AlertBehaviourRequest(bool? Retry, bool? Cascade, bool? FlapAlert, bool? FlapHold, int? FlapDrops);

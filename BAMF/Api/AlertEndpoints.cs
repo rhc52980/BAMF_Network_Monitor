@@ -195,6 +195,7 @@ internal static class AlertEndpoints
             if (url.Length == 0)
             {
                 store.SetSetting("webhookUrl", "");
+                scanner.SetWebhookToken(null);
                 store.SetSetting("alertsNudgeOff", "");
                 return Results.Json(new { ok = true, configured = false, masked = (string?)null, format });
             }
@@ -205,6 +206,9 @@ internal static class AlertEndpoints
                 (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
                 return Results.BadRequest(new { error = "Enter a full http:// or https:// URL." });
 
+            // A saved access token stays with the same server, never follows the address to another one.
+            var tokenDropped = scanner.WebhookToken is not null && !ScannerService.SameServer(scanner.WebhookUrl, url);
+            if (tokenDropped) scanner.SetWebhookToken(null);
             store.SetSetting("webhookUrl", url);
             return Results.Json(new
             {
@@ -212,11 +216,31 @@ internal static class AlertEndpoints
                 configured = true,
                 masked = MaskWebhook(url),
                 format,
+                hasToken = scanner.WebhookToken is not null,
+                tokenDropped,
                 // Surfaced so the dashboard can say so rather than failing silently later.
                 insecure = uri.Scheme == Uri.UriSchemeHttp,
                 discord = uri.Host.EndsWith("discord.com", StringComparison.OrdinalIgnoreCase) ||
                           uri.Host.EndsWith("discordapp.com", StringComparison.OrdinalIgnoreCase),
             });
+        });
+
+        // The main webhook's access token, sent as a Bearer header with every alert. Saved on its own so it can be added to a webhook that is
+        // already saved, whose URL the dashboard never sees. Never returned.
+        app.MapPost("/api/settings/webhooktoken", (TokenRequest body, ScannerService scanner) =>
+        {
+            if (string.IsNullOrWhiteSpace(scanner.WebhookUrl))
+                return Results.BadRequest(new { error = "Save a webhook URL first, then add its access token." });
+            if (body.Clear)
+            {
+                scanner.SetWebhookToken(null);
+                return Results.Json(new { ok = true, hasToken = false });
+            }
+            var token = (body.Token ?? "").Trim();
+            if (token.Length == 0) return Results.BadRequest(new { error = "Paste the access token." });
+            if (ScannerService.TokenError(token) is { } bad) return Results.BadRequest(new { error = bad });
+            scanner.SetWebhookToken(token);
+            return Results.Json(new { ok = true, hasToken = true, insecure = scanner.WebhookUrl!.StartsWith("http://", StringComparison.OrdinalIgnoreCase) });
         });
 
         app.MapPost("/api/webhook/test", async (ScannerService scanner, CancellationToken ct) =>

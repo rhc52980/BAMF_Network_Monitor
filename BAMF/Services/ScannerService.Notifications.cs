@@ -22,6 +22,11 @@ public partial class ScannerService
         }
     }
 
+    /// <summary>The main webhook's access token, sent as a Bearer header; null when there isn't one. Kept in the database like the URL.</summary>
+    public string? WebhookToken => _store.GetSetting("webhookToken") is { Length: > 0 } t ? t : null;
+
+    public void SetWebhookToken(string? token) => _store.SetSetting("webhookToken", token ?? "");
+
     /// <summary>
     /// How alerts are delivered to the webhook URL. "auto" keeps the original
     /// behaviour: a Discord URL gets a rich embed, anything else a generic JSON

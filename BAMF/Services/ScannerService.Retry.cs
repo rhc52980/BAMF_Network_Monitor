@@ -71,6 +71,7 @@ public partial class ScannerService
                 {
                     var format = ResolveFormat(d.Url, d.Format);
                     using var req = item.Build(d.Url, format);
+                    ApplyToken(req, d.Token);
                     using var resp = await client.SendAsync(req, ct);
                     if (!resp.IsSuccessStatusCode) error = $"HTTP {(int)resp.StatusCode}";
                 }

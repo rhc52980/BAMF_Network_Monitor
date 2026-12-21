@@ -554,6 +554,7 @@ function fillNotify() {
   if (se && se.webhookConfigured !== undefined) {
     webhookConfigured = !!se.webhookConfigured;
     webhookMasked = se.webhookMasked || null;
+    webhookHasToken = !!se.webhookHasToken;
     webhookFormat = se.webhookFormat || webhookFormat;
   }
   $("notifyFormat").value = webhookFormat;
@@ -561,7 +562,21 @@ function fillNotify() {
     ? "Currently saved: " + webhookMasked
     : "No webhook saved — alerts are off.";
   $("notifyClear").style.display = webhookConfigured ? "" : "none";
+  $("notifyTokenText").textContent = tokenStateText(webhookHasToken, false);
+  $("notifyTokenClear").hidden = !webhookHasToken;
   renderDestinations();
+}
+// The page keeps two copies of what the server says (the poll and the settings answer); a change has to reach both, or the line goes back to what it was.
+function setWebhookHasToken(has) {
+  webhookHasToken = has;
+  if (settingsData && settingsData.editable) settingsData.editable.webhookHasToken = has;
+  $("notifyTokenText").textContent = tokenStateText(has, false);
+  $("notifyTokenClear").hidden = !has;
+}
+// What the line under an access token box says.
+function tokenStateText(hasToken, removing) {
+  if (removing) return "The saved token will be removed when you save.";
+  return hasToken ? "A token is saved. Leave the box empty to keep it." : "No token saved.";
 }
 
 // ---- Where alerts go ----
@@ -621,7 +636,7 @@ function renderDestinations() {
       <button class="toggle" data-a="test">Test</button><button class="toggle" data-a="edit">Edit</button><button class="toggle del" data-a="del">Remove</button>`;
     row.querySelector("b").textContent = d.name;
     const sm = row.querySelector("small");
-    sm.textContent = `${d.masked || ""} · ${d.format === "auto" ? "auto" : d.format} · `;
+    sm.textContent = `${d.masked || ""} · ${d.format === "auto" ? "auto" : d.format}${d.hasToken ? " · token saved" : ""} · `;
     const k = document.createElement("span");
     if (d.kinds.length) k.textContent = d.kinds.map(kindLabel).join(", ");
     else { k.textContent = "gets nothing: tick something under Edit"; k.className = "none"; }
@@ -645,6 +660,10 @@ function openDestForm(d) {
   $("destUrl").value = "";
   $("destUrl").placeholder = d ? `Saved: ${d.masked || "(saved)"} - leave empty to keep it` : "https://ntfy.sh/topic, a Discord or Slack webhook URL, or https://api.telegram.org/bot<token>/sendMessage?chat_id=<id>";
   $("destFormat").value = d ? d.format : "auto";
+  destClearToken = false;
+  $("destToken").value = "";
+  $("destTokenText").textContent = tokenStateText(!!(d && d.hasToken), false);
+  $("destTokenClear").hidden = !(d && d.hasToken);
   for (const id of ["destSmtpHost", "destSmtpUser", "destSmtpPass", "destMailFrom", "destMailTo"]) $(id).value = "";
   $("destSmtpHost").placeholder = d && d.format === "email" ? `Saved: ${d.masked || "(saved)"} - leave every box empty to keep it` : "smtp.example.com";
   $("destSmtpPort").value = "587"; $("destSmtpTls").value = "1";
@@ -662,7 +681,15 @@ function syncDestFormat() {
   const email = $("destFormat").value === "email";
   $("destUrlRow").style.display = email ? "none" : "";   // a .modal-row is a flex row, which would ignore [hidden]
   $("destEmail").hidden = !email;
+  $("destTokenRow").hidden = email;   // mail has its own login
 }
+let destClearToken = false;
+$("destTokenClear").onclick = () => {
+  destClearToken = true;
+  $("destToken").value = "";
+  $("destTokenText").textContent = tokenStateText(true, true);
+  $("destTokenClear").hidden = true;
+};
 $("destFormat").onchange = syncDestFormat;
 // An email destination is stored as one smtp:// URL built from the form's boxes; empty boxes while editing keep what's saved.
 function emailDestUrl() {
@@ -699,7 +726,7 @@ $("destAdd").onclick = () => openDestForm(null);
 $("destCancel").onclick = closeDestForm;
 $("destSave").onclick = async () => {
   const d = destEditing || {};
-  const entry = { id: d.id || "", name: $("destName").value.trim(), url: $("destUrl").value.trim(), format: $("destFormat").value, kinds: checkedKinds($("destKinds")), tags: splitTags($("destTags").value), notTags: splitTags($("destNotTags").value) };
+  const entry = { id: d.id || "", name: $("destName").value.trim(), url: $("destUrl").value.trim(), format: $("destFormat").value, kinds: checkedKinds($("destKinds")), tags: splitTags($("destTags").value), notTags: splitTags($("destNotTags").value), token: $("destToken").value.trim(), clearToken: destClearToken };
   if (entry.format === "email") {
     const m = emailDestUrl();
     if (m.error) { destSay(m.error, true); return; }
@@ -715,6 +742,7 @@ $("destSave").onclick = async () => {
     closeDestForm();
     const mine = d.id ? saved.find(x => x.id === d.id) : saved.find(x => !before.has(x.id));
     if (mine) await testDestination(mine.id, mine.name);
+    if (mine && mine.hasToken && /^http:\/\//i.test(mine.masked || "")) $("destResult").insertAdjacentHTML("beforeend", '<div class="none">Note: this is an http:// address, so the access token travels unencrypted.</div>');
   } catch (e) { destSay(plainError(e), true); }
 };
 // ---- Alert rules, quiet hours, port watch ----
@@ -1486,21 +1514,52 @@ async function saveWebhook(url) {
   return { ok: r.ok, data: await r.json() };
 }
 
+async function saveWebhookToken(body) {
+  const r = await fetch("/api/settings/webhooktoken", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  return { ok: r.ok, data: await r.json().catch(() => ({})) };
+}
+
+$("notifyTokenClear").onclick = async () => {
+  const out = $("notifyResult");
+  try {
+    const { ok, data } = await saveWebhookToken({ clear: true });
+    if (!ok) { out.innerHTML = `<span class="none">${esc(data.error || "Could not remove the token.")}</span>`; return; }
+    $("notifyToken").value = "";
+    setWebhookHasToken(false);
+    toast("Access token removed");
+  } catch { out.innerHTML = '<span class="none">Could not remove the token - see server logs.</span>'; }
+};
+
 $("notifySave").onclick = async () => {
   const url = $("notifyUrl").value.trim();
+  const token = $("notifyToken").value.trim();
   const out = $("notifyResult");
-  if (!url) { out.innerHTML = '<span class="scan-progress">Paste a webhook URL first.</span>'; return; }
+  // A token can be added to a webhook that is already saved without pasting its address again.
+  if (!url && !(token && webhookConfigured)) { out.innerHTML = '<span class="scan-progress">Paste a webhook URL first.</span>'; return; }
   out.innerHTML = '<span class="scan-progress">Saving…</span>';
   try {
-    const { ok, data } = await saveWebhook(url);
-    if (!ok) { out.innerHTML = `<span class="none">${esc(data.error || "Could not save that URL.")}</span>`; return; }
+    let data = {};
+    if (url) {
+      const saved = await saveWebhook(url);
+      if (!saved.ok) { out.innerHTML = `<span class="none">${esc(saved.data.error || "Could not save that URL.")}</span>`; return; }
+      data = saved.data;
+    }
+    let insecureToken = false;
+    if (token) {
+      const t = await saveWebhookToken({ token });
+      if (!t.ok) { out.innerHTML = `<span class="none">${esc(t.data.error || "Could not save that token.")}</span>`; return; }
+      insecureToken = !!t.data.insecure;
+      $("notifyToken").value = "";
+    }
 
     out.innerHTML = '<span class="scan-progress">Saved — sending a test…</span>';
     const t = await fetch("/api/webhook/test", { method: "POST" });
     const td = await t.json();
     if (td.ok) {
       out.innerHTML = `<span class="scan-progress">Test sent${data.discord ? " — check your Discord channel" : ""}.</span>`
-        + (data.insecure ? '<div class="none">Note: this is an http:// URL, so alerts travel in plaintext.</div>' : "");
+        + (data.insecure ? '<div class="none">Note: this is an http:// URL, so alerts travel in plaintext.</div>' : "")
+        + (insecureToken ? '<div class="none">Note: this is an http:// address, so the access token travels unencrypted.</div>' : "")
+        + (data.tokenDropped ? '<div class="none">The saved access token was removed because this address is on a different server. Add one again if it needs one.</div>' : "");
       toast("Notifications on");
     } else {
       out.innerHTML = `<span class="none">Saved, but the test failed: ${esc(td.error || "unknown error")}</span>`;
@@ -1508,6 +1567,7 @@ $("notifySave").onclick = async () => {
     await refresh();
     $("notifyCurrent").textContent = "Currently saved: " + (webhookMasked || "(saved)");
     $("notifyClear").style.display = "";
+    setWebhookHasToken(webhookHasToken);   // the poll above has what the server now says
   } catch { out.innerHTML = '<span class="none">Could not save — see server logs.</span>'; }
 };
 
