@@ -9,8 +9,8 @@ namespace LanWatch.Services;
 /// </summary>
 public sealed partial class NetworkGear
 {
-    /// <summary>A megabyte as the dashboard counts it (the same 1024 the byte figures in an alert use).</summary>
-    public const long MegaByte = 1_048_576;
+    /// <summary>A megabyte as every figure in BAMF counts it: a million bytes.</summary>
+    public const long MegaByte = 1_000_000;
     public const int DefaultLimitMb = 100, MostLimitMb = 100_000, MostLimitRules = 100;
 
     // "Usual" is the highest day for that device and country in the last UsualDays; more than UsualTimes of that, and at least UsualFloor, is news.

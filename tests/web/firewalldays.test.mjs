@@ -51,14 +51,14 @@ test("nothing is drawn while the history is off, never fetched, failed, or has n
 
 test("each day is a bar sized against the busiest, and says its figures", () => {
   const out = build(data([day(17, true, 3_000_000_000, 0), day(18, true, 1_500_000_000, 0), day(19, true, 0, 0)]));
-  assert.match(out, /From the firewall, last 3 days: <b>4\.19 GB<\/b> down, <b>0 B<\/b> up/);
+  assert.match(out, /From the firewall, last 3 days: <b>4\.50 GB<\/b> down, <b>0 B<\/b> up/);
   const bars = [...out.matchAll(/<i style="height:(\d+)%" title="([^"]+)"/g)];
   assert.equal(bars.length, 3);
   assert.equal(bars[0][1], "100");
   assert.equal(bars[1][1], "50");
   assert.equal(bars[2][1], "3");                                              // a quiet day is a sliver, still there
   assert.match(bars[0][2], /(Dec 17|17 Dec)/);
-  assert.match(bars[0][2], /2\.79 GB down, 0 B up$/);
+  assert.match(bars[0][2], /3\.00 GB down, 0 B up$/);
 });
 
 test("a day nobody read is a dashed gap that says so, and the line says how many days were read", () => {
@@ -70,8 +70,8 @@ test("a day nobody read is a dashed gap that says so, and the line says how many
 
 test("the chart has a text equivalent and names the busiest day", () => {
   const out = build(data([day(17, true, 1000, 100), day(18, true, 9000, 1000)]));
-  assert.match(out, /role="img" aria-label="Bytes per day from the firewall, last 2 days\. Busiest: [^"]*(Dec 18|18 Dec)[^"]*, 9\.8 kB\."/);
-  assert.match(out, /<span>Busiest [^<]*(Dec 18|18 Dec)[^<]*: 9\.8 kB<\/span><span>today<\/span>/);
+  assert.match(out, /role="img" aria-label="Bytes per day from the firewall, last 2 days\. Busiest: [^"]*(Dec 18|18 Dec)[^"]*, 10 kB\."/);
+  assert.match(out, /<span>Busiest [^<]*(Dec 18|18 Dec)[^<]*: 10 kB<\/span><span>today<\/span>/);
 });
 
 test("the chart's styles exist, with a dashed gap that isn't colour alone", () => {

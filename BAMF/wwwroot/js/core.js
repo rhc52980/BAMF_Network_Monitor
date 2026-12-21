@@ -44,8 +44,9 @@ let greynoiseCache = null;  // the last /api/greynoise answer: { enabled, result
 let role = "open";          // "admin", "viewer" (the view-only password) or "open" (no password set)
 let rulesData = null;       // { rules, quiet, portWatch } from /api/settings
 let remoteStatus = [];      // other BAMF servers: [{ name, url, ok, error, hosts, ... }]
-const fmtBytes = n => n == null ? "—" : n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(n < 10240 ? 1 : 0) + " kB" : n < 1073741824 ? (n / 1048576).toFixed(1) + " MB" : (n / 1073741824).toFixed(2) + " GB";
-const fmtRate = n => n == null ? "—" : n < 1024 ? Math.round(n) + " B/s" : n < 1048576 ? (n / 1024).toFixed(n < 10240 ? 1 : 0) + " kB/s" : (n / 1048576).toFixed(1) + " MB/s";
+// Decimal, the way a router, Firewalla and a speed test count: 1 kB is 1000 bytes, 1 MB is 1000 kB.
+const fmtBytes = n => n == null ? "—" : n < 1000 ? n + " B" : n < 1e6 ? (n / 1e3).toFixed(n < 1e4 ? 1 : 0) + " kB" : n < 1e9 ? (n / 1e6).toFixed(1) + " MB" : (n / 1e9).toFixed(2) + " GB";
+const fmtRate = n => n == null ? "—" : n < 1000 ? Math.round(n) + " B/s" : n < 1e6 ? (n / 1e3).toFixed(n < 1e4 ? 1 : 0) + " kB/s" : (n / 1e6).toFixed(1) + " MB/s";
 let newDays = 7;          // the New tab: devices first seen this recently (Settings → Your network)
 // New means not dealt with yet: first seen lately, and not marked known.
 const isNew = h => !h.known && h.firstSeen && (Date.now() - new Date(h.firstSeen).getTime()) < newDays * 864e5;

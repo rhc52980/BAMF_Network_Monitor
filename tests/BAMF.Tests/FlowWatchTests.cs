@@ -271,7 +271,7 @@ public class FlowWatchTests : IDisposable
         Assert.Contains("doorbell-cam, a Ring device that looks like a camera, has been here a week", detail);
         Assert.Contains("online 99% of the time", detail);
         Assert.Contains("open ports 80, 443", detail);
-        Assert.Contains("talked to 3 outside networks, moving 1.2 GB", detail);
+        Assert.Contains("talked to 3 outside networks, moving 1.3 GB", detail);
         Assert.Contains("still marked unknown", detail);
 
         var (_, quiet) = FlowWatch.FirstWeekText("printer", "", "", 0.5, Array.Empty<int>(), 0, 0, stillUnknown: false);

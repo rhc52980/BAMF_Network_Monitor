@@ -61,14 +61,14 @@ test("each day is a bar sized by what was sent, and says what went where", () =>
   assert.equal(bars[0][1], "100");
   assert.equal(bars[1][1], "40");
   assert.equal(bars[2][1], "3");                                              // a quiet day is a sliver, still there
-  assert.match(bars[0][2], /(Dec 17|17 Dec): CN 3\.8 MB sent, 10 B received; RU 977 kB sent, 20 B received$/);
+  assert.match(bars[0][2], /(Dec 17|17 Dec): CN 4\.0 MB sent, 10 B received; RU 1\.0 MB sent, 20 B received$/);
   assert.match(bars[2][2], /nothing to a watched country$/);
-  assert.match(out, /To watched countries, last 3 days: <b>6\.7 MB<\/b> sent, <b>30 B<\/b> received/);
+  assert.match(out, /To watched countries, last 3 days: <b>7\.0 MB<\/b> sent, <b>30 B<\/b> received/);
 });
 
 test("the countries are listed with what went to each, the one that got most first", () => {
   const out = build(data([day(19, true, [{ region: "CN", up: 5_000_000, down: 0 }])], [cty("CN", "China (CN)", 5_000_000), cty("RU", "Russia (RU)", 1_000)]));
-  assert.match(out, /China \(CN\): <b>4\.8 MB<\/b> sent \u00b7 Russia \(RU\): <b>1000 B<\/b> sent/);
+  assert.match(out, /China \(CN\): <b>5\.0 MB<\/b> sent \u00b7 Russia \(RU\): <b>1\.0 kB<\/b> sent/);
 });
 
 test("a day nobody read is a dashed gap that says so, and the line says how many days were read", () => {
@@ -80,8 +80,8 @@ test("a day nobody read is a dashed gap that says so, and the line says how many
 
 test("the chart has a text equivalent and names the busiest day by what it sent", () => {
   const out = build(data([day(17, true, [{ region: "CN", up: 1000, down: 9_000_000 }]), day(18, true, [{ region: "CN", up: 9000, down: 0 }])], [cty("CN", "China (CN)", 10_000)]));
-  assert.match(out, /role="img" aria-label="Bytes sent to watched countries per day, last 2 days\. Busiest: [^"]*(Dec 18|18 Dec)[^"]*, 8\.8 kB\."/);
-  assert.match(out, /<span>Busiest [^<]*(Dec 18|18 Dec)[^<]*: 8\.8 kB sent<\/span><span>today<\/span>/);
+  assert.match(out, /role="img" aria-label="Bytes sent to watched countries per day, last 2 days\. Busiest: [^"]*(Dec 18|18 Dec)[^"]*, 9\.0 kB\."/);
+  assert.match(out, /<span>Busiest [^<]*(Dec 18|18 Dec)[^<]*: 9\.0 kB sent<\/span><span>today<\/span>/);
 });
 
 test("a country's name is escaped, so it can't put markup on the page", () => {

@@ -15,7 +15,7 @@ namespace BAMF.Tests;
 [Collection("Endpoints")]
 public class FirewallCountryUploadTests
 {
-    private const long Mb = 1_048_576;
+    private const long Mb = 1_000_000;
 
     private static long Up(long mb) => mb * Mb;
 

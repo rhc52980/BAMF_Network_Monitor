@@ -190,7 +190,7 @@ public class FirewallaTotalsTests
         await gear.Refresh(true, default);
         var reports = app.Services.GetRequiredService<ReportService>();
         var (_, text, fields) = reports.Compose(TimeSpan.FromDays(7));
-        Assert.Contains("Busiest by Firewalla, last 24 hours: Lounge TV (down 2.79 GB, up 190.7 MB); Laptop (down 476.8 MB, up 858.3 MB); 192.168.30.15 (down 2.4 MB, up 0 B)", text);        // a device nobody named is told by its address
+        Assert.Contains("Busiest by Firewalla, last 24 hours: Lounge TV (down 3.00 GB, up 200.0 MB); Laptop (down 500.0 MB, up 900.0 MB); 192.168.30.15 (down 2.5 MB, up 0 B)", text);        // a device nobody named is told by its address
         Assert.Contains(fields, f => f.Name == "Busiest by Firewalla, last 24 hours");
 
         await c.PostAsJsonAsync("/api/settings/firewalls", new { id = "firewalla", totals = false });

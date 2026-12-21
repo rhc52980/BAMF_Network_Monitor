@@ -948,8 +948,8 @@ $("backupDownload").onclick = async () => {
     a.download = name;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-    const mb = blob.size / 1048576;
-    out.textContent = `Saved ${name} \u00b7 ${mb >= 1 ? mb.toFixed(1) + " MB" : Math.max(1, Math.round(blob.size / 1024)) + " kB"}`;
+    const mb = blob.size / 1e6;
+    out.textContent = `Saved ${name} \u00b7 ${mb >= 1 ? mb.toFixed(1) + " MB" : Math.max(1, Math.round(blob.size / 1e3)) + " kB"}`;
   } catch { out.textContent = "Couldn't reach BAMF."; }
   finally { b.disabled = false; }
 };

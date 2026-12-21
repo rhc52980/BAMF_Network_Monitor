@@ -31,7 +31,7 @@ public sealed class FlowWatch : BackgroundService
     public const int ScanAddresses = 40, ScanPorts = 40;
     public static readonly TimeSpan ScanWindow = TimeSpan.FromSeconds(60);
     public const double SpikeFactor = 5.0;
-    public const long SpikeFloorBytes = 500L * 1024 * 1024;
+    public const long SpikeFloorBytes = 500_000_000;
     public const int SpikeMinDays = 3;
 
     private readonly HostStore _store;
@@ -327,7 +327,7 @@ public sealed class FlowWatch : BackgroundService
         return sent;
     }
 
-    private static string Gb(long b) => b >= 1L << 30 ? $"{b / (double)(1L << 30):0.#} GB" : $"{b / (double)(1L << 20):0} MB";
+    private static string Gb(long b) => b >= 1_000_000_000 ? $"{b / 1e9:0.#} GB" : $"{b / 1e6:0} MB";
 
     // ---------------------------------------------------------------- a new device's first week
 
