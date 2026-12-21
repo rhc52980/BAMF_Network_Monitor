@@ -1828,6 +1828,38 @@ Notes:
 - Logs: `journalctl -u bamf -f`. Control: `systemctl {status,restart,stop} bamf`.
 - If a firewall is in the way, open TCP 8840 (e.g. `ufw allow 8840/tcp`).
 
+### The download as a service, without the installer
+
+The `linux-x64` and `linux-arm64` downloads (a Raspberry Pi, for one) carry the same `bamf.service`, so they
+can run as a service without building anything. As root, from the folder the download is in:
+
+```bash
+tar xzf BAMF-*-linux-arm64.tar.gz -C /opt          # or linux-x64
+mv /opt/BAMF-*-linux-arm64 /opt/bamf
+cp /opt/bamf/bamf.service /etc/systemd/system/
+systemctl daemon-reload && systemctl enable --now bamf
+```
+
+Then open `http://<this machine>:8840`; the first time, it asks which networks to watch and for a password.
+Install `libpcap0.8` first for the active ARP scan and the traffic monitor (`apt install libpcap0.8`); without
+it BAMF still runs on ping sweeps. It starts at boot once the network is up, comes back about five seconds
+after a crash, and stops in under a second. Logs: `journalctl -u bamf -f`.
+
+To update, keep the database and settings and swap the program:
+
+```bash
+systemctl stop bamf
+mv /opt/bamf /opt/bamf.old
+tar xzf BAMF-NEW-linux-arm64.tar.gz -C /opt && mv /opt/BAMF-NEW-linux-arm64 /opt/bamf
+cp -a /opt/bamf.old/bamf.db* /opt/bamf.old/appsettings.json /opt/bamf.old/oui.csv /opt/bamf.old/themes /opt/bamf.old/backups /opt/bamf/ 2>/dev/null
+systemctl start bamf
+```
+
+Delete `/opt/bamf.old` once it looks right. `linux/install.sh` does all of this for you, and snapshots the database
+first, but it builds from source, which takes a few minutes and about 1 GB on a small board; this doesn't.
+Tried on a 1 GB, 2-core ARM64 Debian 13 virtual machine: it started, survived a `kill -9`, came back after a
+reboot, and an update kept the devices and settings.
+
 Uninstall:
 
 ```bash
