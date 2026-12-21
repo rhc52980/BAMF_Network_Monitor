@@ -105,6 +105,10 @@ internal static class FirewallEndpoints
                     alarmState = alarmStatus?.State ?? (alarmsWaiting ? "waiting" : "off"),
                     alarmDetail = alarmStatus?.Detail ?? (alarmsWaiting && !store.GearEventThreats ? "Waiting for Gateway events, Threats to be switched on." : alarmsWaiting ? "Not read yet." : ""),
                     alarmAt = alarmStatus?.At,
+                    alarmQuiet = gear.AlarmQuietOn(firewalla.Id),
+                    alarmHistory = gear.AlarmHistoryOn(firewalla.Id),
+                    alarmHistoryDays = HostStore.AlarmHistoryDays,
+                    alarmHistoryCount = gear.AlarmHistoryOn(firewalla.Id) ? store.CountAlarmLog(firewalla.Id) : 0,
                     names = firewalla.Names,
                     nameState = nameStatus?.State ?? (namesWaiting ? "waiting" : "off"),
                     nameDetail = nameStatus?.Detail ?? (namesWaiting ? "Not read yet." : ""),
@@ -239,6 +243,30 @@ internal static class FirewallEndpoints
             : Results.File(System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(CountriesCsv(store, gear, firewalla, TotalsRanges.Contains(days ?? 1) ? days ?? 1 : 1))).ToArray(),
                 "text/csv; charset=utf-8", $"bamf-countries-{DateTime.Now:yyyyMMdd}.csv"));
 
+        // The alarms BAMF kept, for the range the card is showing (1, 7 or 30 days), and the same as a CSV.
+        app.MapGet("/api/firewalls/alarms", (int? days, HostStore store, NetworkGear gear, FirewallaGear firewalla) =>
+        {
+            if (!gear.AlarmHistoryOn(firewalla.Id)) return Results.Conflict(new { error = "Alarm history is switched off in Settings." });
+            var span = TotalsRanges.Contains(days ?? 1) ? days ?? 1 : 1;
+            var (rows, total) = store.GetAlarmLog(firewalla.Id, DateTime.UtcNow.AddDays(-span).ToString("o"));
+            return Results.Json(new
+            {
+                days = span, keptDays = HostStore.AlarmHistoryDays, total, shown = rows.Count, quiet = gear.AlarmQuietOn(firewalla.Id),
+                rows = rows.Select(r => new { at = r.At, title = r.Title, mac = r.Mac, who = r.Who, remote = r.Remote, region = r.Region, regionName = r.Region == "" ? "" : CountryNames.Label(r.Region), message = r.Message, status = r.Status }),
+            });
+        });
+        app.MapGet("/api/firewalls/alarms/export", (int? days, HostStore store, NetworkGear gear, FirewallaGear firewalla) =>
+        {
+            if (!gear.AlarmHistoryOn(firewalla.Id)) return Results.Conflict(new { error = "Alarm history is switched off in Settings." });
+            var span = TotalsRanges.Contains(days ?? 1) ? days ?? 1 : 1;
+            var (rows, _) = store.GetAlarmLog(firewalla.Id, DateTime.UtcNow.AddDays(-span).ToString("o"));
+            var sb = new System.Text.StringBuilder();
+            sb.Append(string.Join(",", new[] { "Time (UTC)", "Alarm", "Device", "MAC address", "Remote", "Country code", "Told", "Message" }.Select(CsvText.Cell))).Append("\r\n");
+            foreach (var r in rows.OrderBy(r => r.At, StringComparer.Ordinal))
+                sb.Append(string.Join(",", new[] { r.At, r.Title, r.Who, r.Mac, r.Remote, r.Region, r.Status, r.Message }.Select(CsvText.Cell))).Append("\r\n");
+            return Results.File(System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray(), "text/csv; charset=utf-8", $"bamf-alarms-{DateTime.Now:yyyyMMdd}.csv");
+        });
+
         app.MapGet("/api/firewalls/totals", (int? days, HostStore store, NetworkGear gear, FirewallaGear firewalla) => Results.Json(TotalsJson(store, gear, firewalla, days ?? 1)));
 
         // Any of it can be left out. The token is only ever sent in; "" forgets it. Remove forgets all of it.
@@ -252,7 +280,8 @@ internal static class FirewallEndpoints
             {
                 foreach (var key in new[] { "firewallaUrl", "firewallaToken", "firewallaMinutes", "gearThreatMark:firewalla" }) store.SetSetting(key, "");
                 store.SetSetting("firewallaOn", "false"); store.SetSetting("firewallaAlarms", "false"); store.SetSetting("firewallaNames", "false"); store.SetSetting("firewallaTotals", "false"); store.SetSetting("firewallaTotalsHistory", "false");
-                gear.TakeBackNames(firewalla.Id); gear.TakeBackTotals(firewalla.Id); gear.TakeBackCountries(firewalla.Id);
+                gear.TakeBackNames(firewalla.Id); gear.TakeBackTotals(firewalla.Id); gear.TakeBackCountries(firewalla.Id); gear.TakeBackAlarmHistory(firewalla.Id); gear.TakeBackAlarmQuiet(firewalla.Id);
+                store.SetSetting("firewallaAlarmQuiet", "false"); store.SetSetting("firewallaAlarmHistory", "false");
                 foreach (var key in new[] { "firewallaCountryList", "firewallaCountryFirst", "firewallaCountryExcludedMacs", "firewallaCountryExcludedTags", "firewallaCountryLimit", "firewallaCountryLimitMb", "firewallaCountryLimits", "firewallaCountryLimitBytes", "firewallaCountryLimitsBytes", "firewallaCountryUsual" }) store.SetSetting(key, "");
                 store.SetSetting("firewallaCountries", "false");
                 store.ClearTotalsHistory(firewalla.Id);                  // removing a firewall forgets what it said, days included
@@ -295,6 +324,16 @@ internal static class FirewallEndpoints
                 // Switched off, it forgets where it had got to; on again it starts from then, not from a backlog.
                 if (!alarms) store.SetSetting("gearThreatMark:firewalla", "");
                 if (alarms != was) changed = true;
+            }
+            if (body.AlarmQuiet is { } quietOn)
+            {
+                store.SetSetting("firewallaAlarmQuiet", quietOn ? "true" : "false");
+                if (!quietOn) gear.TakeBackAlarmQuiet(firewalla.Id);
+            }
+            if (body.AlarmHistory is { } historyOn)
+            {
+                store.SetSetting("firewallaAlarmHistory", historyOn ? "true" : "false");
+                if (!historyOn) gear.TakeBackAlarmHistory(firewalla.Id);          // switching it off forgets what it kept, like the country watch
             }
             if (body.Names is { } names)
             {
@@ -668,6 +707,6 @@ internal static class FirewallEndpoints
     }
 }
 
-internal sealed record FirewallRequest(string? Id, bool? On, string? Url, string? Token, int? Minutes, bool? Remove, bool? Alarms = null, string? Key = null, string? Secret = null, bool? Verify = null, bool? Names = null, bool? Totals = null, bool? TotalsHistory = null, bool? Countries = null, string[]? CountryList = null, bool? CountryFirst = null, string[]? ExcludeMacs = null, string[]? ExcludeTags = null, bool? CountryLimit = null, int? CountryLimitMb = null, FirewallLimitRule[]? CountryLimits = null, bool? CountryUsual = null, long? CountryLimitBytes = null);
+internal sealed record FirewallRequest(string? Id, bool? On, string? Url, string? Token, int? Minutes, bool? Remove, bool? Alarms = null, string? Key = null, string? Secret = null, bool? Verify = null, bool? Names = null, bool? Totals = null, bool? TotalsHistory = null, bool? Countries = null, string[]? CountryList = null, bool? CountryFirst = null, string[]? ExcludeMacs = null, string[]? ExcludeTags = null, bool? CountryLimit = null, int? CountryLimitMb = null, FirewallLimitRule[]? CountryLimits = null, bool? CountryUsual = null, long? CountryLimitBytes = null, bool? AlarmQuiet = null, bool? AlarmHistory = null);
 internal sealed record FirewallLimitRule(string? Kind, string? Key, int? Mb, long? Bytes = null);
 internal sealed record FirewallTestRequest(string? Id, string? Url, string? Token, string? Key = null, string? Secret = null, bool? Verify = null);

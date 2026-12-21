@@ -1214,6 +1214,20 @@
             <span class="set-field"><button type="button" class="arp-toggle" id="fwAlarms" aria-label="Read Firewalla's security alarms" aria-pressed="false"><span class="pill"></span><span class="tstate"></span></button></span>
           </label>
           <label class="set-row">
+            <span class="set-label">Quiet repeated alarms
+              <span class="set-hint">Tells only the first alarm of a kind each day for the same device and the same destination. The same again that day is held back and counted in the next alert ("plus 3 repeats"). A new destination, a different kind of alarm or a different device is told at once, and so is an alarm BAMF could not match to a device. Needs <em>Security alarms</em> above. Off by default.</span>
+              <span class="set-hint" id="fwAlarmQuietStatus"></span>
+            </span>
+            <span class="set-field"><button type="button" class="arp-toggle" id="fwAlarmQuiet" aria-label="Tell only the first of repeated Firewalla alarms each day" aria-pressed="false"><span class="pill"></span><span class="tstate"></span></button></span>
+          </label>
+          <label class="set-row">
+            <span class="set-label">Alarm history
+              <span class="set-hint">Keeps every alarm BAMF reads for 30 days, told or held back, with the device and where it was going. It shows on a card on Activity, with a CSV download. Alarms already there when you switch it on are kept as "earlier", without a device. Switching it off forgets what it kept. Needs <em>Security alarms</em> above. Off by default.</span>
+              <span class="set-hint" id="fwAlarmHistoryStatus"></span>
+            </span>
+            <span class="set-field"><button type="button" class="arp-toggle" id="fwAlarmHistory" aria-label="Keep a history of Firewalla alarms" aria-pressed="false"><span class="pill"></span><span class="tstate"></span></button></span>
+          </label>
+          <label class="set-row">
             <span class="set-label">Device names
               <span class="set-hint">Uses the names you gave your devices in the Firewalla app as the name BAMF shows for a device that has none of its own: after a name you set here and after the name the device calls itself, and never in place of either. It matches by MAC address, so it works for devices on networks BAMF scans itself, and doesn't need <em>Devices on other networks</em>. A name from Router import, if you use it, wins. <em>Use as names for unnamed devices</em> under Names from your router copies them into BAMF's own names. Switch this off and they go.</span>
               <span class="set-hint" id="fwNameStatus"></span>
@@ -1907,6 +1921,19 @@
       <div class="talkers" id="fwCountriesBody"></div>
       <div class="watch-note" id="fwCountriesNote"></div>
       <div class="watch-note"><a class="toggle" href="/api/firewalls/countries/export?days=1" id="fwCountriesExport" download hidden>Download today as CSV</a></div>
+    </div>
+    <div class="act-card" id="fwAlarmsCard" hidden>
+      <h3><span id="fwAlarmsTitle">Firewalla alarms, today</span>
+        <span class="fw-range" id="fwAlarmsRange" role="group" aria-label="How far back">
+          <button type="button" class="toggle" data-days="1" aria-pressed="true">Today</button>
+          <button type="button" class="toggle" data-days="7" aria-pressed="false">7 days</button>
+          <button type="button" class="toggle" data-days="30" aria-pressed="false">30 days</button>
+        </span>
+      </h3>
+      <div class="sub" id="fwAlarmsSub"></div>
+      <div class="talkers" id="fwAlarmsBody"></div>
+      <div class="watch-note" id="fwAlarmsNote"></div>
+      <div class="watch-note"><a class="toggle" href="/api/firewalls/alarms/export?days=1" id="fwAlarmsExport" download hidden>Download today as CSV</a></div>
     </div>
     <div class="act-card" id="alertsCard">
       <h3>Alerts <button type="button" class="toggle" id="alertsAckAll" hidden>Acknowledge all</button> <button type="button" class="toggle" id="alertsClear" hidden>Clear</button></h3>

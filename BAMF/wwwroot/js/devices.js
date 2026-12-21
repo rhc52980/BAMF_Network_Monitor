@@ -736,6 +736,7 @@ function render() {
     if (typeof loadDnsFilter === "function") loadDnsFilter();
     if (typeof loadFwTotals === "function") loadFwTotals();
     if (typeof loadFwCountries === "function") loadFwCountries();
+    if (typeof loadFwAlarms === "function") loadFwAlarms();
     loadIpv6();
     renderFeed();
   }

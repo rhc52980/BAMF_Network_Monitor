@@ -188,6 +188,7 @@ public partial class HostStore
         InitServiceWatch(conn);
         InitTotalsHistory(conn);
         InitCountries(conn);
+        InitAlarmLog(conn);
     }
 
     /// <summary>Every address a host has been seen at, oldest first, with when each began.</summary>

@@ -3067,6 +3067,12 @@ function renderFirewalla(f, src) {
   setToggleState($("fwAlarms"), !!src.alarms);
   $("fwAlarmStatus").textContent = !src.alarms ? "Off." : !src.on ? "On, but waiting: switch Firewalla on above." : !f.alertsOn ? "On, but waiting: switch on Gateway events and tick Threats above." :
     src.alarmDetail ? `${src.alarmState === "error" ? "Problem: " : "On. "}${src.alarmDetail}${src.alarmAt ? " · " + fmtAgo(src.alarmAt) : ""}` : "On.";
+  const alarmWait = !src.alarms ? "On, but waiting: switch on Security alarms above." : !src.on ? "On, but waiting: switch Firewalla on above." : "";
+  setToggleState($("fwAlarmQuiet"), !!src.alarmQuiet);
+  $("fwAlarmQuietStatus").textContent = !src.alarmQuiet ? "Off." : alarmWait || "On. Repeats of an alarm already told today are held back and counted.";
+  setToggleState($("fwAlarmHistory"), !!src.alarmHistory);
+  $("fwAlarmHistoryStatus").textContent = !src.alarmHistory ? "Off." : alarmWait ||
+    (src.alarmHistoryCount ? `On. ${src.alarmHistoryCount} alarm${src.alarmHistoryCount === 1 ? "" : "s"} kept so far, for ${src.alarmHistoryDays} days.` : "On. Nothing kept yet: alarms are added as BAMF reads them.");
   renderFwCountries(f, src);
 }
 // Watching countries: the switch, the list, the first-contact alert, and what is left out. Everything below the switch waits for it.
@@ -3170,6 +3176,7 @@ async function postFirewalls(path, body, busy, ok) {
       if (typeof loadGear === "function") loadGear();
       if (typeof loadFwTotals === "function") loadFwTotals();      // the card on Activity follows the switch
       if (typeof loadFwCountries === "function") loadFwCountries();
+      if (typeof loadFwAlarms === "function") loadFwAlarms();
       if (typeof refresh === "function") refresh();
     }
     if (ok) toast(ok);
@@ -3212,6 +3219,14 @@ $("fwNames").onclick = () => {
 $("fwAlarms").onclick = () => {
   const on = !fwHas("firewalla", "alarms");
   postFirewalls("/api/settings/firewalls", { id: "firewalla", alarms: on }, "", on ? "Reading Firewalla's alarms" : "Alarms switched off");
+};
+$("fwAlarmQuiet").onclick = () => {
+  const on = !fwHas("firewalla", "alarmQuiet");
+  postFirewalls("/api/settings/firewalls", { id: "firewalla", alarmQuiet: on }, "", on ? "Repeated alarms will be held back and counted" : "Every alarm will be told again");
+};
+$("fwAlarmHistory").onclick = () => {
+  const on = !fwHas("firewalla", "alarmHistory");
+  postFirewalls("/api/settings/firewalls", { id: "firewalla", alarmHistory: on }, "", on ? "Keeping a history of Firewalla's alarms" : "Alarm history switched off, and what it kept is gone");
 };
 $("fwCountries").onclick = () => {
   const on = !fwHas("firewalla", "countries");
