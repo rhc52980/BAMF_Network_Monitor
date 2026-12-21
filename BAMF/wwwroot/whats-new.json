@@ -2,6 +2,16 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.65.0",
+      "date": "2026-12-21",
+      "items": [
+        "Sizes are now counted in thousands, the way a router and a Firewalla count them: 1 kB is 1,000 bytes, 1 MB is 1,000 kB. BAMF used to count in 1,024s and still wrote kB and MB, so its figures ran 2 to 5% higher than your firewall's. Every size, rate and size threshold now lines up with the same figure elsewhere.",
+        "Upload limits are set in kB, MB or GB, from 1 kB to 100 GB, so a smart-home hub that sends almost nothing can have a limit of a few kB. A limit can be changed in place: press its name in the list, change it, press the same button again.",
+        "Countries are named (China (CN)) wherever you pick one for a limit, and every country now has a name.",
+        "Because of the new counting, a saved 100 MB limit is now exactly 100,000,000 bytes, about 5% lower than the 104,857,600 it compared against before. Look over your limits if you set them close to a device's usual day. Limits you already saved are kept; going back to an older version finds its own values."
+      ]
+    },
+    {
       "version": "2.64.1",
       "date": "2026-12-21",
       "items": [
