@@ -391,6 +391,9 @@ public partial class HostStore
         return conn;
     }
 
+    /// <summary>One device a scan found, for <see cref="UpsertSeenMany"/>.</summary>
+    public sealed record SeenDevice(string Mac, string Ip, string Hostname, string Vendor, string Subnet, bool AutoIgnore = false);
+
     /// <summary>
     /// Upserts a scan result. Returns whether this MAC is brand new and whether it's ignored.
     /// If <paramref name="autoIgnore"/> is true and the host is new, it's created pre-ignored.
@@ -400,8 +403,35 @@ public partial class HostStore
     {
         lock (_lock)
         {
-            var now = DateTime.UtcNow.ToString("o");
             using var conn = Open();
+            return UpsertSeenCore(conn, mac, ip, hostname, vendor, subnet, autoIgnore);
+        }
+    }
+
+    /// <summary>
+    /// Every device a scan found, saved as one transaction, in order, with the same result for each as <see cref="UpsertSeen"/> gives one at a time
+    /// (a later device sees what an earlier one saved, as it is one connection). A device used to be two commits, one for its address and one for
+    /// its row, each creating, syncing and deleting a journal file: tens of thousands of writes a day on a small board's SD card, and a second or more
+    /// with the store locked every pass. If anything throws, none of them is saved.
+    /// </summary>
+    public List<(bool IsNew, bool Ignored)> UpsertSeenMany(IReadOnlyList<SeenDevice> devices)
+    {
+        var results = new List<(bool IsNew, bool Ignored)>(devices.Count);
+        if (devices.Count == 0) return results;
+        lock (_lock)
+        {
+            using var conn = Open();
+            using var tx = conn.BeginTransaction();
+            foreach (var d in devices) results.Add(UpsertSeenCore(conn, d.Mac, d.Ip, d.Hostname, d.Vendor, d.Subnet, d.AutoIgnore));
+            tx.Commit();
+        }
+        return results;
+    }
+
+    private (bool IsNew, bool Ignored) UpsertSeenCore(SqliteConnection conn, string mac, string ip, string hostname, string vendor, string subnet, bool autoIgnore)
+    {
+        {
+            var now = DateTime.UtcNow.ToString("o");
 
             using (var check = conn.CreateCommand())
             {
