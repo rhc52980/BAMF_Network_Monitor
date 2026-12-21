@@ -5059,9 +5059,14 @@ never makes every device look offline. **Test connection** tries an address and 
 saving them and says how many boxes and devices it found. **Remove Firewalla** forgets the
 address and token; devices it already found stay until you take their network off the list.
 
-**It was written from Firewalla's published API documentation (`docs.firewalla.net`) and tried
-against stand-ins, not against a real Firewalla.** If it says something BAMF reads
-differently, the card shows the error. An issue with what it said helps.
+**It was written from Firewalla's published API documentation (`docs.firewalla.net`) and first
+tried against stand-ins. A tester has since run it on a real Firewalla Gold Plus, with BAMF in
+Docker on the box, and checked the native alarms and their alerts and the country watch: the day
+totals matched Firewalla's own, and the first-contact and large-upload alerts, the history graph,
+*Where did it go?* and the CSV all worked.** Not yet tried on real hardware: the quiet repeats and
+alarm history switches, device names and per-device bandwidth, other Firewalla models, and every
+other make of gear below. If it says something BAMF reads differently, the card shows the error.
+An issue with what it said helps.
 
 The API is `GET /api/firewalls` (what can be added, and each one's address, interval, state and
 whether a token is saved, never the token, and how its alarms are doing), `POST /api/settings/firewalls`
