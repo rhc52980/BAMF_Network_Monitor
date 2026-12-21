@@ -212,6 +212,10 @@ internal static class FirewallEndpoints
             return Results.Json(new { enabled = true, days = span, daysRead = series.Count(s => s.read), up = series.Sum(s => s.up), down = series.Sum(s => s.down), countries, series });
         });
 
+        // Every country BAMF can name, for the picker that adds one to Watch countries: its two-letter code and its name, by name. The list never changes
+        // while BAMF runs, so the page asks once. Ordered by name as written; the page folds accents and orders what it shows itself.
+        app.MapGet("/api/countries", () => Results.Json(CountryNames.All.OrderBy(c => c.Value, StringComparer.OrdinalIgnoreCase).Select(c => new { code = c.Key, name = c.Value }).ToList()));
+
         // What each device sent to and received from the watched countries, for the card on Activity: today, or the days kept, busiest first.
         app.MapGet("/api/firewalls/countries", (int? days, HostStore store, NetworkGear gear, FirewallaGear firewalla) => Results.Json(CountriesJson(store, gear, firewalla, days ?? 1)));
 

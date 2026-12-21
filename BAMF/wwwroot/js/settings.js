@@ -3135,6 +3135,143 @@ function renderFirewalla(f, src) {
     (src.alarmHistoryCount ? `On. ${src.alarmHistoryCount} alarm${src.alarmHistoryCount === 1 ? "" : "s"} kept so far, for ${src.alarmHistoryDays} days.` : "On. Nothing kept yet: alarms are added as BAMF reads them.");
   renderFwCountries(f, src);
 }
+// ---- The country picker: the countries being watched as chips, and a search box that adds one. Adding and removing save at once, as the limits do.
+let fwCtyChoices = null, fwCtyFailed = false, fwCtyWanted = null, fwCtyPending = 0, fwCtyChain = Promise.resolve(), fwCtyActive = -1, fwCtyShown = [];
+const FW_CTY_MOST = 10;
+// Other names people type for a country the list names another way. The server insists on GB for the United Kingdom, which people don't guess.
+const FW_CTY_ALIASES = {
+  uk: "GB", "great britain": "GB", britain: "GB", england: "GB", scotland: "GB", wales: "GB", usa: "US", america: "US", "united states of america": "US",
+  holland: "NL", "the netherlands": "NL", "ivory coast": "CI", burma: "MM", turkiye: "TR", "czech republic": "CZ", swaziland: "SZ", uae: "AE",
+  macau: "MO", "cabo verde": "CV",
+};
+// Lower case, without accents or punctuation, so "Côte d'Ivoire" is found by "cote" and "d ivoire".
+const fwFold = s => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+// The countries that match what was typed, best first: a code that is exactly it, then a name starting with it, a word starting with it, or holding it.
+// Countries already watched are left out. At most `most`.
+function fwCtyMatch(query, choices, taken, most = 8) {
+  const q = fwFold(query);
+  if (!q) return [];
+  const gone = new Set((taken || []).map(c => String(c).toUpperCase()));
+  const aliasRank = new Map();
+  for (const [alias, code] of Object.entries(FW_CTY_ALIASES)) {
+    if (alias === q) aliasRank.set(code, 0);
+    else if (q.length >= 3 && alias.startsWith(q) && !aliasRank.has(code)) aliasRank.set(code, 2);
+  }
+  const ranked = [];
+  for (const c of choices || []) {
+    if (gone.has(c.code)) continue;
+    const key = c.key ??= fwFold(c.name);
+    let rank = -1;
+    if (q.length === 2 && c.code.toLowerCase() === q) rank = 0;
+    else if (aliasRank.has(c.code)) rank = aliasRank.get(c.code);
+    else if (key.startsWith(q)) rank = 1;
+    else if (key.split(" ").some(w => w.startsWith(q))) rank = 2;
+    else if (q.length >= 3 && key.includes(q)) rank = 3;
+    if (rank >= 0) ranked.push({ rank, c });
+  }
+  ranked.sort((a, b) => a.rank - b.rank || a.c.name.localeCompare(b.c.name));
+  return ranked.slice(0, most).map(r => r.c);
+}
+// Two letters typed in full that are not in the list can still be used, as the old box allowed. Not UK and the like: those have a name.
+function fwCtyCodeRow(query, choices, taken) {
+  const q = String(query ?? "").trim();
+  if (!/^[a-z]{2}$/i.test(q)) return null;
+  const code = q.toUpperCase();
+  if (FW_CTY_ALIASES[fwFold(q)] || (choices || []).some(c => c.code === code) || (taken || []).some(c => String(c).toUpperCase() === code)) return null;
+  return code;
+}
+function fwCtyOptions(query, choices, taken) {
+  const found = fwCtyMatch(query, choices, taken).map(c => ({ code: c.code, text: c.name }));
+  const raw = fwCtyCodeRow(query, choices, taken);
+  if (raw) found.push({ code: raw, text: `Use the code ${raw}`, raw: true });
+  return found;
+}
+function fwCtyChipsHtml(list, labels) {
+  if (!list.length) return `<span class="set-hint">No countries yet. Search below to add one.</span>`;
+  return list.map(code => {
+    const label = labels[code] || code;
+    return `<button type="button" class="chip-btn" data-code="${esc(code)}" title="Stop watching ${esc(label)}" aria-label="Stop watching ${esc(label)}">${esc(label)} \u00d7</button>`;
+  }).join("");
+}
+// What the chips and the box show: the saved list, or what you have just changed until its save has answered, so two quick changes can't undo each other.
+function renderFwCtyPicker(src, on, list) {
+  if (fwCtyPending === 0) fwCtyWanted = list.slice();
+  const wanted = fwCtyWanted || list;
+  const labels = { ...(src.countryLabels || {}) };
+  for (const c of fwCtyChoices || []) if (wanted.includes(c.code) && !labels[c.code]) labels[c.code] = `${c.name} (${c.code})`;
+  $("fwCtyChips").innerHTML = fwCtyChipsHtml(wanted, labels);
+  for (const b of $("fwCtyChips").querySelectorAll("button")) b.disabled = !on;
+  const full = wanted.length >= FW_CTY_MOST;
+  $("fwCtyAdd").disabled = !on || full;
+  $("fwCtyAdd").title = !on ? "Switch on Watch countries first" : full ? `${FW_CTY_MOST} is the most` : "";
+  $("fwCtyAddNote").textContent = on && full ? `${FW_CTY_MOST} is the most: remove one to add another.`
+    : fwCtyFailed ? "The country list didn't load, so type a two-letter code, like DE, and press Enter." : "";
+}
+function fwCtyRedraw() { const s = fwCtySource(); renderFwCtyPicker(s, !!s.countries, s.countryList || []); }
+// Saves the list as it now stands, one save after another; when the last has answered, what the server holds is shown again (which undoes a change it refused).
+function fwCtyCommit(next, ok) {
+  fwCtyWanted = next; fwCtyPending++;
+  fwCtyRedraw();
+  fwCtyChain = fwCtyChain
+    .then(() => postFirewalls("/api/settings/firewalls", { id: "firewalla", countryList: fwCtyWanted.slice() }, "", ok))
+    .finally(() => { fwCtyPending--; if (fwCtyPending === 0) fwCtyRedraw(); });
+}
+async function fwCtyLoadChoices() {
+  if (fwCtyChoices) return;
+  try { const r = await fetch("/api/countries"); if (!r.ok) throw new Error("HTTP " + r.status); fwCtyChoices = await r.json(); }
+  catch { fwCtyFailed = true; fwCtyChoices = []; fwCtyRedraw(); }
+}
+function fwCtyClose() { $("fwCtyOptions").hidden = true; $("fwCtyAdd").setAttribute("aria-expanded", "false"); $("fwCtyAdd").setAttribute("aria-activedescendant", ""); fwCtyActive = -1; }
+function fwCtyShow() {
+  const q = $("fwCtyAdd").value;
+  fwCtyShown = q.trim() ? fwCtyOptions(q, fwCtyChoices, fwCtyWanted || []) : [];
+  fwCtyActive = fwCtyShown.length ? 0 : -1;
+  $("fwCtyOptions").innerHTML = fwCtyShown.map((o, i) =>
+    `<li role="option" id="fwCtyOpt${i}" data-i="${i}" aria-selected="${i === fwCtyActive}"><span>${esc(o.text)}</span>${o.raw ? "" : `<span class="code">${esc(o.code)}</span>`}</li>`).join("");
+  $("fwCtyOptions").hidden = !fwCtyShown.length;
+  $("fwCtyAdd").setAttribute("aria-expanded", String(!$("fwCtyOptions").hidden));
+  $("fwCtyAdd").setAttribute("aria-activedescendant", fwCtyActive >= 0 ? "fwCtyOpt0" : "");
+  if (q.trim() && !fwCtyShown.length && fwCtyChoices) $("fwCtyAddNote").textContent = `No country matches "${q.trim().slice(0, 30)}".`;
+  else fwCtyRedraw();
+}
+function fwCtyMove(step) {
+  if (!fwCtyShown.length) return;
+  fwCtyActive = (fwCtyActive + step + fwCtyShown.length) % fwCtyShown.length;
+  fwCtyShown.forEach((_, i) => { const li = $("fwCtyOptions").querySelector ? $("fwCtyOptions").querySelector("#fwCtyOpt" + i) : null; if (li) li.setAttribute("aria-selected", String(i === fwCtyActive)); });
+  $("fwCtyAdd").setAttribute("aria-activedescendant", "fwCtyOpt" + fwCtyActive);
+  const act = $("fwCtyOptions").querySelector ? $("fwCtyOptions").querySelector("#fwCtyOpt" + fwCtyActive) : null;
+  if (act && act.scrollIntoView) act.scrollIntoView({ block: "nearest" });
+}
+function fwCtyPick(i) {
+  const o = fwCtyShown[i];
+  if (!o) return;
+  const wanted = fwCtyWanted || [];
+  if (wanted.includes(o.code)) return;
+  if (wanted.length >= FW_CTY_MOST) { toast(`Watch at most ${FW_CTY_MOST} countries.`); return; }
+  $("fwCtyAdd").value = "";
+  fwCtyClose();
+  fwCtyCommit([...wanted, o.code], `${o.raw ? o.code : o.text} added`);
+}
+$("fwCtyAdd").onfocus = () => { fwCtyLoadChoices(); };
+$("fwCtyAdd").oninput = async () => { await fwCtyLoadChoices(); fwCtyShow(); };
+$("fwCtyAdd").onkeydown = e => {
+  const open = !$("fwCtyOptions").hidden;
+  if (e.key === "ArrowDown") { e.preventDefault(); if (open) fwCtyMove(1); else fwCtyShow(); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); fwCtyMove(-1); }
+  else if (e.key === "Enter") { e.preventDefault(); if (fwCtyActive >= 0) fwCtyPick(fwCtyActive); }
+  else if (e.key === "Escape" && open) { e.preventDefault(); e.stopPropagation(); fwCtyClose(); }
+  else if (e.key === "Tab") fwCtyClose();
+};
+$("fwCtyAdd").onblur = () => fwCtyClose();
+// Pressing an option must not take the focus off the box, or the list would close before the press counted.
+$("fwCtyOptions").onmousedown = e => { e.preventDefault(); const li = e.target.closest ? e.target.closest("li") : null; if (li) fwCtyPick(+li.dataset.i); };
+$("fwCtyChips").onclick = e => {
+  const b = e.target.closest ? e.target.closest("button") : null;
+  if (!b || b.disabled) return;
+  const code = b.dataset.code;
+  fwCtyCommit((fwCtyWanted || []).filter(c => c !== code), `${(b.getAttribute("aria-label") || "").replace(/^Stop watching /, "") || code} is no longer watched`);
+};
+
 // Watching countries: the switch, the list, the first-contact alert, and what is left out. Everything below the switch waits for it.
 function fwCtyLabel(h) { const n = dispName(h); return (n && n !== "\u2014" ? n : h.ip) + (h.ip && n && n !== h.ip && n !== "\u2014" ? " \u00b7 " + h.ip : ""); }
 function renderFwCountries(f, src) {
@@ -3145,7 +3282,7 @@ function renderFwCountries(f, src) {
     (src.countryDetail ? `${src.countryState === "error" ? "Problem: " : "On. "}${src.countryDetail}${src.countryAt ? " \u00b7 " + fmtAgo(src.countryAt) : ""}` : "On.");
   $("fwCountryRead").textContent = on && !waiting ? fwReadLine({ lastRead: src.countriesLastRead, every: src.countryEvery }, "Firewalla") : "";
   const why = on ? "" : "Switch on Watch countries first";
-  if (document.activeElement !== $("fwCtyList")) $("fwCtyList").value = list.join(", ");
+  renderFwCtyPicker(src, on, list);
   setToggleState($("fwCtyFirst"), !!src.countryFirst);
   $("fwCtyFirstStatus").textContent = !src.countryFirst ? "Off." : !on ? "On, but waiting: switch on Watch countries above." : !list.length ? "On, but waiting: add a country above." : "On.";
   renderFwCountryLimits(src, on, list, why);
@@ -3156,7 +3293,7 @@ function renderFwCountries(f, src) {
   $("fwCtyDevice").innerHTML = devs.length ? devs.map(h => `<option value="${esc(h.mac.toUpperCase())}">${esc(fwCtyLabel(h))}</option>`).join("") : `<option value="">No more devices</option>`;
   const tags = (src.tags || []).filter(t => !leftTags.some(x => x.toLowerCase() === t.toLowerCase()));
   $("fwCtyTag").innerHTML = tags.length ? tags.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join("") : `<option value="">${(src.tags || []).length ? "No more tags" : "No tags yet"}</option>`;
-  for (const id of ["fwCtyList", "fwCtySave", "fwCtyFirst", "fwCtyDevice", "fwCtyTag"]) { $(id).disabled = !on; $(id).title = why; }
+  for (const id of ["fwCtyFirst", "fwCtyDevice", "fwCtyTag"]) { $(id).disabled = !on; $(id).title = why; }
   $("fwCtyDevAdd").disabled = !on || !devs.length; $("fwCtyDevAdd").title = why;
   $("fwCtyTagAdd").disabled = !on || !tags.length; $("fwCtyTagAdd").title = why;
   $("fwCtyLeft").innerHTML = left.length || leftTags.length
@@ -3299,9 +3436,6 @@ $("fwCountries").onclick = () => {
   const on = !fwHas("firewalla", "countries");
   postFirewalls("/api/settings/firewalls", { id: "firewalla", countries: on }, "", on ? "Watching countries: add the ones to watch below" : "Country watching switched off, and what it kept is gone");
 };
-const fwCtySaveList = () => postFirewalls("/api/settings/firewalls", { id: "firewalla", countryList: $("fwCtyList").value.split(/[\s,;]+/).filter(Boolean) }, "", "Countries saved");
-$("fwCtySave").onclick = fwCtySaveList;
-$("fwCtyList").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); fwCtySaveList(); } };
 $("fwCtyFirst").onclick = () => {
   const on = !fwHas("firewalla", "countryFirst");
   postFirewalls("/api/settings/firewalls", { id: "firewalla", countryFirst: on }, "", on ? "You'll be alerted when a device first talks to a watched country" : "First-contact alert switched off");

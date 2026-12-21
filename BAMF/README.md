@@ -5025,8 +5025,11 @@ value is 14), which gives `series` with `day`, `read`, `down` and `up`, and says
 
 **Watch countries** (a switch of its own, off until you switch it on) watches the traffic between your
 devices and a few countries you name, and keeps **one total per device, country and day**: bytes sent and
-bytes received, nothing about addresses, domains or individual connections. Give it up to ten two-letter
-codes under **Countries to watch** (`CN, RU`; they are Firewalla's own, so the United Kingdom is `GB`).
+bytes received, nothing about addresses, domains or individual connections. Add up to ten under
+**Countries to watch**: type a name or a code (`Germany`, `DE`, even `UK` or `USA`) and pick it from the list.
+Each one is a chip with a cross to take it off, and both are saved as you do them. They are Firewalla's own
+two-letter codes, so the United Kingdom is `GB`; a code that isn't in the list can still be added by typing
+exactly its two letters. The list comes from `GET /api/countries` (every country BAMF can name, as `code` and `name`, by name).
 BAMF asks Firewalla for the sums rather than for the flows: one request every 15 minutes, grouped by device
 and country on Firewalla's side, so a busy network is a few dozen rows. A day's figure is Firewalla's total
 for the whole day so far, **set, not added**, so two reads of the same window never count anything twice;

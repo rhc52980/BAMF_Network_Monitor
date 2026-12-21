@@ -53,7 +53,7 @@ function run(src) {
     fwCache: { available: [{ id: "firewalla", name: "Firewalla" }], devicesOn: true, alertsOn: true, intervals: [5], sources: [src] } });
   vm.runInContext([take(settings, "function renderFirewalls("), take(settings, "function renderFirewalla("), take(settings, "function renderOpnsense("), take(settings, "function renderPfsense("), take(settings, "function fwReadLine("),
     take(settings, "function fwCtyLabel("), take(settings, "function fwLimitSplit("), ["const fwLimitBytes", "const fwLimitText"].map(s => settings.split("\n").find(l => l.startsWith(s)).trim()).join("\n"),
-    take(settings, "function renderFwCountryLimits("), take(settings, "function renderFwCountries("), "globalThis.go = renderFirewalls;"].join(";\n"), ctx);
+    take(settings, "function renderFwCountryLimits("), "function renderFwCtyPicker() {}", take(settings, "function renderFwCountries("), "globalThis.go = renderFirewalls;"].join(";\n"), ctx);
   ctx.go();
   return els;
 }

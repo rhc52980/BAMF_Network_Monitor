@@ -49,8 +49,8 @@ test("the card on Activity sits with the other Firewalla card, starts hidden, an
 });
 
 test("every control has a visible label or an accessible name", () => {
-  for (const id of ["fwCountries", "fwCtyList", "fwCtyFirst", "fwCtyDevice", "fwCtyTag"]) assert.match(html, new RegExp(`id="${id}"[^>]*aria-label="[^"]+"`), `${id} has no label`);
-  assert.match(html, /id="fwCtySave">Save countries</);                 // buttons say what they do
+  for (const id of ["fwCountries", "fwCtyAdd", "fwCtyFirst", "fwCtyDevice", "fwCtyTag"]) assert.match(html, new RegExp(`id="${id}"[^>]*aria-label="[^"]+"`), `${id} has no label`);
+  assert.doesNotMatch(html, /id="fwCtyList"|id="fwCtySave"/);          // the code box and its Save button are gone: adding and removing save at once
   assert.match(html, /id="fwCtyDevAdd">Leave out device</);
 });
 
@@ -132,7 +132,8 @@ function rows(src, hosts = []) {
   const els = new Proxy({}, { get(t, id) { return t[id] ??= { id, hidden: false, textContent: "", value: "", innerHTML: "", disabled: false, title: "", querySelectorAll: () => [] }; } });
   const ctx = vm.createContext({ $: id => els[id], document: { activeElement: null }, esc, setToggleState: (el, on) => { el.on = on; }, fmtAgo: () => "just now",
     dispName: h => h.name, hosts });
-  vm.runInContext([take(settings, "function fwReadLine("), take(settings, "function fwCtyLabel("), take(settings, "function fwLimitSplit("), limitHelpers, take(settings, "function renderFwCountryLimits("), take(settings, "function renderFwCountries("), "globalThis.go = renderFwCountries;"].join(";\n"), ctx);
+  const pickerState = settings.split("\n").filter(l => l.startsWith("let fwCtyChoices") || l.startsWith("const FW_CTY_MOST")).map(l => l.trim()).join("\n");
+  vm.runInContext([pickerState, take(settings, "function fwReadLine("), take(settings, "function fwCtyLabel("), take(settings, "function fwLimitSplit("), limitHelpers, take(settings, "function fwCtyChipsHtml("), take(settings, "function renderFwCtyPicker("), take(settings, "function renderFwCountryLimits("), take(settings, "function renderFwCountries("), "globalThis.go = renderFwCountries;"].join(";\n"), ctx);
   ctx.go({ alertsOn: true }, src);
   return els;
 }
@@ -142,7 +143,7 @@ const src = (extra = {}) => ({ on: true, countries: true, countryList: ["CN", "R
 test("while watching is off, everything under the switch is disabled and says why", () => {
   const e = rows(src({ countries: false }));
   assert.equal(e.fwCountryStatus.textContent, "Off.");
-  for (const id of ["fwCtyList", "fwCtySave", "fwCtyFirst", "fwCtyDevice", "fwCtyTag", "fwCtyDevAdd", "fwCtyTagAdd"]) {
+  for (const id of ["fwCtyAdd", "fwCtyFirst", "fwCtyDevice", "fwCtyTag", "fwCtyDevAdd", "fwCtyTagAdd"]) {
     assert.equal(e[id].disabled, true, id);
     assert.equal(e[id].title, "Switch on Watch countries first", id);
   }
@@ -150,10 +151,10 @@ test("while watching is off, everything under the switch is disabled and says wh
 
 test("switched on it shows the list, how it is doing and when it last read", () => {
   const e = rows(src());
-  assert.equal(e.fwCtyList.value, "CN, RU");
+  assert.match(e.fwCtyChips.innerHTML, /data-code="CN"[^>]*>CN \u00d7<\/button>.*data-code="RU"[^>]*>RU \u00d7<\/button>/);   // no names to hand in this fixture: the codes show
   assert.match(e.fwCountryStatus.textContent, /^On\. 2 devices talked to CN, RU today/);
   assert.match(e.fwCountryRead.textContent, /Last read from Firewalla: just now, about every 15 minutes\./);
-  assert.equal(e.fwCtySave.disabled, false);
+  assert.equal(e.fwCtyAdd.disabled, false);
 });
 
 test("it waits, and says for what, when Firewalla is off or the list is empty, and a problem is called one", () => {
@@ -190,9 +191,8 @@ test("with nothing left out it says every device counts, and an empty picker is 
   assert.equal(e.fwCtyTagAdd.disabled, true);
 });
 
-test("saving sends the list as codes, Enter saves, and each switch posts its own setting", () => {
-  assert.match(settings, /countryList: \$\("fwCtyList"\)\.value\.split\(\/\[\\s,;\]\+\/\)\.filter\(Boolean\)/);
-  assert.match(settings, /\$\("fwCtyList"\)\.onkeydown = e => \{ if \(e\.key === "Enter"\)/);
+test("the list is saved as codes by the picker, and each switch posts its own setting", () => {
+  assert.match(settings, /\{ id: "firewalla", countryList: fwCtyWanted\.slice\(\) \}/);
   assert.match(settings, /\{ id: "firewalla", countries: on \}/);
   assert.match(settings, /\{ id: "firewalla", countryFirst: on \}/);
   assert.match(settings, /excludeMacs: \[\.\.\./);

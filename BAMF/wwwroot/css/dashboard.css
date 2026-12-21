@@ -471,6 +471,14 @@
   .dest-switch .toggle[aria-pressed="true"] { color: var(--text); border-color: var(--focus); background: var(--panel-2); font-weight: 500; }
   .dest-head { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; color: var(--text-dim); border-bottom: 1px solid var(--line); }
   .dest-download { margin: 8px 0 0; }
+  .fw-combo { position: relative; width: 100%; max-width: 420px; }
+  .fw-combo .modal-input { width: 100%; box-sizing: border-box; }
+  .fw-options { position: absolute; z-index: 30; left: 0; right: 0; top: calc(100% + 4px); margin: 0; padding: 4px 0; list-style: none; max-height: 320px; overflow-y: auto;
+    background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 8px 24px rgba(0, 0, 0, .35); }
+  .fw-options li { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 44px; padding: 8px 12px; cursor: pointer; }
+  .fw-options li .code { color: var(--text-dim); font-size: 12px; }
+  .fw-options li:hover, .fw-options li[aria-selected="true"] { background: var(--panel-2); color: var(--text); }
+  .fw-options li[aria-selected="true"] { box-shadow: inset 2px 0 0 var(--focus); }
   .toggle.del:hover { color: var(--danger); border-color: var(--danger); }
   .watch-star {
     background: none; border: none; cursor: pointer; padding: 4px 6px; min-height: 32px;
