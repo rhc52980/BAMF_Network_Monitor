@@ -195,3 +195,99 @@ test("the banner's lights hold still with reduced motion, now that it is outside
   assert.match(css, /prefers-reduced-motion: reduce\) \{ \.xd-banner-page, \.xd-banner-page \* \{ animation: none !important; \} \}/);
   assert.match(css, /\.xd-banner-page \{ position: relative;/);
 });
+
+// ---- the naughty list stays until it is closed ----
+// The scroll is built from the real functions in the theme and a small stand-in for the page's elements.
+
+function fakeDom() {
+  const el = tag => ({
+    tag, className: "", textContent: "", style: {}, dataset: {}, children: [], attrs: {}, listeners: {}, isConnected: false, parent: null,
+    setAttribute(k, v) { this.attrs[k] = v; },
+    addEventListener(type, fn) { (this.listeners[type] ??= []).push(fn); },
+    appendChild(c) { c.parent = this; c.isConnected = this.isConnected || this.isRoot === true; this.children.push(c); this.reveal(c); return c; },
+    reveal(c) { c.isConnected = this.isConnected; for (const k of c.children) this.reveal.call(c, k); },
+    remove() { this.isConnected = false; for (const k of this.children) k.isConnected = false; if (this.parent) this.parent.children = this.parent.children.filter(x => x !== this); },
+  });
+  const document = { createElement: el };
+  const root = el("div"); root.isRoot = true; root.isConnected = true;
+  const ctx = vm.createContext({ document });
+  vm.runInContext(`${line(theme, "const NAUGHTY_MOST =")}\nlet naughtyScroll = null;\n${take(theme, "function naughtyListShow")}\n${take(theme, "function naughtyListCross")}\nthis.show = naughtyListShow; this.cross = naughtyListCross;`, ctx);
+  const lists = () => root.children.filter(c => c.className === "xm-list");
+  const names = () => lists().flatMap(l => l.children.find(c => c.tag === "div" && c.className === "").children.map(c => c.textContent));
+  return { root, ctx, lists, names };
+}
+
+test("the scroll unrolls once, has a labelled close button, and nothing takes it down by itself", () => {
+  const d = fakeDom();
+  d.ctx.show(d.root, 80, 5, "Garage cam");
+  const [list] = d.lists();
+  assert.equal(d.lists().length, 1);
+  assert.equal(list.style.top, "80px");
+  assert.equal(list.attrs.role, "group");
+  assert.equal(list.attrs["aria-label"], "The naughty list");
+  const x = list.children.find(c => c.tag === "button");
+  assert.equal(x.type, "button");
+  assert.equal(x.attrs["aria-label"], "Close the naughty list");
+  assert.deepEqual(d.names(), ["\u2717 Garage cam"]);
+  assert.equal(list.isConnected, true);
+  assert.doesNotMatch(theme, /setTimeout\(\(\) => list\.remove\(\)/);             // the five-second timer is gone
+  assert.doesNotMatch(take(theme, "festiveHooks.intruder ="), /list\.remove|xm-list/);
+});
+
+test("pressing the cross closes it, and so does Escape on the scroll but not another key", () => {
+  const d = fakeDom();
+  d.ctx.show(d.root, 80, 5, "Garage cam");
+  const [list] = d.lists();
+  list.listeners.keydown.forEach(f => f({ key: "Enter" }));
+  assert.equal(d.lists().length, 1);
+  list.listeners.keydown.forEach(f => f({ key: "Escape" }));
+  assert.equal(d.lists().length, 0);
+  d.ctx.show(d.root, 80, 6, "Printer");
+  assert.equal(d.lists().length, 1);                                                    // the next intruder opens a fresh one
+  d.lists()[0].children.find(c => c.tag === "button").onclick();
+  assert.equal(d.lists().length, 0);
+  d.ctx.cross(6);                                                                       // crossing off with nothing open is harmless
+});
+
+test("a device that turns up while it is open goes on the same scroll, and the same one again is not listed twice", () => {
+  const d = fakeDom();
+  d.ctx.show(d.root, 80, 5, "Garage cam");
+  d.ctx.show(d.root, 80, 7, "Printer");
+  d.ctx.show(d.root, 80, 5, "Garage cam (renamed)");
+  assert.equal(d.lists().length, 1);
+  assert.deepEqual(d.names(), ["\u2717 Garage cam (renamed)", "\u2717 Printer"]);
+});
+
+test("only the newest six names show, the oldest making way", () => {
+  const d = fakeDom();
+  for (let i = 1; i <= 8; i++) d.ctx.show(d.root, 80, i, `Device ${i}`);
+  assert.deepEqual(d.names(), [3, 4, 5, 6, 7, 8].map(i => `\u2717 Device ${i}`));
+});
+
+test("a device marked known is crossed off, and a name is text, never markup", () => {
+  const d = fakeDom();
+  d.ctx.show(d.root, 80, 5, "<img src=x onerror=alert(1)>");
+  d.ctx.show(d.root, 80, 6, "Printer");
+  d.ctx.cross(5);
+  d.ctx.cross(5);                                                                       // twice is the same
+  assert.deepEqual(d.names(), ["\u2713 <img src=x onerror=alert(1)>", "\u2717 Printer"]);
+  const names = d.lists()[0].children.find(c => c.tag === "div" && c.className === "");
+  assert.deepEqual(names.children.map(c => c.className), ["ok", ""]);
+  d.ctx.show(d.root, 80, 5, "Garage cam");                                             // back on the list if it turns up again
+  assert.equal(names.children[0].className, "");
+});
+
+test("the hook adds to the scroll, a cleared device is crossed off before anything else, and the styles let it be pressed and stay", () => {
+  const hook = take(theme, "festiveHooks.intruder =");
+  assert.match(hook, /naughtyListShow\(root, \(document\.querySelector\("header"\)\?\.getBoundingClientRect\(\)\.bottom \|\| 60\) \+ 16, h\.id \?\? nameOrIp\(h\), nameOrIp\(h\)\)/);
+  assert.match(take(theme, "function syncIntruders"), /for \(const h of cleared\) \{\s*naughtyListCross\(h\.id\);/);
+  const css = readFileSync("themes/christmas/theme.css", "utf8");
+  const rule = css.match(/\.xm-list \{[^}]*\}/)[0];
+  assert.match(rule, /pointer-events: auto/);                                          // its layer lets clicks through
+  assert.match(rule, /animation: xm-unroll \.9s ease-out forwards/);
+  assert.doesNotMatch(css.match(/@keyframes xm-unroll \{.*\}/)[0], /opacity: 0; \} \}$/);   // it no longer fades away at the end
+  assert.match(css.match(/@keyframes xm-unroll \{.*\}/)[0], /100% \{ transform: translateX\(-50%\) scaleY\(1\); opacity: 1; \}/);
+  assert.match(css, /\.xm-list-x \{[^}]*width: 40px; height: 40px;/);                   // a target big enough to hit
+  assert.match(css, /\.xm-list-x:focus-visible \{ outline:/);
+  assert.match(css, /\.xm-list span\.ok \{[^}]*line-through/);
+});

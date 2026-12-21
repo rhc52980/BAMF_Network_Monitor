@@ -163,9 +163,51 @@ const SLEIGH = `<svg viewBox="0 0 190 40" width="190">
 
 const GIFT_COLORS = ["#d42426", "#2fa84f", "#2f6fd4", "#c9a227"];
 
+// The naughty list: a scroll that unrolls under the header when a new unknown device turns up. It stays until you close it (the cross, or Escape
+// with the keyboard on it), and a device that turns up while it is open is added to it, so scrolls never pile up. When the device is marked known
+// it is crossed off. At most NAUGHTY_MOST names show; the oldest make way. Built with text, never markup, so a device's name can't add any.
+const NAUGHTY_MOST = 6;
+let naughtyScroll = null;   // { list, names: Map of device id -> its line } while a scroll is open
+function naughtyListShow(root, top, id, label) {
+  if (!naughtyScroll || !naughtyScroll.list.isConnected) {
+    const make = (tag, text, cls) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+    const list = make("div", undefined, "xm-list");
+    list.setAttribute("role", "group");
+    list.setAttribute("aria-label", "The naughty list");
+    list.style.top = top + "px";
+    const close = make("button", "\u00d7", "xm-list-x");
+    close.type = "button";
+    close.setAttribute("aria-label", "Close the naughty list");
+    close.onclick = () => list.remove();
+    list.addEventListener("keydown", e => { if (e.key === "Escape") list.remove(); });
+    const names = make("div");
+    for (const part of [close, make("b", "NAUGHTY LIST"), make("s", "the Grumbletons"), make("s", "next door's cat"), names]) list.appendChild(part);
+    root.appendChild(list);
+    naughtyScroll = { list, names, lines: new Map() };
+  }
+  const { names, lines } = naughtyScroll, key = String(id);
+  let line = lines.get(key);
+  if (!line) {
+    line = document.createElement("span");
+    line.dataset.id = key;
+    lines.set(key, line);
+    names.appendChild(line);
+    if (lines.size > NAUGHTY_MOST) { const [oldest, gone] = lines.entries().next().value; gone.remove(); lines.delete(oldest); }
+  }
+  line.className = "";
+  line.textContent = "\u2717 " + label;
+}
+function naughtyListCross(id) {
+  const line = naughtyScroll && naughtyScroll.list.isConnected ? naughtyScroll.lines.get(String(id)) : null;
+  if (!line || line.className === "ok") return;
+  line.className = "ok";
+  line.textContent = "\u2713 " + line.textContent.slice(2);
+}
+
 // A new device nobody has marked known is an intruder: a green grump in a Santa
 // hat with a sack of stolen presents. Every bulb on the house turns red and
-// flashes, and the naughty list unrolls with its name on it; he tiptoes in and
+// flashes, and the naughty list unrolls with its name on it, and stays until you
+// close it; he tiptoes in and
 // stands in the snow along the bottom, the sack over his shoulder, tagged, until
 // the device is marked known. Then it's crossed off, he drops the sack and
 // tiptoes away, and Santa comes over with a present for the device.
@@ -479,6 +521,7 @@ function buildChristmas(root, switched, ctx) {
     for (const h of added) if (!burglars.has(h.id)) makeBurglar(h);
     for (const h of held) { const b = burglars.get(h.id); if (b && !b.gone) { b.h = h; if (!b.alarm || Date.now() - b.alarm > 9000) intruderTagEl(h, "held", b.tag); } }
     for (const h of cleared) {
+      naughtyListCross(h.id);
       const b = burglars.get(h.id); if (!b || b.gone) continue;
       b.gone = true;
       const done = () => { b.el.remove(); burglars.delete(h.id); settle(); };
@@ -512,12 +555,7 @@ function buildChristmas(root, switched, ctx) {
     redUntil = Date.now() + 8000;
     root.classList.add("xm-red"); bg.classList.add("alarm");
     festiveTimers.push(setTimeout(() => { if (Date.now() >= redUntil - 50) { root.classList.remove("xm-red"); bg.classList.remove("alarm"); } }, 8000));
-    const list = document.createElement("div");
-    list.className = "xm-list";
-    list.style.top = ((document.querySelector("header")?.getBoundingClientRect().bottom || 60) + 16) + "px";
-    list.innerHTML = `<b>NAUGHTY LIST</b><s>the Grumbletons</s><s>next door's cat</s><span>✗ ${esc(nameOrIp(h))}</span>`;
-    root.appendChild(list);
-    festiveTimers.push(setTimeout(() => list.remove(), 5600));
+    naughtyListShow(root, (document.querySelector("header")?.getBoundingClientRect().bottom || 60) + 16, h.id ?? nameOrIp(h), nameOrIp(h));
     festiveTimers.push(setTimeout(() => { if (!b.gone) intruderTagEl(b.h, "held", b.tag); }, 9000));
   };
   festiveHooks.rendered = syncIntruders;
