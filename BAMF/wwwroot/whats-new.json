@@ -2,6 +2,14 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.73.0",
+      "date": "2026-12-21",
+      "items": [
+        "Updates now keep the newest 5 copies of your database in the backups folder instead of 30. Each copy is a full copy of the database, so they added up on a small disk. The nightly backups are not affected: they keep their own number (7 unless you change it in Settings, System). The first update after this one removes the older update copies; your database itself is never touched.",
+        "Corrected: the note for 2.72.0 said a Raspberry Pi writes about 40 times less. Measured before and after on a Pi 3, BAMF's total writing fell from about 2 GB a day to about 0.8 GB; most of what is left is the latency readings."
+      ]
+    },
+    {
       "version": "2.72.0",
       "date": "2026-12-21",
       "items": [
