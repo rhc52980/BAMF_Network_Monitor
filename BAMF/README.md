@@ -33,13 +33,17 @@ upload limit of "100 MB" means 100,000,000 bytes.
 
 - **Windows**: Server 2022 (also fine on Win 10/11 and Server 2019).
 - **Linux**: any Debian-based distro (Debian 12 / Ubuntu 22.04+), bare metal,
-  VM, or LXC container, on x86-64 or on 64-bit ARM (a Raspberry Pi 4 or 5 running a 64-bit OS).
+  VM, or LXC container, on x86-64 or on 64-bit ARM (a Raspberry Pi 3, 4 or 5 running a 64-bit OS; a 32-bit
+  Pi OS can't run it).
   There is a download for each (`linux-x64`, `linux-arm64`), the installer (`linux/install.sh`)
   builds for whichever it finds and refuses a 32-bit system before changing anything, and the
   Docker image covers both. Nothing else needs installing for the downloads to start: they run
   without the ICU language library, which a minimal Debian often lacks.
   The source installer was tried on a 1 GB, 2-core 64-bit ARM Debian 13 virtual machine (a Raspberry Pi's size): the
-  build peaked at about 800 MB with no swap, and the whole install took under two minutes.
+  build peaked at about 800 MB with no swap, and the whole install took under two minutes. The `linux-arm64`
+  download and the Docker image were also tried on a real Raspberry Pi 3 Model B (1 GB, 64-bit Pi OS on Debian 13,
+  wired): see [the download as a service](#the-download-as-a-service-without-the-installer) and [Docker](#docker).
+  The source installer has not been run on a real Pi.
 - **OpenWrt and Alpine** (they use the musl C library): a 64-bit ARM router or board, with the
   `linux-musl-arm64` download and the installer inside it. See [Install on OpenWrt](#install-on-openwrt).
 - .NET 10 SDK to build (https://dotnet.microsoft.com/download/dotnet/10.0)
@@ -1847,8 +1851,9 @@ systemctl daemon-reload && systemctl enable --now bamf
 
 Then open `http://<this machine>:8840`; the first time, it asks which networks to watch and for a password.
 Install `libpcap0.8` first for the active ARP scan and the traffic monitor (`apt install libpcap0.8`); without
-it BAMF still runs on ping sweeps. It starts at boot once the network is up, comes back about five seconds
-after a crash, and stops in under a second. Logs: `journalctl -u bamf -f`.
+it BAMF still runs on ping sweeps. It starts at boot once the network is up, comes back after a crash (systemd
+waits five seconds, then BAMF starts up: about eleven seconds in all on a Raspberry Pi 3), and stops in under a
+second. Logs: `journalctl -u bamf -f`.
 
 To update, keep the database and settings and swap the program:
 
@@ -1863,7 +1868,15 @@ systemctl start bamf
 Delete `/opt/bamf.old` once it looks right. `linux/install.sh` does all of this for you, and snapshots the database
 first, but it builds from source, which takes a few minutes and about 1 GB on a small board; this doesn't.
 Tried on a 1 GB, 2-core ARM64 Debian 13 virtual machine: it started, survived a `kill -9`, came back after a
-reboot, and an update kept the devices and settings.
+reboot, and an update kept the devices and settings. Tried on a real Raspberry Pi 3 Model B (1 GB, 64-bit Pi OS
+on Debian 13, wired Ethernet) it did the same: downloaded and unpacked in under half a minute, started in about
+eight seconds, found 28 devices in a two-second ARP scan (31 with the ones it learned of otherwise) with a name and
+a maker for each, saw the network's DHCP server with the traffic monitor, used about 150 to 180 MB, and started by itself after a reboot. Its names arrive even
+with the desktop's `avahi-daemon` running. Wi-Fi was not tried.
+
+On a Raspberry Pi, use a proper power supply (5 V and at least 2.5 A for a Pi 3, and a good cable). With a weak one the
+kernel logs `Undervoltage detected!` under load, and the Pi throttles itself and can damage the SD card;
+`vcgencmd get_throttled` should read `0x0`.
 
 Uninstall:
 
@@ -1921,6 +1934,15 @@ from the repo, edit the subnet, and `docker compose up -d`.
   container, run the same command again.
 - **Capabilities** — `NET_RAW` and `NET_ADMIN` are what the active ARP scan and
   the traffic monitor need; without them BAMF still runs on ping sweeps.
+- **One BAMF at a time** — the container runs on the host's network, so it needs port 8840 on the machine, the
+  same as a BAMF installed as a service (or a second container). Turn the other one off first (`systemctl disable
+  --now bamf`): if both start at boot, whichever is first keeps the port and the other stops with "address already
+  in use".
+- **On a Raspberry Pi** — tried on a real Pi 3 Model B (1 GB, 64-bit Pi OS, `docker.io` from Debian): the
+  command above as written ran it, found 30 devices, kept them across a restart, an update and a reboot, and the
+  container started by itself after the reboot. The Pi OS kernel starts with `cgroup_disable=memory`, so `docker
+  stats` shows no memory and a `--memory` limit does nothing; BAMF itself is not affected (it used about 180 MB).
+  The image also logs a line saying port 8840 overrides its default of 8080, which is harmless.
 - **Themes** — the themes folder is `/data/themes`, on the same volume, so the themes you add or remove survive a new image.
 - **Tags** — `ghcr.io/rhc52980/bamf:latest` follows the newest release;
   `:1.39.0` pins a version. There's a `Dockerfile` in the repo if you'd rather
