@@ -82,7 +82,13 @@ jobs:
         run: |
           TAG="${GITHUB_REF#refs/tags/}"
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --title "BAMF ${{ steps.ver.outputs.version }}" --generate-notes
+            # The notes are the ones the dashboard shows after this update (BAMF/wwwroot/whats-new.json), the same text as CHANGELOG.md, so a
+            # release page, the changelog and the app agree. A version with no entry there falls back to GitHub's list of merged pull requests.
+            if node .github/scripts/changelog.mjs --entry "${{ steps.ver.outputs.version }}" > "$RUNNER_TEMP/notes.md"; then
+              gh release create "$TAG" --title "BAMF ${{ steps.ver.outputs.version }}" --notes-file "$RUNNER_TEMP/notes.md"
+            else
+              gh release create "$TAG" --title "BAMF ${{ steps.ver.outputs.version }}" --generate-notes
+            fi
           fi
 
   build:
