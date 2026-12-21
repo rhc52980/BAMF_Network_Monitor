@@ -134,6 +134,10 @@ internal static class FirewallEndpoints
                         kind = r.Kind, key = r.Key, bytes = r.Bytes, mb = (int)Math.Round(r.Bytes / (double)NetworkGear.MegaByte),
                         name = r.Kind == "device" && hostsByMac.TryGetValue(r.Key.ToUpperInvariant(), out var lh) ? HostLabel(lh, routerNames) : r.Kind == "country" ? CountryNames.Label(r.Key) : r.Key,
                     }).ToList(),
+                    countryTotal = gear.CountryTotalOn(firewalla.Id),
+                    countryTotalBytes = gear.CountryTotalBytes(firewalla.Id),
+                    countryTotalDefaultBytes = NetworkGear.DefaultTotalBytes,
+                    countryTotalMost = NetworkGear.MostTotalBytes,
                     countryUsual = gear.CountryUsualOn(firewalla.Id),
                     countryUsualQuietDays = NetworkGear.UsualQuietDays,
                     countryTrackedDays = TrackedDays(store.FirstCountryDay(firewalla.Id), gear.Today()),
@@ -402,6 +406,13 @@ internal static class FirewallEndpoints
             if (body.CountryFirst is { } first) store.SetSetting("firewallaCountryFirst", first ? "true" : "false");
             if (body.CountryLimit is { } limitOn) store.SetSetting("firewallaCountryLimit", limitOn ? "true" : "false");
             if (body.CountryUsual is { } usualOn) store.SetSetting("firewallaCountryUsual", usualOn ? "true" : "false");
+            if (body.CountryTotal is { } totalOn) store.SetSetting("firewallaCountryTotal", totalOn ? "true" : "false");
+            // What all devices together may send one country in a day: in bytes, from 1 kB to 1 TB.
+            if (body.CountryTotalBytes is { } totalBytes)
+            {
+                if (totalBytes < NetworkGear.LeastLimitBytes || totalBytes > NetworkGear.MostTotalBytes) return Results.BadRequest(new { error = TotalRangeText });
+                gear.SetCountryTotalBytes(firewalla.Id, totalBytes);
+            }
             // The limit for everything: in bytes. A script written for 2.63 or 2.64 sends whole megabytes in countryLimitMb, and that still works.
             if (body.CountryLimitBytes is not null || body.CountryLimitMb is not null)
             {
@@ -496,6 +507,7 @@ internal static class FirewallEndpoints
     private const int MostTotals = 25, MostExcluded = 100, MostDestinations = 25;
 
     private const string LimitRangeText = "A limit has to be between 1 kB and 100 GB.";
+    private const string TotalRangeText = "A total has to be between 1 kB and 1 TB (1000 GB).";
 
     /// <summary>How many days BAMF has been keeping country totals, counting from the first row to today.</summary>
     private static int TrackedDays(string? firstDay, string today) =>
@@ -770,6 +782,6 @@ internal static class FirewallEndpoints
     }
 }
 
-internal sealed record FirewallRequest(string? Id, bool? On, string? Url, string? Token, int? Minutes, bool? Remove, bool? Alarms = null, string? Key = null, string? Secret = null, bool? Verify = null, bool? Names = null, bool? Totals = null, bool? TotalsHistory = null, bool? Countries = null, string[]? CountryList = null, bool? CountryFirst = null, string[]? ExcludeMacs = null, string[]? ExcludeTags = null, bool? CountryLimit = null, int? CountryLimitMb = null, FirewallLimitRule[]? CountryLimits = null, bool? CountryUsual = null, long? CountryLimitBytes = null, bool? AlarmQuiet = null, bool? AlarmHistory = null);
+internal sealed record FirewallRequest(string? Id, bool? On, string? Url, string? Token, int? Minutes, bool? Remove, bool? Alarms = null, string? Key = null, string? Secret = null, bool? Verify = null, bool? Names = null, bool? Totals = null, bool? TotalsHistory = null, bool? Countries = null, string[]? CountryList = null, bool? CountryFirst = null, string[]? ExcludeMacs = null, string[]? ExcludeTags = null, bool? CountryLimit = null, int? CountryLimitMb = null, FirewallLimitRule[]? CountryLimits = null, bool? CountryUsual = null, long? CountryLimitBytes = null, bool? AlarmQuiet = null, bool? AlarmHistory = null, bool? CountryTotal = null, long? CountryTotalBytes = null);
 internal sealed record FirewallLimitRule(string? Kind, string? Key, int? Mb, long? Bytes = null);
 internal sealed record FirewallTestRequest(string? Id, string? Url, string? Token, string? Key = null, string? Secret = null, bool? Verify = null);
