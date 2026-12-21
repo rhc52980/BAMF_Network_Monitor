@@ -2,6 +2,15 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.75.0",
+      "date": "2026-12-21",
+      "items": [
+        "A new BAMF now works without setup on any network. It used to ship scanning two networks nobody has (192.168.1.x and 192.168.2.x) and found nothing until you changed them. It now ships with no networks listed, which means every private network the machine is on, and the first-run screen shows them ticked for you to untick. Updating changes nothing: BAMF keeps the networks you already have.",
+        "It never scans a public network on its own. Auto-detect only takes private ones (10.x, 172.16 to 31.x, 192.168.x, 100.64 to 127.x), so a machine with a public address on a network card, such as a cloud server or the outside of a router, is left alone and the log says so. A network you write in the list yourself is still scanned, whatever it is.",
+        "On a machine with Docker or virtual machine adapters, a new install will find those private networks too. The first-run screen lets you untick them, and Settings, Scanning, Networks changes the list any time."
+      ]
+    },
+    {
       "version": "2.74.0",
       "date": "2026-12-21",
       "items": [
