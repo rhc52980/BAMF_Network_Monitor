@@ -576,20 +576,30 @@ function renderFwCountriesCard() {
 // lives here, not in the rows.
 const fwDestState = {};
 const FW_DEST_HOLD_MS = 5 * 60 * 1000;
-const fwDestSpan = d => (d.days === 1 ? 1 : 2);
+// The panel reads the span the card is showing: today, 7 days or 30. (The server still takes 2, yesterday and today, for pages from before.)
+const fwDestSpan = d => (d.days === 7 || d.days === 30 ? d.days : 1);
+// How a span reads in a sentence ("... went today") and at the start of one ("Today: ...").
+const FW_DEST_SPAN = { 1: ["today", "Today"], 2: ["yesterday and today", "Yesterday and today"], 7: ["in the last 7 days", "The last 7 days"], 30: ["in the last 30 days", "The last 30 days"] };
+const fwDestWhen = t => new Date(t).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+const fwDestDay = t => new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 const fwDestKey = (x, d) => `${x.mac}|${x.region}|${fwDestSpan(d)}`;
 function fwDestBody(st, x, d) {
-  if (st.loading) return `<div class="watch-note">Asking Firewalla\u2026</div>`;
+  if (st.loading) return `<div class="watch-note">Asking Firewalla\u2026${fwDestSpan(d) > 2 ? " A longer range can take a few seconds." : ""}</div>`;
   if (st.error) return `<div class="watch-note">${esc(st.error)} <button type="button" class="toggle" data-act="retry">Try again</button></div>`;
   const r = st.data;
   if (!r) return "";
-  const span = r.days === 1 ? "today" : "yesterday and today";
+  const [span, lead] = FW_DEST_SPAN[r.days] || FW_DEST_SPAN[1];
   if (!r.matched) return `<div class="watch-note">${r.scanned
     ? `Firewalla sent ${r.scanned.toLocaleString()} flows, but none were ${esc(x.name)}'s to ${esc(r.country)}, so it may not filter flows this way. Tell the developer.`
     : `Firewalla has no flows from ${esc(x.name)} to ${esc(r.country)} ${span}. It may keep less history than that.`}</div>`;
   const places = r.count === 1 ? "1 place" : `${r.count.toLocaleString()} places`;
   const blocked = r.blocked ? `<b>${r.blocked.toLocaleString()} blocked</b>, ${(r.connections - r.blocked).toLocaleString()} allowed.` : "None blocked.";
-  const notes = (r.truncated ? ` Only the newest ${r.scanned.toLocaleString()} flows were read; older ones aren't here.` : "") + (r.count > r.rows.length ? ` The busiest ${r.rows.length} of ${r.count.toLocaleString()} places.` : "");
+  // A read that was cut off says how far back it got and, when BAMF's own daily totals allow, how much of the period it covers. One that wasn't says
+  // where Firewalla's flows start if that is later than the span, which is how much history it keeps.
+  const reach = r.oldest ? `, back to ${fwDestWhen(r.oldest)}` : "";
+  const covers = r.truncated && r.periodUp > 0 && r.periodUp >= r.up ? ` They cover ${fmtBytes(r.up)} of the ${fmtBytes(r.periodUp)} sent ${span}.` : "";
+  const starts = !r.truncated && r.oldest && r.days > 2 && new Date(r.oldest) - new Date(r.from + "T00:00:00") > 864e5 ? ` Firewalla's flows here start on ${fwDestDay(r.oldest)}.` : "";
+  const notes = (r.truncated ? ` Only the newest ${r.scanned.toLocaleString()} flows were read${reach}; older ones aren't here.${covers}` : starts) + (r.count > r.rows.length ? ` The busiest ${r.rows.length} of ${r.count.toLocaleString()} places.` : "");
   const rows = r.rows.map(p => {
     const where = p.host || p.ip || "unknown";
     const sub = [p.host ? p.ip : "", [p.port ? ":" + p.port : "", p.protocol ? " " + p.protocol.toUpperCase() : ""].join("").trim()].filter(Boolean).join(" \u00b7 ");
@@ -597,7 +607,7 @@ function fwDestBody(st, x, d) {
     return `<div class="dest-row"><span class="nm" title="${esc(where)}">${esc(where)}${sub ? `<small>${esc(sub)}</small>` : ""}</span>` +
       `<span class="amt" title="Sent ${fmtBytes(p.up)} \u00b7 received ${fmtBytes(p.down)}">\u2191 ${fmtBytes(p.up)} \u2193 ${fmtBytes(p.down)}</span>${flag}</div>`;
   }).join("");
-  return `<div class="watch-note">${span[0].toUpperCase() + span.slice(1)}: ${r.connections.toLocaleString()} connection${r.connections === 1 ? "" : "s"} to ${places}, ${fmtBytes(r.up)} sent, ${fmtBytes(r.down)} received. ${blocked}${notes}</div>${rows}`;
+  return `<div class="watch-note">${lead}: ${r.connections.toLocaleString()} connection${r.connections === 1 ? "" : "s"} to ${places}, ${fmtBytes(r.up)} sent, ${fmtBytes(r.down)} received. ${blocked}${notes}</div>${rows}`;
 }
 function fwDestBlock(x, d) {
   const key = fwDestKey(x, d), st = fwDestState[key] || {};

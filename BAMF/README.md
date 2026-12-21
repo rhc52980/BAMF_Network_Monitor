@@ -5030,13 +5030,17 @@ outline, not a bar, so a gap in the record isn't mistaken for a quiet day. It sh
 talked to one of them, and not for one you left out.
 
 **Where did it go?** is a button under each device and country on the Countries card. Pressing it asks Firewalla
-for that device's flows to that country, today (or yesterday and today when the card is on 7 or 30 days), and
+for that device's flows to that country over the span the card is on (today, the last 7 days or the last 30), and
 lists the places they went: the host name or address, the port, how much was sent and received, and how many of
 the connections Firewalla blocked, so you can tell a device that was refused from one that got through. It is the
 one place BAMF shows addresses and host names, and it keeps none of it: the answer is held for five minutes so
 opening and closing the list doesn't ask again, and then it is gone. It reads at most six pages of 500 flows,
-the newest first, and says so when a very busy device has more than that. Switching Watch countries off, or
-removing Firewalla, takes it away.
+the newest first, so a very busy device over a long span shows only its latest stretch. It says so, and says how far
+back that stretch reaches and, from the daily totals BAMF keeps, how much of what the device sent over the span the
+flows it read account for ("They cover 412.0 MB of the 1.20 GB sent in the last 7 days"). When it read everything
+but Firewalla's flows only start part-way into the span, it says when they start, which is how much history
+Firewalla keeps. A quiet device, such as a smart-home hub, usually fits in a page or two even over 30 days.
+Switching Watch countries off, or removing Firewalla, takes it away.
 
 **Download as CSV**, under the Countries card, saves what the card is showing (today, 7 or 30 days) for a
 spreadsheet: a row for each device, country and day, with the day, the device's name, address and MAC, the

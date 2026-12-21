@@ -419,13 +419,74 @@ test("pressing it asks for that device, country and span, shows it is asking, an
   assert.equal([...out.matchAll(/dest-blocked/g)].length, 1);                          // a place nothing was blocked at has none
 });
 
-test("a card showing a longer range asks for yesterday and today and says so", async () => {
-  let asked = "";
-  const c = card(data({ days: 7, daysKept: 7 }), async u => { asked = u; return { ok: true, json: async () => dest({ days: 2 }) }; });
+test("a card showing 7 or 30 days asks for that many and says so, and asks again for the other when the range is changed", async () => {
+  const asked = [];
+  const c = card(data({ days: 7, daysKept: 7 }), async u => { asked.push(u); return { ok: true, json: async () => dest({ days: 7 }) }; });
   click(destBlock(c));
-  assert.match(asked, /&days=2$/);
+  assert.match(asked[0], /&days=7$/);
   await c.done();
+  assert.match(destBlock(c).innerHTML, /The last 7 days: 11 connections/);
+  const month = card(data({ days: 30, daysKept: 30 }), async u => { asked.push(u); return { ok: true, json: async () => dest({ days: 30 }) }; });
+  click(destBlock(month));
+  assert.match(asked[1], /&days=30$/);
+  await month.done();
+  assert.match(destBlock(month).innerHTML, /The last 30 days: 11 connections/);
+});
+
+test("yesterday and today still reads as that, for an answer from a server that gives it", async () => {
+  const c = card(data(), answer(dest({ days: 2 })));
+  click(destBlock(c)); await c.done();
   assert.match(destBlock(c).innerHTML, /Yesterday and today: 11 connections/);
+});
+
+test("a longer range says it can take a few seconds while it waits; today doesn't", async () => {
+  const month = card(data({ days: 30, daysKept: 30 }), () => new Promise(() => {}));
+  click(destBlock(month));
+  assert.match(destBlock(month).innerHTML, /Asking Firewalla\u2026 A longer range can take a few seconds\./);
+  const today = card(data(), () => new Promise(() => {}));
+  click(destBlock(today));
+  assert.doesNotMatch(destBlock(today).innerHTML, /longer range/);
+});
+
+test("a read that was cut off says how far back it got and how much of the period it covers", async () => {
+  const oldest = "2026-12-19T14:03:00Z";
+  const back = new Date(oldest).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+  const c = card(data({ days: 7, daysKept: 7 }), answer(dest({ days: 7, truncated: true, scanned: 3000, oldest, up: 412_000_000, periodUp: 1_200_000_000 })));
+  click(destBlock(c)); await c.done();
+  const out = destBlock(c).innerHTML;
+  assert.ok(out.includes(`Only the newest 3,000 flows were read, back to ${back}; older ones aren't here.`), out);
+  assert.match(out, / They cover 412\.0 MB of the 1\.20 GB sent in the last 7 days\./);
+});
+
+test("the coverage is left out when BAMF's own totals are missing or smaller than what was read, since a share over 100% would mislead", async () => {
+  for (const periodUp of [0, 1_000]) {
+    const c = card(data({ days: 7, daysKept: 7 }), answer(dest({ days: 7, truncated: true, scanned: 3000, oldest: "2026-12-19T14:03:00Z", up: 412_000_000, periodUp })));
+    click(destBlock(c)); await c.done();
+    assert.doesNotMatch(destBlock(c).innerHTML, /They cover/);
+    assert.match(destBlock(c).innerHTML, /Only the newest 3,000 flows were read, back to /);
+  }
+  const none = card(data({ days: 7, daysKept: 7 }), answer(dest({ days: 7, truncated: true, scanned: 3000 })));   // no time on any flow
+  click(destBlock(none)); await none.done();
+  assert.match(destBlock(none).innerHTML, /Only the newest 3,000 flows were read; older ones aren't here\./);
+});
+
+test("a read that wasn't cut off says where Firewalla's flows start only when that is a day or more after the span began, and only for 7 and 30 days", async () => {
+  const start = new Date("2026-12-14T10:00:00Z").toLocaleDateString(undefined, { day: "numeric", month: "short" });
+  const late = card(data({ days: 30, daysKept: 30 }), answer(dest({ days: 30, from: "2026-11-21", oldest: "2026-12-14T10:00:00Z" })));
+  click(destBlock(late)); await late.done();
+  assert.ok(destBlock(late).innerHTML.includes(`Firewalla's flows here start on ${start}.`), destBlock(late).innerHTML);
+  const near = card(data({ days: 30, daysKept: 30 }), answer(dest({ days: 30, from: "2026-11-21", oldest: "2026-11-21T08:00:00Z" })));
+  click(destBlock(near)); await near.done();
+  assert.doesNotMatch(destBlock(near).innerHTML, /flows here start/);
+  const today = card(data(), answer(dest({ days: 1, from: "2026-12-19", oldest: "2026-12-19T10:00:00Z" })));
+  click(destBlock(today)); await today.done();
+  assert.doesNotMatch(destBlock(today).innerHTML, /flows here start/);
+});
+
+test("an empty answer for a longer range says so in the same words", async () => {
+  const c = card(data({ days: 7, daysKept: 7 }), answer(dest({ days: 7, matched: 0, scanned: 0, rows: [], count: 0, up: 0, down: 0, connections: 0, blocked: 0 })));
+  click(destBlock(c)); await c.done();
+  assert.match(destBlock(c).innerHTML, /Firewalla has no flows from Lounge TV to China \(CN\) in the last 7 days\. It may keep less history than that\./);
 });
 
 test("pressing Hide closes it, and opening it again within five minutes doesn't ask again", async () => {
