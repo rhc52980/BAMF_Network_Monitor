@@ -2,6 +2,15 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.68.0",
+      "date": "2026-12-21",
+      "items": [
+        "Firewalla country watch: Where did it go? now follows the card's range. On 7 or 30 days it reads that many days of the device's flows to the country, instead of always yesterday and today.",
+        "It reads at most the newest 3,000 flows, so a busy device over a long range shows only its latest stretch. The panel now says how far back the read reached and, from the daily totals BAMF keeps, how much of what the device sent it covers. If Firewalla's flows only start part-way into the range, it says when, which shows how much history Firewalla keeps.",
+        "Not yet run against a real Firewalla over 7 or 30 days: how far back it keeps flows, and whether it slows down when six pages are asked for in a row. If a long range shows nothing or an error, tell me."
+      ]
+    },
+    {
       "version": "2.67.0",
       "date": "2026-12-21",
       "items": [
