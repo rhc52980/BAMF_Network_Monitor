@@ -133,7 +133,9 @@ if [ -f "$APP_DIR/bamf.db" ]; then
     STAMP="$(date +%Y%m%d-%H%M%S)"
     cp "$APP_DIR/bamf.db" "$APP_DIR/backups/bamf-$STAMP.db"
     step "Database backed up to backups/bamf-$STAMP.db"
-    ls -1t "$APP_DIR/backups"/bamf-*.db 2>/dev/null |  tail -n +31 | xargs -r rm -f
+    # Only the newest few: these are for rolling an update back, and a full copy each adds up on a small disk.
+    KEEP_COPIES=5
+    ls -1t "$APP_DIR/backups"/bamf-*.db 2>/dev/null | tail -n +$((KEEP_COPIES + 1)) | xargs -r rm -f
 fi
 
 # --- build ---

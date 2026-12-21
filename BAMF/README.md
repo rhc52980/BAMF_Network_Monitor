@@ -1678,7 +1678,7 @@ live in three places, and it helps to know which is which:
 | What | Where it lives | On update |
 |---|---|---|
 | Subnets, password, webhook URL, scan interval, ping tuning, as set in the file | `appsettings.json` | Copied aside and restored. The version's fresh defaults are written next to it as `appsettings.new.json` so you can merge in any new options. |
-| Custom names, notes, watch stars, ignored/known flags, all online-offline and address history, **and everything saved from the Settings tab** | `bamf.db` | Never touched, and snapshotted to `backups/` first (last 30 kept). |
+| Custom names, notes, watch stars, ignored/known flags, all online-offline and address history, **and everything saved from the Settings tab** | `bamf.db` | Never touched, and snapshotted to `backups/` first (the last 5 of those are kept; the nightly backups keep their own, 7 by default). |
 | The HTTPS certificate made in Settings | `bamf-https.pfx`, beside `bamf.db` | Never touched. |
 | Theme choice | your browser's localStorage | Not on the server at all, so nothing can disturb it. |
 
@@ -1772,7 +1772,7 @@ version it installed and the path it's running from, and warns loudly if the
 service still points somewhere else.
 
 Your database and dashboard settings are never touched, and every update
-snapshots `bamf.db` into `C:\BAMF\backups` first (last 30 kept). If an update ships new
+snapshots `bamf.db` into `C:\BAMF\backups` first (the last 5 of those are kept; the nightly backups keep their own, 7 by default; the first update with this rule removes the older copies). If an update ships new
 config options, the fresh defaults are saved as `appsettings.new.json` next to
 your kept config so you can merge anything interesting.
 
