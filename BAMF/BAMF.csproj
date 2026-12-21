@@ -9,7 +9,7 @@
 
     <!-- Single source of truth for the app version. Surfaced in the startup
          log, /api/hosts, and the dashboard header. Bump on release. -->
-    <Version>2.75.0</Version>
+    <Version>2.76.0</Version>
 
     <!-- Run without the ICU language library. A minimal Debian (a Raspberry Pi OS Lite, a small container), Alpine and
          OpenWrt don't have it, and without it .NET stops at start-up with "Couldn't find a valid ICU package". Nothing here
