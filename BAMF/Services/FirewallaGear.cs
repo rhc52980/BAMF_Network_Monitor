@@ -477,11 +477,12 @@ public sealed class FirewallaGear : IGatewaySource
     /// so an answer that ignored the filter can't put another device's traffic on screen. A flow the device started names its far end as the
     /// destination; one that came in names it as the source.
     /// </summary>
-    internal static (string? Next, int Scanned, int Matched) ParseDestinations(string body, string mac, string region, Dictionary<(string, string, int, string), GearDestination> into)
+    internal static (string? Next, int Scanned, int Matched, DateTime? Oldest) ParseDestinations(string body, string mac, string region, Dictionary<(string, string, int, string), GearDestination> into)
     {
         using var d = Parse(body);
         var rows = Rows(d) ?? throw new InvalidOperationException("Firewalla's flow list wasn't what BAMF expected. Its API may have changed.");
         int scanned = 0, matched = 0;
+        DateTime? oldest = null;
         foreach (var e in rows.EnumerateArray())
         {
             if (e.ValueKind != JsonValueKind.Object) continue;
@@ -491,6 +492,12 @@ public sealed class FirewallaGear : IGatewaySource
             if (flowRegion != region) continue;
             if (!e.TryGetProperty("device", out var dev) || dev.ValueKind != JsonValueKind.Object || !string.Equals(Text(dev, "id"), mac, StringComparison.OrdinalIgnoreCase)) continue;
             matched++;
+            // Flows carry their start as Unix seconds, fractions and all; the earliest one read says how far back the answer reaches.
+            if (e.TryGetProperty("ts", out var tsv) && tsv.ValueKind == JsonValueKind.Number && tsv.TryGetDouble(out var secs) && secs > 0 && secs < 4_000_000_000)
+            {
+                var at = DateTimeOffset.FromUnixTimeMilliseconds((long)(secs * 1000)).UtcDateTime;
+                if (oldest is null || at < oldest) oldest = at;
+            }
             var inbound = string.Equals(Text(e, "direction"), "inbound", StringComparison.OrdinalIgnoreCase);
             var far = e.TryGetProperty(inbound ? "source" : "destination", out var f) && f.ValueKind == JsonValueKind.Object ? f : default;
             var ip = Text(far, "ip");
@@ -509,19 +516,22 @@ public sealed class FirewallaGear : IGatewaySource
                 (before?.Connections ?? 0) + connections, (before?.Blocked ?? 0) + (blocked ? connections : 0));
         }
         string? next = d.RootElement.ValueKind == JsonValueKind.Object ? Text(d.RootElement, "next_cursor") : null;
-        return (next == "" ? null : next, scanned, matched);
+        return (next == "" ? null : next, scanned, matched, oldest);
     }
 
+    /// <summary>The spans the drill-down reads, in days: today, yesterday and today (older pages), the last 7 and the last 30. Anything else is today.</summary>
+    public static int DestinationSpan(int? days) => days is 2 or 7 or 30 ? days.Value : 1;
+
     /// <summary>
-    /// Where one device's traffic to one country went today (or yesterday and today), read from Firewalla's flows when the dashboard asks. Nothing
-    /// is kept: an answer is held for five minutes so opening and closing it doesn't ask again, and then it is gone. At most six pages of 500 flows,
-    /// newest first, so a very busy device shows its latest stretch and says so.
+    /// Where one device's traffic to one country went over a span (today, yesterday and today, 7 days or 30), read from Firewalla's flows when the
+    /// dashboard asks. Nothing is kept: an answer is held for five minutes so opening and closing it doesn't ask again, and then it is gone. At most
+    /// six pages of 500 flows, newest first, so a very busy device shows its latest stretch and says so, and how far back that stretch reaches.
     /// </summary>
     public async Task<DestinationRead> CountryDestinations(string mac, string region, int days, CancellationToken ct)
     {
         if (!Enabled) throw new InvalidOperationException("Firewalla isn't switched on.");
         var today = LocalNow().Date;
-        var from = today.AddDays(1 - Math.Clamp(days, 1, 2));
+        var from = today.AddDays(1 - DestinationSpan(days));
         var to = today.AddDays(1);
         var key = $"{mac.ToUpperInvariant()}|{region}|{from:yyyyMMdd}";
         await _looking.WaitAsync(ct);
@@ -538,16 +548,18 @@ public sealed class FirewallaGear : IGatewaySource
             string? cursor = null;
             int scanned = 0, matched = 0;
             var truncated = false;
+            DateTime? oldest = null;
             for (var page = 0; page < MostDestinationPages; page++)
             {
                 var path = $"/v2/flows?query={query}&limit={FlowPageSize}" + (cursor is null ? "" : "&cursor=" + Uri.EscapeDataString(cursor));
-                var (next, s, m) = ParseDestinations(await Get(Url, Token, path, ct), mac, region, found);
+                var (next, s, m, old) = ParseDestinations(await Get(Url, Token, path, ct), mac, region, found);
                 scanned += s; matched += m;
+                if (old is { } o && (oldest is null || o < oldest)) oldest = o;
                 if (next is null || s < FlowPageSize) break;
                 if (page == MostDestinationPages - 1) truncated = true;
                 cursor = next;
             }
-            var read = new DestinationRead(found.Values.OrderByDescending(r => r.UpBytes).ThenByDescending(r => r.DownBytes).ThenBy(r => r.Host, StringComparer.OrdinalIgnoreCase).ThenBy(r => r.Ip, StringComparer.Ordinal).ToList(), scanned, matched, truncated, from, to);
+            var read = new DestinationRead(found.Values.OrderByDescending(r => r.UpBytes).ThenByDescending(r => r.DownBytes).ThenBy(r => r.Host, StringComparer.OrdinalIgnoreCase).ThenBy(r => r.Ip, StringComparer.Ordinal).ToList(), scanned, matched, truncated, from, to, oldest);
             lock (_lock)
             {
                 if (_looks.Count >= MostCachedLooks) _looks.Remove(_looks.OrderBy(l => l.Value.At).First().Key);

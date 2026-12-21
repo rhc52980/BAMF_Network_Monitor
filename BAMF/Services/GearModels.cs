@@ -73,8 +73,12 @@ public sealed record GearCountry(string Source, string Day, string Mac, string R
 /// <summary>One place a device talked to in a watched country: what it sent and received there, over how many connections, and how many of those the firewall blocked.</summary>
 public sealed record GearDestination(string Host, string Ip, int Port, string Protocol, long DownBytes, long UpBytes, int Connections, int Blocked);
 
-/// <summary>A look at where one device's traffic to one country went. Scanned is how many flows Firewalla sent; Matched how many were this device's to this country; Truncated that there were more than BAMF reads.</summary>
-public sealed record DestinationRead(List<GearDestination> Rows, int Scanned, int Matched, bool Truncated, DateTime From, DateTime To);
+/// <summary>
+/// A look at where one device's traffic to one country went. Scanned is how many flows Firewalla sent; Matched how many were this device's to this
+/// country; Truncated that there were more than BAMF reads. Oldest is when the oldest flow read started (UTC), null when none had a time: with
+/// Truncated it says how far back the read reached, without it how far back Firewalla's flows go.
+/// </summary>
+public sealed record DestinationRead(List<GearDestination> Rows, int Scanned, int Matched, bool Truncated, DateTime From, DateTime To, DateTime? Oldest = null);
 
 public sealed record CountryRead(List<GearCountry> Days, List<(string Mac, string Region)> Earlier, List<string> Regions, List<string> Learned);
 

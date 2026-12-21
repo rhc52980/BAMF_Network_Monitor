@@ -211,7 +211,8 @@ internal static class FirewallEndpoints
         // What each device sent to and received from the watched countries, for the card on Activity: today, or the days kept, busiest first.
         app.MapGet("/api/firewalls/countries", (int? days, HostStore store, NetworkGear gear, FirewallaGear firewalla) => Results.Json(CountriesJson(store, gear, firewalla, days ?? 1)));
 
-        // Where one device's traffic to one country went, read from Firewalla's flows when asked and shown, never kept. Today, or yesterday and today.
+        // Where one device's traffic to one country went, read from Firewalla's flows when asked and shown, never kept. Today, yesterday and today, 7 days or 30.
+        // periodUp and periodDown are what BAMF's own daily totals say that device sent and received over the same span, so a read that was cut off can say how much of it it covers.
         app.MapGet("/api/firewalls/countries/destinations", async (string? mac, string? region, int? days, HostStore store, NetworkGear gear, FirewallaGear firewalla, CancellationToken ct) =>
         {
             if (!(firewalla.Enabled && firewalla.WantsCountries)) return Results.Conflict(new { error = "Watch countries is switched off in Settings." });
@@ -220,16 +221,20 @@ internal static class FirewallEndpoints
             if (!System.Text.RegularExpressions.Regex.IsMatch(device, "^[0-9A-F]{2}(:[0-9A-F]{2}){5}$")) return Results.BadRequest(new { error = "That isn't a device BAMF can look up." });
             if (!firewalla.CountryList.Contains(code)) return Results.BadRequest(new { error = "That country isn't being watched." });
             if (gear.CountryExcluded(firewalla.Id).Contains(device)) return Results.BadRequest(new { error = "That device is left out under Watch countries." });
-            var span = days == 2 ? 2 : 1;
+            var span = FirewallaGear.DestinationSpan(days);
             try
             {
                 var r = await firewalla.CountryDestinations(device, code, span, ct);
+                var fromDay = DateTime.ParseExact(gear.Today(), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture).AddDays(1 - span).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+                var kept = store.GetCountryDays(firewalla.Id, fromDay).Where(k => k.Mac == device && k.Region == code).ToList();
                 var shown = r.Rows.Take(MostDestinations).Select(x => new { host = x.Host, ip = x.Ip, port = x.Port, protocol = x.Protocol, up = x.UpBytes, down = x.DownBytes, connections = x.Connections, blocked = x.Blocked }).ToList();
                 return Results.Json(new
                 {
                     mac = device, region = code, country = CountryNames.Label(code), days = span,
                     from = r.From.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
                     scanned = r.Scanned, matched = r.Matched, truncated = r.Truncated,
+                    oldest = r.Oldest?.ToString("o", System.Globalization.CultureInfo.InvariantCulture),
+                    periodUp = kept.Sum(k => k.Up), periodDown = kept.Sum(k => k.Down),
                     up = r.Rows.Sum(x => x.UpBytes), down = r.Rows.Sum(x => x.DownBytes), connections = r.Rows.Sum(x => x.Connections), blocked = r.Rows.Sum(x => x.Blocked),
                     count = r.Rows.Count, rows = shown,
                 });

@@ -15,12 +15,12 @@ public class FirewallCountryDestinationTests
 {
     private const string Url = "/api/firewalls/countries/destinations";
 
-    private static string Flow(string mac, string region, string host, string ip, int port, string protocol, long up, long down, bool block = false, int count = 1, string direction = "outbound")
+    private static string Flow(string mac, string region, string host, string ip, int port, string protocol, long up, long down, bool block = false, int count = 1, string direction = "outbound", double ts = 1797722128.5)
     {
         var far = "{\"id\":\"" + host + "\",\"name\":\"" + host + "\",\"ip\":\"" + ip + "\",\"portInfo\":{\"protocol\":\"" + protocol + "\",\"port\":" + port + "}}";
         var near = "{\"id\":\"" + mac + "\",\"ip\":\"192.168.30.11\",\"name\":\"x\"}";
         var (src, dst) = direction == "inbound" ? (far, near) : (near, far);
-        return "{\"ts\":1797722128.5,\"total\":" + (up + down) + ",\"download\":" + down + ",\"upload\":" + up + ",\"direction\":\"" + direction + "\",\"region\":\"" + region + "\",\"country\":\"" + region + "\",\"block\":" + (block ? "true" : "false") +
+        return "{\"ts\":" + ts.ToString(System.Globalization.CultureInfo.InvariantCulture) + ",\"total\":" + (up + down) + ",\"download\":" + down + ",\"upload\":" + up + ",\"direction\":\"" + direction + "\",\"region\":\"" + region + "\",\"country\":\"" + region + "\",\"block\":" + (block ? "true" : "false") +
             ",\"protocol\":\"" + protocol + "\",\"domain\":\"" + host + "\",\"count\":" + count + ",\"device\":" + near + ",\"source\":" + src + ",\"destination\":" + dst + "}";
     }
 
@@ -208,5 +208,115 @@ public class FirewallCountryDestinationTests
         await c.GetFromJsonAsync<JsonElement>($"{Url}?mac={Tv}&region=CN");
         Assert.Equal(before, store.CountryDaysKept("firewalla"));
         Assert.Empty(store.GetAlerts(50));
+    }
+
+    // ---------- the span: today, 7 days, 30 days ----------
+
+    [Theory]
+    [InlineData("", 1, 0)]
+    [InlineData("&days=1", 1, 0)]
+    [InlineData("&days=2", 2, 1)]
+    [InlineData("&days=7", 7, 6)]
+    [InlineData("&days=30", 30, 29)]
+    [InlineData("&days=5", 1, 0)]        // anything else is today
+    [InlineData("&days=0", 1, 0)]
+    [InlineData("&days=-3", 1, 0)]
+    public async Task The_span_is_today_or_two_days_or_seven_or_thirty_ending_at_midnight_tonight(string query, int span, int daysBack)
+    {
+        using var app = new BamfApp();
+        var (c, f, _) = await Watching(app);
+        f.Pages.Add(new() { Flow(Tv, "CN", "a.example.cn", "1.1.1.1", 443, "tcp", 1, 1) });
+        var d = await c.GetFromJsonAsync<JsonElement>($"{Url}?mac={Tv}&region=CN{query}");
+        Assert.Equal(span, d.GetProperty("days").GetInt32());
+        Assert.Contains($"ts:{Epoch(Noon.Date.AddDays(-daysBack))}-{Epoch(Noon.Date.AddDays(1))}", Asked(f));
+        Assert.Equal(Noon.Date.AddDays(-daysBack).ToString("yyyy-MM-dd"), d.GetProperty("from").GetString());
+    }
+
+    [Fact]
+    public async Task Each_span_is_its_own_answer_so_a_longer_one_isnt_served_from_a_shorter_ones_five_minutes()
+    {
+        using var app = new BamfApp();
+        var (c, f, _) = await Watching(app);
+        f.Pages.Add(new() { Flow(Tv, "CN", "a.example.cn", "1.1.1.1", 443, "tcp", 1, 1) });
+        await c.GetFromJsonAsync<JsonElement>($"{Url}?mac={Tv}&region=CN&days=1");
+        await c.GetFromJsonAsync<JsonElement>($"{Url}?mac={Tv}&region=CN&days=7");
+        await c.GetFromJsonAsync<JsonElement>($"{Url}?mac={Tv}&region=CN&days=30");
+        Assert.Equal(3, f.Asked.Count);
+        await c.GetFromJsonAsync<JsonElement>($"{Url}?mac={Tv}&region=CN&days=7");                           // the same again is held
+        Assert.Equal(3, f.Asked.Count);
+    }
+
+    // ---------- how far back the read reached ----------
+
+    [Fact]
+    public async Task The_oldest_flow_read_is_reported_across_pages_and_a_flow_with_no_time_is_ignored()
+    {
+        using var app = new BamfApp();
+        var (c, f, _) = await Watching(app);
+        var a = Epoch(new DateTime(2026, 12, 19, 9, 30, 0, DateTimeKind.Utc));
+        var b = Epoch(new DateTime(2026, 12, 12, 4, 0, 0, DateTimeKind.Utc));
+        var noTime = Flow(Tv, "CN", "c.example.cn", "3.3.3.3", 443, "tcp", 1, 1).Replace("\"ts\":1797722128.5,", "");
+        f.Pages.Add(Enumerable.Range(0, 499).Select(i => Flow(Tv, "CN", $"h{i}.example.cn", "10.0.0.1", 443, "tcp", 1, 1, ts: a + 0.5)).Append(noTime).ToList());   // a full page, so there is a next one
+        f.Pages.Add(new() { Flow(Tv, "CN", "b.example.cn", "2.2.2.2", 443, "tcp", 1, 1, ts: b + 0.25), Flow(Tv, "CN", "z.example.cn", "4.4.4.4", 443, "tcp", 1, 1, ts: 0) });
+        var d = await c.GetFromJsonAsync<JsonElement>($"{Url}?mac={Tv}&region=CN&days=30");
+        var oldest = DateTime.Parse(d.GetProperty("oldest").GetString()!, null, System.Globalization.DateTimeStyles.RoundtripKind);
+        Assert.Equal(DateTimeKind.Utc, oldest.Kind);
+        Assert.Equal(b * 1000 + 250, new DateTimeOffset(oldest).ToUnixTimeMilliseconds());                  // fractions kept, ts 0 ignored
+    }
+
+    [Fact]
+    public async Task With_no_time_on_any_flow_oldest_is_null()
+    {
+        using var app = new BamfApp();
+        var (c, f, _) = await Watching(app);
+        f.Pages.Add(new() { Flow(Tv, "CN", "a.example.cn", "1.1.1.1", 443, "tcp", 1, 1).Replace("\"ts\":1797722128.5,", "") });
+        var d = await c.GetFromJsonAsync<JsonElement>($"{Url}?mac={Tv}&region=CN");
+        Assert.Equal(JsonValueKind.Null, d.GetProperty("oldest").ValueKind);
+        var empty = await c.GetFromJsonAsync<JsonElement>($"{Url}?mac={Tv}&region=CN&days=7");              // nothing read at all
+        f.Pages.Clear();
+        Assert.Equal(JsonValueKind.Null, empty.GetProperty("oldest").ValueKind);
+    }
+
+    // ---------- what BAMF's own daily totals say for the same span ----------
+
+    [Fact]
+    public async Task The_period_totals_are_what_BAMF_kept_for_this_device_and_country_over_the_span_and_nothing_else()
+    {
+        using var app = new BamfApp();
+        var (c, _, store, _, g) = await Ready(app, list: new[] { "CN", "RU" });
+        var f = new Flows();
+        g.Send = f.Answer;
+        f.Pages.Add(new() { Flow(Tv, "CN", "a.example.cn", "1.1.1.1", 443, "tcp", 1, 1) });
+        GearCountry R(string mac, string region, string day, long down, long up) => new("firewalla", day, mac, region, "", "", down, up);
+        store.SaveCountryDays("firewalla", new[]
+        {
+            R(Tv, "CN", "2026-12-19", 10, 100),      // today
+            R(Tv, "CN", "2026-12-18", 20, 200),      // yesterday
+            R(Tv, "CN", "2026-12-13", 40, 400),      // six days back: inside 7 days
+            R(Tv, "CN", "2026-12-12", 80, 800),      // seven days back: outside 7, inside 30
+            R(Tv, "CN", "2026-11-20", 160, 1600),    // twenty-nine days back: the first day of 30
+            R(Tv, "CN", "2026-11-19", 320, 3200),    // thirty days back: outside 30
+            R(Tv, "RU", "2026-12-19", 5, 5000),      // another country
+            R(Laptop, "CN", "2026-12-19", 7, 7000),  // another device
+        });
+        async Task<(long Up, long Down)> Period(int days)
+        {
+            var d = await c.GetFromJsonAsync<JsonElement>($"{Url}?mac={Tv}&region=CN&days={days}");
+            return (d.GetProperty("periodUp").GetInt64(), d.GetProperty("periodDown").GetInt64());
+        }
+        Assert.Equal((100L, 10L), await Period(1));
+        Assert.Equal((300L, 30L), await Period(2));
+        Assert.Equal((700L, 70L), await Period(7));
+        Assert.Equal((3100L, 310L), await Period(30));
+    }
+
+    [Fact]
+    public async Task With_nothing_kept_the_period_totals_are_zero_so_the_dashboard_leaves_the_coverage_out()
+    {
+        using var app = new BamfApp();
+        var (c, f, _) = await Watching(app);
+        f.Pages.Add(new() { Flow(Tv, "CN", "a.example.cn", "1.1.1.1", 443, "tcp", 1, 1) });
+        var d = await c.GetFromJsonAsync<JsonElement>($"{Url}?mac={Tv}&region=CN&days=7");
+        Assert.Equal((0L, 0L), (d.GetProperty("periodUp").GetInt64(), d.GetProperty("periodDown").GetInt64()));
     }
 }
