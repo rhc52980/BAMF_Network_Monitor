@@ -3099,34 +3099,51 @@ function renderFwCountries(f, src) {
     : `<span class="set-hint">Nothing is left out: every device counts.</span>`;
   for (const b of $("fwCtyLeft").querySelectorAll("button")) b.disabled = !on;
 }
+// A limit is kept in bytes and shown in the largest unit that makes it a whole number: 100 MB, 500 kB, 2 GB. Decimal, like every figure in BAMF.
+function fwLimitSplit(bytes) {
+  for (const [unit, size] of [["GB", 1e9], ["MB", 1e6], ["kB", 1e3]]) if (bytes >= size && bytes % size === 0) return { n: bytes / size, unit };
+  return { n: Math.max(1, Math.round(bytes / 1e3)), unit: "kB" };
+}
+const fwLimitBytes = (n, unit) => n * ({ kB: 1e3, MB: 1e6, GB: 1e9 }[unit] || 1e6);
+const fwLimitText = bytes => { const { n, unit } = fwLimitSplit(bytes); return `${n} ${unit}`; };
 // The two upload alerts and the limits behind the first one. Like the rest of the country settings they wait for the Watch countries switch.
 function renderFwCountryLimits(src, on, list, why) {
-  const rules = src.countryLimits || [], global = src.countryLimitMb || src.countryLimitDefault || 100;
+  const rules = src.countryLimits || [], global = src.countryLimitBytes || src.countryLimitDefaultBytes || 1e8, names = src.countryLabels || {};
   const waiting = !on ? "waiting: switch on Watch countries above." : !list.length ? "waiting: add a country above." : "";
   setToggleState($("fwCtyLimit"), !!src.countryLimit);
   $("fwCtyLimitStatus").textContent = !src.countryLimit ? "Off." : waiting ? "On, but " + waiting :
-    `On. ${global} MB a day${rules.length ? ", with " + (rules.length === 1 ? "1 other limit" : rules.length + " other limits") : ""}.`;
+    `On. ${fwLimitText(global)} a day${rules.length ? ", with " + (rules.length === 1 ? "1 other limit" : rules.length + " other limits") : ""}.`;
   setToggleState($("fwCtyUsual"), !!src.countryUsual);
   const quiet = src.countryUsualQuietDays || 7, tracked = src.countryTrackedDays || 0;
   $("fwCtyUsualStatus").textContent = !src.countryUsual ? "Off." : waiting ? "On, but " + waiting :
     tracked < quiet ? `On. Learning what is usual: ${tracked} of ${quiet} days so far, so no alerts yet.` : "On.";
-  if (document.activeElement !== $("fwCtyLimitMb")) $("fwCtyLimitMb").value = global;
-  const hasRule = (kind, key) => rules.some(r => r.kind === kind && r.key.toLowerCase() === key.toLowerCase());
+  // The boxes show what is saved, unless you are in the middle of typing in them.
+  if (document.activeElement !== $("fwCtyLimitAmount") && document.activeElement !== $("fwCtyLimitUnit")) {
+    const g = fwLimitSplit(global);
+    $("fwCtyLimitAmount").value = g.n; $("fwCtyLimitUnit").value = g.unit;
+  }
+  const ruleFor = (kind, key) => rules.find(r => r.kind === kind && r.key.toLowerCase() === key.toLowerCase());
+  // Everything stays in the lists, so a limit can be changed: the ones that have a limit say what it is.
+  const marked = (label, kind, key) => { const r = ruleFor(kind, key); return r ? `${label} \u00b7 limit ${fwLimitText(r.bytes)}` : label; };
+  const fill = (id, html) => { const el = $(id), keep = el.value; el.innerHTML = html; if (keep && [...(el.options || [])].some(o => o.value === keep)) el.value = keep; };
   const seen = new Set();
-  const devs = (typeof hosts !== "undefined" ? hosts : []).filter(h => h.mac && !hasRule("device", h.mac) && !seen.has(h.mac.toUpperCase()) && seen.add(h.mac.toUpperCase()))
+  const devs = (typeof hosts !== "undefined" ? hosts : []).filter(h => h.mac && !seen.has(h.mac.toUpperCase()) && seen.add(h.mac.toUpperCase()))
     .sort((a, b) => fwCtyLabel(a).localeCompare(fwCtyLabel(b)));
-  $("fwCtyRuleDevice").innerHTML = devs.length ? devs.map(h => `<option value="${esc(h.mac.toUpperCase())}">${esc(fwCtyLabel(h))}</option>`).join("") : `<option value="">No more devices</option>`;
-  const tags = (src.tags || []).filter(t => !hasRule("tag", t));
-  $("fwCtyRuleTag").innerHTML = tags.length ? tags.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join("") : `<option value="">${(src.tags || []).length ? "No more tags" : "No tags yet"}</option>`;
-  const countries = list.filter(c => !hasRule("country", c));
-  $("fwCtyRuleCountry").innerHTML = countries.length ? countries.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join("") : `<option value="">${list.length ? "No more countries" : "No countries yet"}</option>`;
-  for (const id of ["fwCtyLimit", "fwCtyUsual", "fwCtyLimitMb", "fwCtyLimitSave", "fwCtyRuleDevice", "fwCtyRuleTag", "fwCtyRuleMb", "fwCtyRuleCountry", "fwCtyRuleCountryMb"]) { $(id).disabled = !on; $(id).title = why; }
+  fill("fwCtyRuleDevice", devs.length ? devs.map(h => `<option value="${esc(h.mac.toUpperCase())}">${esc(marked(fwCtyLabel(h), "device", h.mac))}</option>`).join("") : `<option value="">No devices yet</option>`);
+  const tags = src.tags || [];
+  fill("fwCtyRuleTag", tags.length ? tags.map(t => `<option value="${esc(t)}">${esc(marked(t, "tag", t))}</option>`).join("") : `<option value="">No tags yet</option>`);
+  fill("fwCtyRuleCountry", list.length ? list.map(c => `<option value="${esc(c)}">${esc(marked(names[c] || c, "country", c))}</option>`).join("") : `<option value="">No countries yet</option>`);
+  for (const id of ["fwCtyLimit", "fwCtyUsual", "fwCtyLimitAmount", "fwCtyLimitUnit", "fwCtyLimitSave", "fwCtyRuleDevice", "fwCtyRuleTag", "fwCtyRuleAmount", "fwCtyRuleUnit", "fwCtyRuleCountry", "fwCtyRuleCountryAmount", "fwCtyRuleCountryUnit"]) { $(id).disabled = !on; $(id).title = why; }
   $("fwCtyRuleDevAdd").disabled = !on || !devs.length; $("fwCtyRuleDevAdd").title = why;
   $("fwCtyRuleTagAdd").disabled = !on || !tags.length; $("fwCtyRuleTagAdd").title = why;
-  $("fwCtyRuleCountryAdd").disabled = !on || !countries.length; $("fwCtyRuleCountryAdd").title = why;
+  $("fwCtyRuleCountryAdd").disabled = !on || !list.length; $("fwCtyRuleCountryAdd").title = why;
   $("fwCtyRules").innerHTML = rules.length
-    ? rules.map(r => `<button type="button" class="chip-btn" data-kind="${esc(r.kind)}" data-key="${esc(r.key)}" title="Use the limit for every device again" aria-label="Remove the ${r.mb} MB limit for ${esc(r.kind === "tag" ? "tag " + r.name : r.name)}">${r.kind === "tag" ? "tag: " : ""}${esc(r.name)} \u00b7 ${r.mb} MB \u00d7</button>`).join("")
-    : `<span class="set-hint">No lower limits: every device has the one above.</span>`;
+    ? rules.map(r => {
+        const text = fwLimitText(r.bytes), what = r.kind === "tag" ? "tag " + r.name : r.name, at = `data-kind="${esc(r.kind)}" data-key="${esc(r.key)}"`;
+        return `<span class="chip-pair"><button type="button" class="chip-btn" data-act="edit" ${at} title="Change this limit" aria-label="Change the ${text} limit for ${esc(what)}">${r.kind === "tag" ? "tag: " : ""}${esc(r.name)} \u00b7 ${text}</button>` +
+          `<button type="button" class="chip-btn" data-act="remove" ${at} title="Use the limit for every device again" aria-label="Remove the ${text} limit for ${esc(what)}">\u00d7</button></span>`;
+      }).join("")
+    : `<span class="set-hint">No other limits: every device has the one above.</span>`;
   for (const b of $("fwCtyRules").querySelectorAll("button")) b.disabled = !on;
 }
 function renderOpnsense(f, src) {
@@ -3215,23 +3232,39 @@ $("fwCtyUsual").onclick = () => {
   const on = !fwHas("firewalla", "countryUsual");
   postFirewalls("/api/settings/firewalls", { id: "firewalla", countryUsual: on }, "", on ? "You'll be alerted when a device sends far more than usual" : "More-than-usual alert switched off");
 };
-// A limit is a whole number of megabytes; anything else is said at once, beside the box, instead of being sent.
-const fwCtyMb = (id) => { const raw = $(id).value.trim(), n = Number(raw); if (raw === "" || !Number.isInteger(n) || n < 1 || n > 100000) { toast("Type a whole number of megabytes, from 1 to 100,000"); $(id).focus(); return null; } return n; };
-const fwCtySaveLimit = () => { const mb = fwCtyMb("fwCtyLimitMb"); if (mb) postFirewalls("/api/settings/firewalls", { id: "firewalla", countryLimitMb: mb }, "", "Limit saved"); };
+// A limit is a whole number of kB, MB or GB, from 1 kB to 100 GB; anything else is said at once, beside the box, instead of being sent.
+function fwCtyBytes(amountId, unitId) {
+  const src = fwCtySource(), least = src.countryLimitLeast || 1e3, most = src.countryLimitMost || 1e11;
+  const raw = $(amountId).value.trim(), n = Number(raw), bytes = fwLimitBytes(n, $(unitId).value);
+  if (raw === "" || !Number.isInteger(n) || n < 1 || bytes < least || bytes > most) { toast("Type a whole number and choose kB, MB or GB: a limit is from 1 kB to 100 GB"); $(amountId).focus(); return null; }
+  return bytes;
+}
+const fwCtySaveLimit = () => { const bytes = fwCtyBytes("fwCtyLimitAmount", "fwCtyLimitUnit"); if (bytes) postFirewalls("/api/settings/firewalls", { id: "firewalla", countryLimitBytes: bytes }, "", "Limit saved"); };
 $("fwCtyLimitSave").onclick = fwCtySaveLimit;
-$("fwCtyLimitMb").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); fwCtySaveLimit(); } };
-const fwCtyRuleAdd = (kind, key, mbBox = "fwCtyRuleMb") => {
+$("fwCtyLimitAmount").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); fwCtySaveLimit(); } };
+// Pressing the button again for the same device, tag or country replaces its limit, so changing one is the same as setting one.
+const fwCtyRuleAdd = (kind, key, amountId = "fwCtyRuleAmount", unitId = "fwCtyRuleUnit") => {
   if (!key) return;
-  const mb = fwCtyMb(mbBox); if (!mb) return;
-  const rules = (fwCtySource().countryLimits || []).map(r => ({ kind: r.kind, key: r.key, mb: r.mb }));
-  postFirewalls("/api/settings/firewalls", { id: "firewalla", countryLimits: [...rules, { kind, key, mb }] }, "", "Limit saved");
+  const bytes = fwCtyBytes(amountId, unitId); if (!bytes) return;
+  const rules = (fwCtySource().countryLimits || []).filter(r => !(r.kind === kind && r.key.toLowerCase() === key.toLowerCase())).map(r => ({ kind: r.kind, key: r.key, bytes: r.bytes }));
+  postFirewalls("/api/settings/firewalls", { id: "firewalla", countryLimits: [...rules, { kind, key, bytes }] }, "", "Limit saved");
 };
 $("fwCtyRuleDevAdd").onclick = () => fwCtyRuleAdd("device", $("fwCtyRuleDevice").value);
 $("fwCtyRuleTagAdd").onclick = () => fwCtyRuleAdd("tag", $("fwCtyRuleTag").value);
-$("fwCtyRuleCountryAdd").onclick = () => fwCtyRuleAdd("country", $("fwCtyRuleCountry").value, "fwCtyRuleCountryMb");
+$("fwCtyRuleCountryAdd").onclick = () => fwCtyRuleAdd("country", $("fwCtyRuleCountry").value, "fwCtyRuleCountryAmount", "fwCtyRuleCountryUnit");
+// Pressing a limit's name puts it in the boxes above to change; the cross takes it away.
+function fwCtyLoadRule(rule) {
+  const { n, unit } = fwLimitSplit(rule.bytes);
+  const [select, amount, unitBox, button] = rule.kind === "country" ? ["fwCtyRuleCountry", "fwCtyRuleCountryAmount", "fwCtyRuleCountryUnit", "Limit country"]
+    : rule.kind === "tag" ? ["fwCtyRuleTag", "fwCtyRuleAmount", "fwCtyRuleUnit", "Limit tag"] : ["fwCtyRuleDevice", "fwCtyRuleAmount", "fwCtyRuleUnit", "Limit device"];
+  $(select).value = rule.key; $(amount).value = n; $(unitBox).value = unit; $(amount).focus();
+  toast(`Change the limit for ${rule.name}, then press ${button}`);
+}
 $("fwCtyRules").onclick = e => {
   const b = e.target.closest("button"); if (!b) return;
-  const rules = (fwCtySource().countryLimits || []).filter(r => !(r.kind === b.dataset.kind && r.key === b.dataset.key)).map(r => ({ kind: r.kind, key: r.key, mb: r.mb }));
+  const all = fwCtySource().countryLimits || [], rule = all.find(r => r.kind === b.dataset.kind && r.key === b.dataset.key);
+  if (b.dataset.act === "edit") { if (rule) fwCtyLoadRule(rule); return; }
+  const rules = all.filter(r => r !== rule).map(r => ({ kind: r.kind, key: r.key, bytes: r.bytes }));
   postFirewalls("/api/settings/firewalls", { id: "firewalla", countryLimits: rules }, "", "Limit removed");
 };
 const fwCtySource = () => (fwCache && fwCache.sources.find(s => s.id === "firewalla")) || {};

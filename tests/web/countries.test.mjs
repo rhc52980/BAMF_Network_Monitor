@@ -25,6 +25,8 @@ function take(src, start) {
 }
 
 const fmtBytesLine = core.split("\n").find(l => l.startsWith("const fmtBytes"));
+// The one-line limit helpers in settings.js (take() reads braces, and these are arrow functions).
+const limitHelpers = ["const fwLimitBytes", "const fwLimitText"].map(start => settings.split("\n").find(l => l.startsWith(start)).trim()).join("\n");
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 // ---- the markup lines up with the scripts
@@ -128,7 +130,7 @@ function rows(src, hosts = []) {
   const els = new Proxy({}, { get(t, id) { return t[id] ??= { id, hidden: false, textContent: "", value: "", innerHTML: "", disabled: false, title: "", querySelectorAll: () => [] }; } });
   const ctx = vm.createContext({ $: id => els[id], document: { activeElement: null }, esc, setToggleState: (el, on) => { el.on = on; }, fmtAgo: () => "just now",
     dispName: h => h.name, hosts });
-  vm.runInContext([take(settings, "function fwReadLine("), take(settings, "function fwCtyLabel("), take(settings, "function renderFwCountryLimits("), take(settings, "function renderFwCountries("), "globalThis.go = renderFwCountries;"].join(";\n"), ctx);
+  vm.runInContext([take(settings, "function fwReadLine("), take(settings, "function fwCtyLabel("), take(settings, "function fwLimitSplit("), limitHelpers, take(settings, "function renderFwCountryLimits("), take(settings, "function renderFwCountries("), "globalThis.go = renderFwCountries;"].join(";\n"), ctx);
   ctx.go({ alertsOn: true }, src);
   return els;
 }
@@ -198,18 +200,26 @@ test("saving sends the list as codes, Enter saves, and each switch posts its own
 // ---- the two upload alerts
 
 test("the upload controls have a label or an accessible name, and the buttons say what they do", () => {
-  for (const id of ["fwCtyLimit", "fwCtyUsual", "fwCtyLimitMb", "fwCtyRuleDevice", "fwCtyRuleTag", "fwCtyRuleMb", "fwCtyRuleCountry", "fwCtyRuleCountryMb"]) assert.match(html, new RegExp(`id="${id}"[^>]*aria-label="[^"]+"`), `${id} has no label`);
-  assert.match(html, /<label for="fwCtyLimitMb">All devices<\/label>/);
+  for (const id of ["fwCtyLimit", "fwCtyUsual", "fwCtyLimitAmount", "fwCtyLimitUnit", "fwCtyRuleDevice", "fwCtyRuleTag", "fwCtyRuleAmount", "fwCtyRuleUnit", "fwCtyRuleCountry", "fwCtyRuleCountryAmount", "fwCtyRuleCountryUnit"]) assert.match(html, new RegExp(`id="${id}"[^>]*aria-label="[^"]+"`), `${id} has no label`);
+  assert.match(html, /<label for="fwCtyLimitAmount">All devices<\/label>/);
   assert.match(html, /id="fwCtyLimitSave">Save limit</);
   assert.match(html, /id="fwCtyRuleDevAdd">Limit device</);
   assert.match(html, /id="fwCtyRuleTagAdd">Limit tag</);
   assert.match(html, /id="fwCtyRuleCountryAdd">Limit country</);
-  assert.match(html, /id="fwCtyLimitMb" type="number" min="1" max="100000"/);
+  assert.match(html, /id="fwCtyLimitAmount" type="number" min="1" step="1"/);
+});
+
+test("each limit has a unit box with kB, MB and GB, MB first chosen", () => {
+  for (const id of ["fwCtyLimitUnit", "fwCtyRuleUnit", "fwCtyRuleCountryUnit"]) {
+    const m = html.match(new RegExp(`<select[^>]*id="${id}"[^>]*>(.*?)</select>`));
+    assert.ok(m, id);
+    assert.deepEqual([...m[1].matchAll(/<option value="([^"]+)"( selected)?>/g)].map(o => [o[1], !!o[2]]), [["kB", false], ["MB", true], ["GB", false]], id);
+  }
 });
 
 test("while watching is off the upload controls are disabled and say why", () => {
   const e = rows(src({ countries: false, countryLimit: true }));
-  for (const id of ["fwCtyLimit", "fwCtyUsual", "fwCtyLimitMb", "fwCtyLimitSave", "fwCtyRuleDevice", "fwCtyRuleTag", "fwCtyRuleMb", "fwCtyRuleTagAdd", "fwCtyRuleCountry", "fwCtyRuleCountryMb", "fwCtyRuleCountryAdd"]) {
+  for (const id of ["fwCtyLimit", "fwCtyUsual", "fwCtyLimitAmount", "fwCtyLimitUnit", "fwCtyLimitSave", "fwCtyRuleDevice", "fwCtyRuleTag", "fwCtyRuleAmount", "fwCtyRuleUnit", "fwCtyRuleTagAdd", "fwCtyRuleCountry", "fwCtyRuleCountryAmount", "fwCtyRuleCountryUnit", "fwCtyRuleCountryAdd"]) {
     assert.equal(e[id].disabled, true, id);
     assert.equal(e[id].title, "Switch on Watch countries first", id);
   }
@@ -220,11 +230,20 @@ test("each upload alert says whether it is off, waiting or on, and the limit it 
   const off = rows(src());
   assert.equal(off.fwCtyLimitStatus.textContent, "Off.");
   assert.equal(off.fwCtyUsualStatus.textContent, "Off.");
-  assert.equal(off.fwCtyLimitMb.value, 100);                                    // the default shows even before anything is saved
-  assert.equal(rows(src({ countryLimit: true, countryLimitMb: 250 })).fwCtyLimitStatus.textContent, "On. 250 MB a day.");
-  assert.equal(rows(src({ countryLimit: true, countryLimitMb: 100, countryLimits: [{ kind: "tag", key: "iot", name: "iot", mb: 5 }] })).fwCtyLimitStatus.textContent, "On. 100 MB a day, with 1 other limit.");
-  assert.match(rows(src({ countryLimit: true, countryLimits: [{ kind: "tag", key: "a", name: "a", mb: 5 }, { kind: "tag", key: "b", name: "b", mb: 5 }] })).fwCtyLimitStatus.textContent, /with 2 other limits\./);
+  assert.deepEqual([off.fwCtyLimitAmount.value, off.fwCtyLimitUnit.value], [100, "MB"]);      // the default shows even before anything is saved
+  assert.equal(rows(src({ countryLimit: true, countryLimitBytes: 250e6 })).fwCtyLimitStatus.textContent, "On. 250 MB a day.");
+  assert.equal(rows(src({ countryLimit: true, countryLimitBytes: 100e6, countryLimits: [{ kind: "tag", key: "iot", name: "iot", bytes: 5e6 }] })).fwCtyLimitStatus.textContent, "On. 100 MB a day, with 1 other limit.");
+  assert.match(rows(src({ countryLimit: true, countryLimits: [{ kind: "tag", key: "a", name: "a", bytes: 5e6 }, { kind: "tag", key: "b", name: "b", bytes: 5e6 }] })).fwCtyLimitStatus.textContent, /with 2 other limits\./);
   assert.match(rows(src({ countryLimit: true, countryList: [] })).fwCtyLimitStatus.textContent, /waiting: add a country above/);
+});
+
+test("a limit is shown in the largest unit that makes it a whole number", () => {
+  for (const [bytes, want] of [[100e6, [100, "MB"]], [500e3, [500, "kB"]], [2e9, [2, "GB"]], [1e9, [1, "GB"]], [1500e3, [1500, "kB"]], [1e3, [1, "kB"]], [100e9, [100, "GB"]], [1_234_567, [1235, "kB"]]]) {
+    const e = rows(src({ countryLimit: true, countryLimitBytes: bytes }));
+    assert.deepEqual([e.fwCtyLimitAmount.value, e.fwCtyLimitUnit.value], want, String(bytes));
+  }
+  assert.equal(rows(src({ countryLimit: true, countryLimitBytes: 500e3 })).fwCtyLimitStatus.textContent, "On. 500 kB a day.");
+  assert.equal(rows(src({ countryLimit: true, countryLimitBytes: 2e9 })).fwCtyLimitStatus.textContent, "On. 2 GB a day.");
 });
 
 test("the usual-traffic alert says how far its first week has got, and is quiet about it once done", () => {
@@ -233,62 +252,115 @@ test("the usual-traffic alert says how far its first week has got, and is quiet 
   assert.equal(rows(src({ countryUsual: true })).fwCtyUsualStatus.textContent, "On. Learning what is usual: 0 of 7 days so far, so no alerts yet.");
 });
 
-test("limits are chips that take them away, and a device or tag with one isn't offered again", () => {
+test("each limit is a name button that changes it and a cross button that takes it away, both named for what they do", () => {
   const hosts = [{ mac: "aa:bb:cc:00:00:01", name: "Lounge TV", ip: "192.168.30.11" }, { mac: "AA:BB:CC:00:00:02", name: "Laptop", ip: "192.168.30.12" }];
-  const e = rows(src({ countryLimit: true, countryLimits: [{ kind: "device", key: "AA:BB:CC:00:00:01", name: "Lounge TV", mb: 3 }, { kind: "tag", key: "iot", name: "iot", mb: 8 }] }), hosts);
-  assert.match(e.fwCtyRules.innerHTML, /data-kind="device" data-key="AA:BB:CC:00:00:01"[^>]*aria-label="Remove the 3 MB limit for Lounge TV">Lounge TV \u00b7 3 MB \u00d7/);
-  assert.match(e.fwCtyRules.innerHTML, /data-kind="tag" data-key="iot"[^>]*aria-label="Remove the 8 MB limit for tag iot">tag: iot \u00b7 8 MB \u00d7/);
-  assert.doesNotMatch(e.fwCtyRuleDevice.innerHTML, /AA:BB:CC:00:00:01/);
-  assert.match(e.fwCtyRuleDevice.innerHTML, /AA:BB:CC:00:00:02">Laptop/);
-  assert.doesNotMatch(e.fwCtyRuleTag.innerHTML, /value="iot"/);
-  assert.match(e.fwCtyRuleTag.innerHTML, /value="kids"/);
+  const e = rows(src({ countryLimit: true, countryLimits: [{ kind: "device", key: "AA:BB:CC:00:00:01", name: "Lounge TV", bytes: 3e6 }, { kind: "tag", key: "iot", name: "iot", bytes: 8e3 }] }), hosts);
+  assert.match(e.fwCtyRules.innerHTML, /data-act="edit" data-kind="device" data-key="AA:BB:CC:00:00:01"[^>]*aria-label="Change the 3 MB limit for Lounge TV">Lounge TV \u00b7 3 MB</);
+  assert.match(e.fwCtyRules.innerHTML, /data-act="remove" data-kind="device" data-key="AA:BB:CC:00:00:01"[^>]*aria-label="Remove the 3 MB limit for Lounge TV">\u00d7</);
+  assert.match(e.fwCtyRules.innerHTML, /data-act="edit" data-kind="tag" data-key="iot"[^>]*aria-label="Change the 8 kB limit for tag iot">tag: iot \u00b7 8 kB</);
+  assert.match(e.fwCtyRules.innerHTML, /data-act="remove" data-kind="tag" data-key="iot"[^>]*aria-label="Remove the 8 kB limit for tag iot">\u00d7</);
 });
 
-test("a limit for a country is a chip with the country's name, and a country with one isn't offered again", () => {
-  const e = rows(src({ countryLimit: true, countryLimits: [{ kind: "country", key: "CN", name: "China (CN)", mb: 20 }] }));
-  assert.match(e.fwCtyRules.innerHTML, /data-kind="country" data-key="CN"[^>]*aria-label="Remove the 20 MB limit for China \(CN\)">China \(CN\) \u00b7 20 MB \u00d7/);
-  assert.doesNotMatch(e.fwCtyRuleCountry.innerHTML, /value="CN"/);
-  assert.match(e.fwCtyRuleCountry.innerHTML, /value="RU"/);
-  const all = rows(src({ countryLimits: [{ kind: "country", key: "CN", name: "China (CN)", mb: 20 }, { kind: "country", key: "RU", name: "Russia (RU)", mb: 5 }] }));
-  assert.match(all.fwCtyRuleCountry.innerHTML, /No more countries/);
-  assert.equal(all.fwCtyRuleCountryAdd.disabled, true);
+test("a device, tag or country that has a limit stays in its list, marked with the limit, so it can be changed", () => {
+  const hosts = [{ mac: "aa:bb:cc:00:00:01", name: "Lounge TV", ip: "192.168.30.11" }, { mac: "AA:BB:CC:00:00:02", name: "Laptop", ip: "192.168.30.12" }];
+  const e = rows(src({ countryLimit: true, countryLimits: [{ kind: "device", key: "AA:BB:CC:00:00:01", name: "Lounge TV", bytes: 3e6 }, { kind: "tag", key: "iot", name: "iot", bytes: 8e3 }, { kind: "country", key: "CN", name: "China (CN)", bytes: 20e6 }],
+    countryLabels: { CN: "China (CN)", RU: "Russia (RU)" } }), hosts);
+  assert.match(e.fwCtyRuleDevice.innerHTML, /value="AA:BB:CC:00:00:01">[^<]*Lounge TV[^<]* \u00b7 limit 3 MB</);
+  assert.match(e.fwCtyRuleDevice.innerHTML, /value="AA:BB:CC:00:00:02">Laptop/);
+  assert.doesNotMatch(e.fwCtyRuleDevice.innerHTML, /AA:BB:CC:00:00:02">[^<]*limit/);                 // no limit, no mark
+  assert.match(e.fwCtyRuleTag.innerHTML, /value="iot">iot \u00b7 limit 8 kB</);
+  assert.match(e.fwCtyRuleTag.innerHTML, /value="kids">kids</);
+  assert.match(e.fwCtyRuleCountry.innerHTML, /value="CN">China \(CN\) \u00b7 limit 20 MB</);
+  assert.match(e.fwCtyRuleCountry.innerHTML, /value="RU">Russia \(RU\)</);
+  assert.equal(e.fwCtyRuleCountryAdd.disabled, false);
+});
+
+test("a country in the limit list is named, and a code with no name is shown as it is", () => {
+  const e = rows(src({ countryLimit: true, countryList: ["CN", "ZZ"], countryLabels: { CN: "China (CN)", ZZ: "ZZ" } }));
+  assert.match(e.fwCtyRuleCountry.innerHTML, /value="CN">China \(CN\)</);
+  assert.match(e.fwCtyRuleCountry.innerHTML, /value="ZZ">ZZ</);
   assert.match(rows(src({ countryList: [] })).fwCtyRuleCountry.innerHTML, /No countries yet/);
+  assert.equal(rows(src({ countryList: [] })).fwCtyRuleCountryAdd.disabled, true);
+});
+
+test("a limit for a country is a chip with the country's name", () => {
+  const e = rows(src({ countryLimit: true, countryLimits: [{ kind: "country", key: "CN", name: "China (CN)", bytes: 20e6 }] }));
+  assert.match(e.fwCtyRules.innerHTML, /data-act="edit" data-kind="country" data-key="CN"[^>]*aria-label="Change the 20 MB limit for China \(CN\)">China \(CN\) \u00b7 20 MB</);
+  assert.match(e.fwCtyRules.innerHTML, /data-act="remove" data-kind="country" data-key="CN"[^>]*aria-label="Remove the 20 MB limit for China \(CN\)">\u00d7</);
 });
 
 test("a name in a limit chip is escaped, and with no limits it says every device has the one above", () => {
-  const e = rows(src({ countryLimits: [{ kind: "device", key: "AA:BB:CC:00:00:01", name: "<img src=x onerror=alert(1)>", mb: 3 }] }));
+  const e = rows(src({ countryLimits: [{ kind: "device", key: "AA:BB:CC:00:00:01", name: "<img src=x onerror=alert(1)>", bytes: 3e6 }] }));
   assert.doesNotMatch(e.fwCtyRules.innerHTML, /<img/);
-  assert.match(rows(src({ tags: [] })).fwCtyRules.innerHTML, /No lower limits: every device has the one above\./);
+  assert.match(rows(src({ tags: [] })).fwCtyRules.innerHTML, /No other limits: every device has the one above\./);
   const none = rows(src({ tags: [] }), []);
   assert.equal(none.fwCtyRuleDevAdd.disabled, true);
   assert.equal(none.fwCtyRuleTagAdd.disabled, true);
   assert.match(none.fwCtyRuleTag.innerHTML, /No tags yet/);
+  assert.match(none.fwCtyRuleDevice.innerHTML, /No devices yet/);
 });
 
-test("the limit box is not overwritten while you type in it", () => {
+test("the limit boxes are not overwritten while you type in them", () => {
   const els = new Proxy({}, { get(t, id) { return t[id] ??= { id, hidden: false, textContent: "", value: "", innerHTML: "", disabled: false, title: "", querySelectorAll: () => [] }; } });
-  const ctx = vm.createContext({ $: id => els[id], document: { activeElement: els.fwCtyLimitMb }, esc, setToggleState() {}, dispName: h => h.name, hosts: [] });
-  vm.runInContext(take(settings, "function fwCtyLabel(") + ";" + take(settings, "function renderFwCountryLimits(") + ";globalThis.go = renderFwCountryLimits;", ctx);
-  els.fwCtyLimitMb.value = "12";
-  ctx.go(src({ countryLimitMb: 100 }), true, ["CN"], "");
-  assert.equal(els.fwCtyLimitMb.value, "12");
+  const ctx = vm.createContext({ $: id => els[id], document: { activeElement: els.fwCtyLimitAmount }, esc, setToggleState() {}, dispName: h => h.name, hosts: [] });
+  vm.runInContext(take(settings, "function fwCtyLabel(") + ";" + take(settings, "function fwLimitSplit(") + ";" + limitHelpers + ";" + take(settings, "function renderFwCountryLimits(") + ";globalThis.go = renderFwCountryLimits;", ctx);
+  els.fwCtyLimitAmount.value = "12"; els.fwCtyLimitUnit.value = "kB";
+  ctx.go(src({ countryLimitBytes: 100e6 }), true, ["CN"], "");
+  assert.deepEqual([els.fwCtyLimitAmount.value, els.fwCtyLimitUnit.value], ["12", "kB"]);
+  ctx.document.activeElement = els.fwCtyLimitUnit;                                   // choosing a unit counts as typing too
+  ctx.go(src({ countryLimitBytes: 100e6 }), true, ["CN"], "");
+  assert.deepEqual([els.fwCtyLimitAmount.value, els.fwCtyLimitUnit.value], ["12", "kB"]);
 });
 
-test("each upload control posts its own setting, and a limit that isn't a whole number of megabytes is refused before it is sent", () => {
+test("a device you are choosing for a limit stays chosen when the page redraws", () => {
+  const els = new Proxy({}, { get(t, id) { return t[id] ??= { id, hidden: false, textContent: "", value: "", innerHTML: "", disabled: false, title: "", querySelectorAll: () => [], options: [] }; } });
+  const ctx = vm.createContext({ $: id => els[id], document: { activeElement: null }, esc, setToggleState() {}, dispName: h => h.name, hosts: [{ mac: "AA:BB:CC:00:00:01", name: "Lounge TV" }, { mac: "AA:BB:CC:00:00:02", name: "Laptop" }] });
+  vm.runInContext(take(settings, "function fwCtyLabel(") + ";" + take(settings, "function fwLimitSplit(") + ";" + limitHelpers + ";" + take(settings, "function renderFwCountryLimits(") + ";globalThis.go = renderFwCountryLimits;", ctx);
+  els.fwCtyRuleDevice.value = "AA:BB:CC:00:00:02";
+  // a real select reports its options; the stand-in does the same once its html is set
+  Object.defineProperty(els.fwCtyRuleDevice, "innerHTML", { get() { return this._h || ""; }, set(h) { this._h = h; this.options = [...h.matchAll(/value="([^"]*)"/g)].map(m => ({ value: m[1] })); } });
+  ctx.go(src({ countryLimit: true }), true, ["CN"], "");
+  assert.equal(els.fwCtyRuleDevice.value, "AA:BB:CC:00:00:02");
+});
+
+test("pressing a limit's name puts it in the boxes above to change", () => {
+  const els = new Proxy({}, { get(t, id) { return t[id] ??= { id, value: "", focus() { this.focused = true; } }; } });
+  const said = [];
+  const ctx = vm.createContext({ $: id => els[id], toast: m => said.push(m) });
+  vm.runInContext(take(settings, "function fwLimitSplit(") + ";" + take(settings, "function fwCtyLoadRule(") + ";globalThis.load = fwCtyLoadRule;", ctx);
+  ctx.load({ kind: "country", key: "CN", name: "China (CN)", bytes: 20e6 });
+  assert.deepEqual([els.fwCtyRuleCountry.value, els.fwCtyRuleCountryAmount.value, els.fwCtyRuleCountryUnit.value, els.fwCtyRuleCountryAmount.focused], ["CN", 20, "MB", true]);
+  assert.match(said.at(-1), /Change the limit for China \(CN\), then press Limit country/);
+  ctx.load({ kind: "tag", key: "iot", name: "iot", bytes: 8e3 });
+  assert.deepEqual([els.fwCtyRuleTag.value, els.fwCtyRuleAmount.value, els.fwCtyRuleUnit.value], ["iot", 8, "kB"]);
+  ctx.load({ kind: "device", key: "AA:BB:CC:00:00:01", name: "Lounge TV", bytes: 2e9 });
+  assert.deepEqual([els.fwCtyRuleDevice.value, els.fwCtyRuleAmount.value, els.fwCtyRuleUnit.value], ["AA:BB:CC:00:00:01", 2, "GB"]);
+  assert.match(said.at(-1), /press Limit device/);
+});
+
+test("each upload control posts its own setting in bytes, and a limit outside 1 kB to 100 GB or not whole is refused before it is sent", () => {
   assert.match(settings, /\{ id: "firewalla", countryLimit: on \}/);
   assert.match(settings, /\{ id: "firewalla", countryUsual: on \}/);
-  assert.match(settings, /\{ id: "firewalla", countryLimitMb: mb \}/);
-  assert.match(settings, /countryLimits: \[\.\.\.rules, \{ kind, key, mb \}\]/);
-  assert.match(settings, /fwCtyRuleAdd\("country", \$\("fwCtyRuleCountry"\)\.value, "fwCtyRuleCountryMb"\)/);
-  assert.match(settings, /\$\("fwCtyLimitMb"\)\.onkeydown = e => \{ if \(e\.key === "Enter"\)/);
-  const check = take(settings, "const fwCtyMb = (id) =>");
-  const ctx = vm.createContext({ toast: m => { ctx.said = m; }, $: id => ({ value: ctx.typed, focus() {} }) });
-  vm.runInContext(check + ";globalThis.mb = fwCtyMb;", ctx);
-  for (const [typed, want] of [["25", 25], [" 7 ", 7], ["100000", 100000], ["", null], ["0", null], ["100001", null], ["2.5", null], ["abc", null], ["-3", null]]) {
-    ctx.typed = typed; ctx.said = "";
-    assert.equal(ctx.mb("x"), want, JSON.stringify(typed));
-    if (want === null) assert.match(ctx.said, /whole number of megabytes, from 1 to 100,000/);
+  assert.match(settings, /\{ id: "firewalla", countryLimitBytes: bytes \}/);
+  assert.match(settings, /countryLimits: \[\.\.\.rules, \{ kind, key, bytes \}\]/);
+  assert.match(settings, /\.filter\(r => !\(r\.kind === kind && r\.key\.toLowerCase\(\) === key\.toLowerCase\(\)\)\)/);   // setting a limit again replaces the old one, it doesn't pile up
+  assert.match(settings, /fwCtyRuleAdd\("country", \$\("fwCtyRuleCountry"\)\.value, "fwCtyRuleCountryAmount", "fwCtyRuleCountryUnit"\)/);
+  assert.match(settings, /\$\("fwCtyLimitAmount"\)\.onkeydown = e => \{ if \(e\.key === "Enter"\)/);
+  assert.doesNotMatch(settings, /countryLimitMb|\bmb: r\.mb/);                      // nothing still sends the old whole-megabyte shape
+  const boxes = {};
+  const ctx = vm.createContext({ toast: m => { ctx.said = m; }, $: id => (boxes[id] ??= { value: "", focus() {} }), fwCtySource: () => ({}) });
+  vm.runInContext(limitHelpers + ";" + take(settings, "function fwCtyBytes(") + ";globalThis.bytes = fwCtyBytes;", ctx);
+  for (const [typed, unit, want] of [["25", "MB", 25e6], [" 7 ", "kB", 7e3], ["100", "GB", 100e9], ["1", "kB", 1e3], ["999", "kB", 999e3], ["1000", "kB", 1e6],
+    ["101", "GB", null], ["100001", "MB", null], ["", "MB", null], ["0", "kB", null], ["2.5", "MB", null], ["abc", "MB", null], ["-3", "MB", null]]) {
+    boxes.a = { value: typed, focus() {} }; boxes.u = { value: unit, focus() {} }; ctx.said = "";
+    assert.equal(ctx.bytes("a", "u"), want, JSON.stringify([typed, unit]));
+    if (want === null) assert.match(ctx.said, /whole number and choose kB, MB or GB: a limit is from 1 kB to 100 GB/);
   }
+});
+
+test("the rules list sends the edit and remove presses to the right action", () => {
+  assert.match(settings, /if \(b\.dataset\.act === "edit"\) \{ if \(rule\) fwCtyLoadRule\(rule\); return; \}/);
+  assert.match(settings, /all\.filter\(r => r !== rule\)\.map\(r => \(\{ kind: r\.kind, key: r\.key, bytes: r\.bytes \}\)\)/);
 });
 
 // ---- the CSV download

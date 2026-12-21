@@ -11,7 +11,9 @@ public sealed partial class NetworkGear
 {
     /// <summary>A megabyte as every figure in BAMF counts it: a million bytes.</summary>
     public const long MegaByte = 1_000_000;
-    public const int DefaultLimitMb = 100, MostLimitMb = 100_000, MostLimitRules = 100;
+    /// <summary>A limit is kept in bytes: from 1 kB (for a device that sends almost nothing) to 100 GB, 100 MB unless set.</summary>
+    public const long DefaultLimitBytes = 100_000_000, LeastLimitBytes = 1_000, MostLimitBytes = 100_000_000_000;
+    public const int MostLimitRules = 100;
 
     // "Usual" is the highest day for that device and country in the last UsualDays; more than UsualTimes of that, and at least UsualFloor, is news.
     // Nothing is said until BAMF has been keeping the totals for UsualQuietDays, so there is something to compare with.
@@ -19,27 +21,43 @@ public sealed partial class NetworkGear
     public const long UsualFloor = MegaByte;
 
     /// <summary>A limit for one device (Key is its MAC), every device carrying a tag (Key is the tag), or everything sent to one country (Key is its code).</summary>
-    public sealed record CountryLimitRule(string Kind, string Key, int Mb);
+    public sealed record CountryLimitRule(string Kind, string Key, long Bytes);
 
+    // Before 2.65.0 limits were whole megabytes (CountryLimitMb, and CountryLimits with an "Mb" in each rule). They are still read when the new
+    // keys have never been written, as that many million bytes, and are never changed, so going back to an older BAMF finds what it left.
     private static string LimitKey(string source) => source + "CountryLimit";
+    private static string LimitBytesKey(string source) => source + "CountryLimitBytes";
     private static string LimitMbKey(string source) => source + "CountryLimitMb";
-    private static string LimitRulesKey(string source) => source + "CountryLimits";
+    private static string LimitRulesKey(string source) => source + "CountryLimitsBytes";
+    private static string OldLimitRulesKey(string source) => source + "CountryLimits";
     private static string UsualKey(string source) => source + "CountryUsual";
 
     public bool CountryLimitOn(string source) => _store.GetSetting(LimitKey(source)) == "true";
     public bool CountryUsualOn(string source) => _store.GetSetting(UsualKey(source)) == "true";
 
-    /// <summary>The limit that applies to everything without a lower one of its own, in megabytes.</summary>
-    public int CountryLimitMb(string source) =>
-        int.TryParse(_store.GetSetting(LimitMbKey(source)), out var mb) && mb >= 1 && mb <= MostLimitMb ? mb : DefaultLimitMb;
+    private static bool InRange(long bytes) => bytes >= LeastLimitBytes && bytes <= MostLimitBytes;
+
+    /// <summary>The limit that applies to everything without a different one of its own, in bytes.</summary>
+    public long CountryLimitBytes(string source)
+    {
+        if (long.TryParse(_store.GetSetting(LimitBytesKey(source)), out var bytes) && InRange(bytes)) return bytes;
+        if (long.TryParse(_store.GetSetting(LimitMbKey(source)), out var mb) && InRange(mb * MegaByte)) return mb * MegaByte;
+        return DefaultLimitBytes;
+    }
+
+    /// <summary>How a rule is stored: in bytes now, in whole megabytes before 2.65.0 (either may be there; bytes win).</summary>
+    private sealed record StoredRule(string? Kind, string? Key, long? Bytes, int? Mb);
 
     public List<CountryLimitRule> CountryLimitRules(string source)
     {
         try
         {
-            var raw = _store.GetSetting(LimitRulesKey(source));
+            // Once the new list has been written, even an empty one, it is the list: an old rule you took away doesn't come back.
+            var raw = _store.GetSetting(LimitRulesKey(source)) ?? _store.GetSetting(OldLimitRulesKey(source));
             if (string.IsNullOrWhiteSpace(raw)) return new();
-            return (JsonSerializer.Deserialize<List<CountryLimitRule>>(raw) ?? new()).Where(r => r.Mb >= 1 && r.Mb <= MostLimitMb && r.Key != "" && r.Kind is "device" or "tag" or "country").ToList();
+            return (JsonSerializer.Deserialize<List<StoredRule>>(raw) ?? new())
+                .Select(r => new CountryLimitRule((r.Kind ?? "").ToLowerInvariant(), r.Key ?? "", r.Bytes ?? (r.Mb is { } m ? m * MegaByte : 0)))
+                .Where(r => InRange(r.Bytes) && r.Key != "" && r.Kind is "device" or "tag" or "country").ToList();
         }
         catch (JsonException) { return new(); }
     }
@@ -47,18 +65,20 @@ public sealed partial class NetworkGear
     public void SetCountryLimitRules(string source, IEnumerable<CountryLimitRule> rules) =>
         _store.SetSetting(LimitRulesKey(source), JsonSerializer.Serialize(rules.ToList()));
 
+    public void SetCountryLimitBytes(string source, long bytes) => _store.SetSetting(LimitBytesKey(source), bytes.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
     /// <summary>
     /// The limit for one device sending to one country, in bytes: the device's own, else the lowest of those for the tags it carries (the safer
     /// reading when two disagree), else the one for that country, else the one for everything.
     /// </summary>
-    internal static long LimitBytesFor(string mac, IReadOnlyCollection<string> tags, IReadOnlyCollection<CountryLimitRule> rules, int globalMb, string region = "")
+    internal static long LimitBytesFor(string mac, IReadOnlyCollection<string> tags, IReadOnlyCollection<CountryLimitRule> rules, long globalBytes, string region = "")
     {
         var own = rules.FirstOrDefault(r => r.Kind == "device" && string.Equals(r.Key, mac, StringComparison.OrdinalIgnoreCase));
-        if (own is not null) return own.Mb * MegaByte;
-        var byTag = rules.Where(r => r.Kind == "tag" && tags.Any(t => string.Equals(t, r.Key, StringComparison.OrdinalIgnoreCase))).Select(r => r.Mb).ToList();
-        if (byTag.Count > 0) return byTag.Min() * MegaByte;
+        if (own is not null) return own.Bytes;
+        var byTag = rules.Where(r => r.Kind == "tag" && tags.Any(t => string.Equals(t, r.Key, StringComparison.OrdinalIgnoreCase))).Select(r => r.Bytes).ToList();
+        if (byTag.Count > 0) return byTag.Min();
         var country = region == "" ? null : rules.FirstOrDefault(r => r.Kind == "country" && string.Equals(r.Key, region, StringComparison.OrdinalIgnoreCase));
-        return (country?.Mb ?? globalMb) * MegaByte;
+        return country?.Bytes ?? globalBytes;
     }
 
     private sealed record UploadHit(HostStore.CountryDay Row, string Detail);
@@ -81,11 +101,11 @@ public sealed partial class NetworkGear
         if (limitOn)
         {
             var rules = CountryLimitRules(src.Id);
-            var globalMb = CountryLimitMb(src.Id);
+            var globalBytes = CountryLimitBytes(src.Id);
             var tagsByMac = TagsByMac();
             foreach (var d in rowsToday.Where(d => !d.AlertedLimit))
             {
-                var limit = LimitBytesFor(d.Mac, tagsByMac.GetValueOrDefault(d.Mac) ?? new List<string>(), rules, globalMb, d.Region);
+                var limit = LimitBytesFor(d.Mac, tagsByMac.GetValueOrDefault(d.Mac) ?? new List<string>(), rules, globalBytes, d.Region);
                 if (d.Up >= limit) over.Add(new UploadHit(d, $"has sent {CountryNames.Bytes(d.Up)} to {CountryNames.Label(d.Region)} so far today, at or over its limit of {CountryNames.Bytes(limit)}."));
             }
         }

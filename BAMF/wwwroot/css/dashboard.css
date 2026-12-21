@@ -329,6 +329,12 @@
   }
   .chip-btn:hover { color: var(--text); border-color: var(--focus); }
   .chip-btn.active { background: var(--panel-2); color: var(--text); border-color: var(--focus); }
+  /* A limit on the settings page: its name (press to change it) and its cross (to take it away), one pill. */
+  .chip-pair { display: inline-flex; margin: 0 4px 4px 0; }
+  .chip-pair .chip-btn { margin: 0; }
+  .chip-pair .chip-btn:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+  .chip-pair .chip-btn:last-child { border-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; padding-left: 8px; padding-right: 8px; }
+  .set-row.set-stack .set-field .modal-input.fw-unit { flex: 0 0 auto; width: auto; min-width: 72px; }
   .chip-btn .chip-cnt { color: var(--text-dim); font-size: 11px; }
   .chip-btn.active .chip-cnt { color: var(--focus); }
   .chip-btn.none { font-style: italic; }
