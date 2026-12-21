@@ -467,6 +467,10 @@
   .dest-row .nm small { display: block; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; }
   .dest-row .amt { white-space: nowrap; color: var(--text-dim); }
   .dest-blocked { color: var(--warn-ink, var(--led-warn)); font-weight: 600; white-space: nowrap; }
+  .dest-switch { display: flex; gap: 8px; margin: 8px 0 4px; }
+  .dest-switch .toggle[aria-pressed="true"] { color: var(--text); border-color: var(--focus); background: var(--panel-2); font-weight: 500; }
+  .dest-head { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; color: var(--text-dim); border-bottom: 1px solid var(--line); }
+  .dest-download { margin: 8px 0 0; }
   .toggle.del:hover { color: var(--danger); border-color: var(--danger); }
   .watch-star {
     background: none; border: none; cursor: pointer; padding: 4px 6px; min-height: 32px;

@@ -69,7 +69,9 @@ function card(d, fetchStub = async () => { throw new Error("no fetch expected");
   } });
   const ranges = [1, 7, 30].map(n => ({ dataset: { days: String(n) }, pressed: null, setAttribute(k, v) { this.pressed = v; } }));
   const ctx = vm.createContext({ $: id => els[id], esc, fmtAgo: () => "2 minutes ago", jumpToHost: () => {}, fwCountriesCache: d, fetch: tracked, Date,
-    document: { createElement: () => ({ style: {}, className: "", innerHTML: "" }) } });
+    // A drawn block keeps its own focusable buttons, and the page's blocks are the ones the card last drew, as in a real page.
+    document: { createElement: () => ({ style: {}, dataset: {}, className: "", innerHTML: "", _f: {}, querySelector(sel) { return this._f[sel] ??= { sel, focused: false, focus() { this.focused = true; } }; } }),
+      querySelectorAll: () => els.fwCountriesBody.children.filter(e => e.className === "fwt-dest") } });
   vm.runInContext(fmtBytesLine + ";\n" + destCode + ";\n" + take(activity, "function renderFwCountriesCard(") + ";\n" + take(activity, "function fwCountriesExportLink(") + ";globalThis.go = renderFwCountriesCard;", ctx);
   ctx.go();
   // Done when every fetch has answered and what followed it (reading the answer, drawing the card) has run.
@@ -388,7 +390,7 @@ test("the link follows the range the buttons are on, and is offered only when th
 const dest = (extra = {}) => ({ mac: "AA:BB:CC:00:00:01", region: "CN", country: "China (CN)", days: 1, from: "2026-12-19", scanned: 40, matched: 40, truncated: false, up: 9_155, down: 1_105, connections: 11, blocked: 4, count: 2,
   rows: [{ host: "cdn.example.cn", ip: "8.149.241.96", port: 443, protocol: "tcp", up: 9_000, down: 1_000, connections: 2, blocked: 0 }, { host: "ntp.example.cn", ip: "203.107.6.88", port: 123, protocol: "udp", up: 155, down: 105, connections: 9, blocked: 4 }], ...extra });
 const answer = (body, ok = true) => async () => ({ ok, json: async () => body });
-const click = (el, act = "toggle") => el.onclick({ target: { closest: () => ({ dataset: { act } }) } });
+const click = (el, act = "toggle", view = "") => el.onclick({ target: { closest: () => ({ dataset: { act, view } }) } });
 const settle = () => new Promise(r => setImmediate(r));
 const destBlock = (c, i = 0) => c.els.fwCountriesBody.children.filter(e => e.className === "fwt-dest")[i];
 
@@ -548,4 +550,84 @@ test("a place's name is escaped, an address-only place shows the address, and th
 test("the styles for the list exist, and the flag isn't colour alone", () => {
   const css = readFileSync("BAMF/wwwroot/css/dashboard.css", "utf8");
   for (const sel of [".fwt-dest {", ".fwt-dest-body {", ".dest-row {", ".dest-row .nm {", ".dest-blocked {"]) assert.ok(css.includes(sel), sel);
+});
+
+// ---- the Places | Ports switch, and the downloads
+
+const portsFixture = (extra = {}) => dest({
+  portCount: 3,
+  ports: [
+    { protocol: "tcp", port: 443, name: "HTTPS", connections: 2, blocked: 0, up: 9000, down: 1000, connectionShare: 0.1818, byteShare: 0.9 },
+    { protocol: "udp", port: 123, name: "NTP", connections: 9, blocked: 4, up: 155, down: 105, connectionShare: 0.8182, byteShare: 0.0234 },
+    { protocol: "udp", port: 8123, name: "", connections: 1, blocked: 0, up: 5, down: 5, connectionShare: 0.004, byteShare: 0 },
+  ],
+  portsOther: null, ...extra });
+
+test("the switch is there once the server sends ports, starts on Places, and is left out for a server that doesn't", async () => {
+  const c = card(data(), answer(portsFixture()));
+  click(destBlock(c)); await c.done();
+  const out = destBlock(c).innerHTML;
+  assert.match(out, /<div class="dest-switch" role="group" aria-label="Show this traffic by">/);
+  assert.match(out, /data-view="places" aria-pressed="true">Places<\/button>/);
+  assert.match(out, /data-view="ports" aria-pressed="false">Ports<\/button>/);
+  assert.match(out, /<span class="nm" title="cdn\.example\.cn">/);                 // the places are what shows first
+  const old = card(data(), answer(dest()));
+  click(destBlock(old)); await old.done();
+  assert.doesNotMatch(destBlock(old).innerHTML, /dest-switch/);
+});
+
+test("pressing Ports lists each port with its name and both shares, without asking Firewalla again, and puts the keyboard back on the button", async () => {
+  let n = 0;
+  const c = card(data(), async () => { n++; return { ok: true, json: async () => portsFixture() }; });
+  click(destBlock(c)); await c.done();
+  click(destBlock(c), "view", "ports");
+  assert.equal(n, 1);
+  const out = destBlock(c).innerHTML;
+  assert.match(out, /data-view="places" aria-pressed="false">Places/);
+  assert.match(out, /data-view="ports" aria-pressed="true">Ports/);
+  assert.match(out, /Shares are of the connections, and of the bytes sent and received\./);
+  assert.match(out, /<div class="dest-head" aria-hidden="true"><span>Port<\/span><span>connections \u00b7 traffic<\/span><\/div>/);
+  assert.match(out, /<span class="nm" title="TCP 443">TCP 443<small>HTTPS \u00b7 2 connections \u00b7 10 kB<\/small><\/span><span class="amt" title="18% of the connections, 90% of the traffic">18% \u00b7 90%<\/span>/);
+  assert.match(out, /<span class="nm" title="UDP 123">UDP 123<small>NTP \u00b7 9 connections \u00b7 260 B<\/small><\/span><span class="amt"[^>]*>82% \u00b7 2%<\/span><span class="dest-blocked">4 of 9 blocked<\/span>/);
+  assert.doesNotMatch(out, /cdn\.example\.cn/);                                     // the places are gone while the ports show
+  assert.equal(destBlock(c).querySelector('[data-view="ports"]').focused, true);
+  click(destBlock(c), "view", "places");                                                // and back
+  assert.match(destBlock(c).innerHTML, /<span class="nm" title="cdn\.example\.cn">/);
+  assert.equal(destBlock(c).querySelector('[data-view="places"]').focused, true);
+  assert.equal(n, 1);
+});
+
+test("a share that is there but tiny reads <1%, none reads 0%, and a port with no name shows just its number", async () => {
+  const c = card(data(), answer(portsFixture()));
+  click(destBlock(c)); await c.done();
+  click(destBlock(c), "view", "ports");
+  const out = destBlock(c).innerHTML;
+  assert.match(out, /<span class="nm" title="UDP 8123">UDP 8123<small>1 connection \u00b7 10 B<\/small><\/span><span class="amt"[^>]*>&lt;1% \u00b7 0%<\/span>/);
+});
+
+test("the ports past the first few fold into one row, and a flow with no port is called that", async () => {
+  const c = card(data(), answer(portsFixture({
+    ports: [{ protocol: "icmp", port: 0, name: "", connections: 3, blocked: 0, up: 0, down: 0, connectionShare: 0.3, byteShare: 0 }],
+    portsOther: { ports: 7, connections: 7, blocked: 2, up: 100, down: 50, connectionShare: 0.7, byteShare: 1 } })));
+  click(destBlock(c)); await c.done();
+  click(destBlock(c), "view", "ports");
+  const out = destBlock(c).innerHTML;
+  assert.match(out, /<span class="nm" title="ICMP">ICMP<small>3 connections \u00b7 0 B<\/small>/);
+  assert.match(out, /<span class="nm" title="7 other ports">7 other ports<small>7 connections \u00b7 150 B<\/small><\/span><span class="amt"[^>]*>70% \u00b7 100%<\/span><span class="dest-blocked">2 of 7 blocked<\/span>/);
+});
+
+test("the download is for what is showing, for the span the card is on, and says when the read was cut off", async () => {
+  const c = card(data({ days: 30, daysKept: 30 }), answer(portsFixture({ days: 30 })));
+  click(destBlock(c)); await c.done();
+  assert.match(destBlock(c).innerHTML, /<a class="toggle" href="\/api\/firewalls\/countries\/destinations\/export\?mac=AA%3ABB%3ACC%3A00%3A00%3A01&region=CN&days=30&view=places" download>Download the places as CSV<\/a>/);
+  click(destBlock(c), "view", "ports");
+  assert.match(destBlock(c).innerHTML, /&days=30&view=ports" download>Download the ports as CSV<\/a>/);
+  const cut = card(data(), answer(portsFixture({ truncated: true, scanned: 3000 })));
+  click(destBlock(cut)); await cut.done();
+  assert.match(destBlock(cut).innerHTML, />Download the places as CSV \(newest 3,000 flows\)<\/a>/);
+});
+
+test("the styles for the switch, the header and the download are there", () => {
+  const css = readFileSync("BAMF/wwwroot/css/dashboard.css", "utf8");
+  for (const sel of [".dest-switch {", ".dest-switch .toggle[aria-pressed=\"true\"] {", ".dest-head {", ".dest-download {"]) assert.ok(css.includes(sel), sel);
 });
