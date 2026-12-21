@@ -5018,10 +5018,19 @@ to a watched country. Each is sent once for a device, a country and a day, names
 sent so far that day, and is kept with the device like the first-contact one. A read that finds several makes
 one alert that lists them, and devices you left out never raise either.
 
-**Alert on a large upload** compares a device's upload for the day with a limit in megabytes: 100 MB unless
-you change it, with different limits for a single device, for every device with a tag (a few MB suits a
-smart-home hub that sends almost nothing), or for one country (20 MB to China, say). A device's own limit
-wins; otherwise the lowest limit among its tags; otherwise the country's; otherwise the one for everything. **Alert on more than usual** fires when a device has sent a country more than three times its
+**Alert on a large upload** compares a device's upload for the day with a limit: 100 MB unless you change
+it, with different limits for a single device, for every device with a tag (a few kB or MB suits a
+smart-home hub that sends almost nothing), or for one country (20 MB to China, say). A limit is a whole number
+of kB, MB or GB, from 1 kB to 100 GB. A device's own limit wins; otherwise the lowest limit among its tags;
+otherwise the country's; otherwise the one for everything. Every device, tag and country stays in its list
+with its limit beside it, so to change one you press its name in the list of limits (it moves into the boxes
+above), change it, and press the same button again; the cross takes a limit away. The countries are named
+("China (CN)") wherever you pick one. Limits saved before 2.65.0 were whole megabytes and are kept as that many
+million bytes, so a saved "100 MB" is now 100,000,000 bytes (it was 104,857,600 before, so about 5% lower). In the API a limit is
+`bytes` (`countryLimitBytes` for the one for everything); the old whole-megabyte `mb` and `countryLimitMb` are
+still accepted, and still answered, rounded.
+
+**Alert on more than usual** fires when a device has sent a country more than three times its
 biggest day of the past fourteen, and at least 1 MB. It stays quiet for the first seven days of totals while
 there is something to learn from, and for a device with no recent days to compare with (a first contact is the
 other alert's business). A device that trips both is one alert, the upload one. Both use the daily totals

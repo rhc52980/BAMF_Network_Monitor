@@ -119,11 +119,15 @@ internal static class FirewallEndpoints
                     countryList = firewalla.CountryList,
                     countryFirst = gear.CountryFirstOn(firewalla.Id),
                     countryLimit = gear.CountryLimitOn(firewalla.Id),
-                    countryLimitMb = gear.CountryLimitMb(firewalla.Id),
-                    countryLimitDefault = NetworkGear.DefaultLimitMb,
+                    countryLimitBytes = gear.CountryLimitBytes(firewalla.Id),
+                    countryLimitMb = (int)Math.Round(gear.CountryLimitBytes(firewalla.Id) / (double)NetworkGear.MegaByte),    // before 2.65.0 this was the field; read-only now
+                    countryLimitDefaultBytes = NetworkGear.DefaultLimitBytes,
+                    countryLimitLeast = NetworkGear.LeastLimitBytes,
+                    countryLimitMost = NetworkGear.MostLimitBytes,
+                    countryLabels = firewalla.CountryList.ToDictionary(c => c, CountryNames.Label),
                     countryLimits = gear.CountryLimitRules(firewalla.Id).Select(r => new
                     {
-                        kind = r.Kind, key = r.Key, mb = r.Mb,
+                        kind = r.Kind, key = r.Key, bytes = r.Bytes, mb = (int)Math.Round(r.Bytes / (double)NetworkGear.MegaByte),
                         name = r.Kind == "device" && hostsByMac.TryGetValue(r.Key.ToUpperInvariant(), out var lh) ? HostLabel(lh, routerNames) : r.Kind == "country" ? CountryNames.Label(r.Key) : r.Key,
                     }).ToList(),
                     countryUsual = gear.CountryUsualOn(firewalla.Id),
@@ -249,7 +253,7 @@ internal static class FirewallEndpoints
                 foreach (var key in new[] { "firewallaUrl", "firewallaToken", "firewallaMinutes", "gearThreatMark:firewalla" }) store.SetSetting(key, "");
                 store.SetSetting("firewallaOn", "false"); store.SetSetting("firewallaAlarms", "false"); store.SetSetting("firewallaNames", "false"); store.SetSetting("firewallaTotals", "false"); store.SetSetting("firewallaTotalsHistory", "false");
                 gear.TakeBackNames(firewalla.Id); gear.TakeBackTotals(firewalla.Id); gear.TakeBackCountries(firewalla.Id);
-                foreach (var key in new[] { "firewallaCountryList", "firewallaCountryFirst", "firewallaCountryExcludedMacs", "firewallaCountryExcludedTags", "firewallaCountryLimit", "firewallaCountryLimitMb", "firewallaCountryLimits", "firewallaCountryUsual" }) store.SetSetting(key, "");
+                foreach (var key in new[] { "firewallaCountryList", "firewallaCountryFirst", "firewallaCountryExcludedMacs", "firewallaCountryExcludedTags", "firewallaCountryLimit", "firewallaCountryLimitMb", "firewallaCountryLimits", "firewallaCountryLimitBytes", "firewallaCountryLimitsBytes", "firewallaCountryUsual" }) store.SetSetting(key, "");
                 store.SetSetting("firewallaCountries", "false");
                 store.ClearTotalsHistory(firewalla.Id);                  // removing a firewall forgets what it said, days included
                 firewalla.Reset(); gear.ForgetSource(firewalla.Id);
@@ -335,10 +339,12 @@ internal static class FirewallEndpoints
             if (body.CountryFirst is { } first) store.SetSetting("firewallaCountryFirst", first ? "true" : "false");
             if (body.CountryLimit is { } limitOn) store.SetSetting("firewallaCountryLimit", limitOn ? "true" : "false");
             if (body.CountryUsual is { } usualOn) store.SetSetting("firewallaCountryUsual", usualOn ? "true" : "false");
-            if (body.CountryLimitMb is { } limitMb)
+            // The limit for everything: in bytes. A script written for 2.63 or 2.64 sends whole megabytes in countryLimitMb, and that still works.
+            if (body.CountryLimitBytes is not null || body.CountryLimitMb is not null)
             {
-                if (limitMb < 1 || limitMb > NetworkGear.MostLimitMb) return Results.BadRequest(new { error = $"The limit has to be between 1 and {NetworkGear.MostLimitMb:N0} MB." });
-                store.SetSetting("firewallaCountryLimitMb", limitMb.ToString());
+                var wanted = body.CountryLimitBytes ?? (long)body.CountryLimitMb! * NetworkGear.MegaByte;
+                if (wanted < NetworkGear.LeastLimitBytes || wanted > NetworkGear.MostLimitBytes) return Results.BadRequest(new { error = LimitRangeText });
+                gear.SetCountryLimitBytes(firewalla.Id, wanted);
             }
             if (body.CountryLimits is { } limitRules)
             {
@@ -347,7 +353,8 @@ internal static class FirewallEndpoints
                 {
                     var kind = (rule.Kind ?? "").Trim().ToLowerInvariant();
                     var key = (rule.Key ?? "").Trim();
-                    if (rule.Mb is not { } mb || mb < 1 || mb > NetworkGear.MostLimitMb) return Results.BadRequest(new { error = $"A limit has to be between 1 and {NetworkGear.MostLimitMb:N0} MB." });
+                    var bytes = rule.Bytes ?? (rule.Mb is { } megabytes ? megabytes * NetworkGear.MegaByte : (long?)null);
+                    if (bytes is not { } amount || amount < NetworkGear.LeastLimitBytes || amount > NetworkGear.MostLimitBytes) return Results.BadRequest(new { error = LimitRangeText });
                     if (kind == "device")
                     {
                         key = key.ToUpperInvariant();
@@ -365,7 +372,7 @@ internal static class FirewallEndpoints
                     }
                     else return Results.BadRequest(new { error = "A limit is for a device, a tag or a country." });
                     clean.RemoveAll(r => r.Kind == kind && string.Equals(r.Key, key, StringComparison.OrdinalIgnoreCase));   // the same device or tag twice: the last one counts
-                    clean.Add(new NetworkGear.CountryLimitRule(kind, key, mb));
+                    clean.Add(new NetworkGear.CountryLimitRule(kind, key, amount));
                 }
                 if (clean.Count > NetworkGear.MostLimitRules) return Results.BadRequest(new { error = $"Set at most {NetworkGear.MostLimitRules} different limits; a tag covers a group." });
                 gear.SetCountryLimitRules(firewalla.Id, clean);
@@ -424,6 +431,8 @@ internal static class FirewallEndpoints
     }
 
     private const int MostTotals = 25, MostExcluded = 100, MostDestinations = 25;
+
+    private const string LimitRangeText = "A limit has to be between 1 kB and 100 GB.";
 
     /// <summary>How many days BAMF has been keeping country totals, counting from the first row to today.</summary>
     private static int TrackedDays(string? firstDay, string today) =>
@@ -659,6 +668,6 @@ internal static class FirewallEndpoints
     }
 }
 
-internal sealed record FirewallRequest(string? Id, bool? On, string? Url, string? Token, int? Minutes, bool? Remove, bool? Alarms = null, string? Key = null, string? Secret = null, bool? Verify = null, bool? Names = null, bool? Totals = null, bool? TotalsHistory = null, bool? Countries = null, string[]? CountryList = null, bool? CountryFirst = null, string[]? ExcludeMacs = null, string[]? ExcludeTags = null, bool? CountryLimit = null, int? CountryLimitMb = null, FirewallLimitRule[]? CountryLimits = null, bool? CountryUsual = null);
-internal sealed record FirewallLimitRule(string? Kind, string? Key, int? Mb);
+internal sealed record FirewallRequest(string? Id, bool? On, string? Url, string? Token, int? Minutes, bool? Remove, bool? Alarms = null, string? Key = null, string? Secret = null, bool? Verify = null, bool? Names = null, bool? Totals = null, bool? TotalsHistory = null, bool? Countries = null, string[]? CountryList = null, bool? CountryFirst = null, string[]? ExcludeMacs = null, string[]? ExcludeTags = null, bool? CountryLimit = null, int? CountryLimitMb = null, FirewallLimitRule[]? CountryLimits = null, bool? CountryUsual = null, long? CountryLimitBytes = null);
+internal sealed record FirewallLimitRule(string? Kind, string? Key, int? Mb, long? Bytes = null);
 internal sealed record FirewallTestRequest(string? Id, string? Url, string? Token, string? Key = null, string? Secret = null, bool? Verify = null);
