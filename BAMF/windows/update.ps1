@@ -11,7 +11,7 @@
 #      repoint + desktop shortcut fixup), once
 #   4. Builds straight into the install folder
 #      - your appsettings.json is preserved (new defaults saved as appsettings.new.json)
-#      - your database is snapshotted to <install>\backups first (last 30 kept)
+#      - your database is snapshotted to <install>\backups first (last 5 kept; the nightly backups keep their own)
 #   5. Cleans up the temp source, restarts the service (creates it if missing)
 #
 # The only folder that exists afterwards is C:\BAMF. You never need to extract
@@ -302,8 +302,10 @@ try {
         $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
         Copy-Item $db (Join-Path $bakDir "bamf-$stamp.db") -Force
         Step "Database backed up to backups\bamf-$stamp.db"
+        # Only the newest few: these are for rolling an update back, and a full copy each adds up on a small disk.
+        $keepCopies = 5
         Get-ChildItem $bakDir -Filter "bamf-*.db" | Sort-Object LastWriteTime -Descending |
-            Select-Object -Skip 30 | Remove-Item -Force
+            Select-Object -Skip $keepCopies | Remove-Item -Force
     }
 
     # --- build straight into the app folder ---

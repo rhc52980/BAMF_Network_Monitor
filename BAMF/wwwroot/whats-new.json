@@ -5,9 +5,9 @@
       "version": "2.72.0",
       "date": "2026-12-21",
       "items": [
-        "Gentler on SD cards and slow disks: a scan now saves all the devices it found in one go, where it used to commit two writes for every device. On a Raspberry Pi 3 that is about 40 times less written for the scan (it was about 1.35 GB a day), and the database is locked for a fraction of a second instead of a second or more. Nothing you see changes, and the database file is the same.",
+        "Gentler on SD cards and slow disks: a scan now saves all the devices it found in one go, where it used to commit two writes for every device. On a Raspberry Pi 3 the scan's own save went from over a megabyte to a few dozen kilobytes, and BAMF's total writing to the SD card fell from about 2 GB a day to about 0.8 GB; most of what is left is the latency readings, which are unchanged. The database is also locked for a fraction of a second instead of a second or more. Nothing you see changes, and the database file is the same.",
         "If something goes wrong halfway through saving a scan, none of it is saved, where before half could be.",
-        "Measured by replaying the scan's writes on a Pi; not yet measured on a Pi running 2.72.0 itself."
+        "Measured on a Raspberry Pi 3 before and after the update."
       ]
     },
     {

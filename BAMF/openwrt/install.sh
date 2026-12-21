@@ -175,7 +175,9 @@ else
         B="$APP_DIR/backups/bamf-$(date +%Y%m%d-%H%M%S).db"
         cp "$APP_DIR/bamf.db" "$B"
         note "Database copied to $B"
-        ls -1t "$APP_DIR"/backups/bamf-*.db 2>/dev/null | tail -n +31 | xargs rm -f 2>/dev/null || true
+        # Only the newest few: these are for rolling an update back, and a full copy each adds up on a small disk.
+        KEEP_COPIES=5
+        ls -1t "$APP_DIR"/backups/bamf-*.db 2>/dev/null | tail -n +$((KEEP_COPIES + 1)) | xargs rm -f 2>/dev/null || true
     fi
     for item in "$SRC"/*; do
         name="$(basename "$item")"
