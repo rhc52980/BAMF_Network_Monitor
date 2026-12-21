@@ -31,7 +31,8 @@ The dashboard at `http://<server>:8840` polls `/api/hosts` every 10 seconds.
   VM, or LXC container, on x86-64 or on 64-bit ARM (a Raspberry Pi 4 or 5 running a 64-bit OS).
   There is a download for each (`linux-x64`, `linux-arm64`), the installer (`linux/install.sh`)
   builds for whichever it finds and refuses a 32-bit system before changing anything, and the
-  Docker image covers both.
+  Docker image covers both. Nothing else needs installing for the downloads to start: they run
+  without the ICU language library, which a minimal Debian often lacks.
 - **OpenWrt and Alpine** (they use the musl C library): a 64-bit ARM router or board, with the
   `linux-musl-arm64` download and the installer inside it. See [Install on OpenWrt](#install-on-openwrt).
 - .NET 10 SDK to build (https://dotnet.microsoft.com/download/dotnet/10.0)

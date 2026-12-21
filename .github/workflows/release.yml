@@ -100,11 +100,9 @@ jobs:
           # A Raspberry Pi 3/4/5 on a 64-bit OS, or any other 64-bit ARM board. Cross-built here: nothing needs an ARM machine.
           - rid: linux-arm64
             archive: tar.gz
-          # 64-bit ARM on musl instead of glibc: Alpine, and OpenWrt on a 64-bit ARM router. Those systems carry no ICU
-          # library, which .NET looks for at start-up unless told not to, so this build is made without it.
+          # 64-bit ARM on musl instead of glibc: Alpine, and OpenWrt on a 64-bit ARM router.
           - rid: linux-musl-arm64
             archive: tar.gz
-            extra: -p:InvariantGlobalization=true
 
     steps:
       - uses: actions/checkout@v7
@@ -129,7 +127,6 @@ jobs:
             -c Release \
             -r ${{ matrix.rid }} \
             -p:PublishSingleFile=true \
-            ${{ matrix.extra }} \
             --self-contained true \
             -o out
 

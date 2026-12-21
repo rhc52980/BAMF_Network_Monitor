@@ -83,6 +83,9 @@ step "Installing dependencies (libpcap, curl, ca-certificates)"
 apt-get update -qq
 apt-get install -y -qq libpcap0.8 curl ca-certificates >/dev/null
 
+# The SDK itself looks for the ICU library too, and a minimal Debian doesn't have it. BAMF needs none of what it is for.
+export DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
+
 # --- .NET SDK (distro-agnostic install, works on any Debian version) ---
 # BAMF builds with .NET 10. An install from before has only the .NET 8 SDK in
 # $DOTNET_DIR, so 10 is added beside it.

@@ -10,6 +10,12 @@
     <!-- Single source of truth for the app version. Surfaced in the startup
          log, /api/hosts, and the dashboard header. Bump on release. -->
     <Version>2.64.0</Version>
+
+    <!-- Run without the ICU language library. A minimal Debian (a Raspberry Pi OS Lite, a small container), Alpine and
+         OpenWrt don't have it, and without it .NET stops at start-up with "Couldn't find a valid ICU package". Nothing here
+         depends on culture data: no culture-sensitive comparisons, no unspecified ToLower/ToUpper, no Unicode
+         normalising, no international domain names. -->
+    <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
 
   <!-- Stamped into the assembly at build time. The version alone can't tell two
