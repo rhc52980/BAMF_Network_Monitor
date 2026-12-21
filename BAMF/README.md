@@ -5078,6 +5078,17 @@ million bytes, so a saved "100 MB" is now 100,000,000 bytes (it was 104,857,600 
 `bytes` (`countryLimitBytes` for the one for everything); the old whole-megabyte `mb` and `countryLimitMb` are
 still accepted, and still answered, rounded.
 
+**Alert on a large total** adds up what all devices together have sent a country in a day and alerts when
+that reaches a total: 1 GB unless you change it, from 1 kB to 1000 GB, in whole kB, MB or GB. It is for what the
+per-device limits miss, many devices each under their own limit. Each watched country is counted on its own, so
+the amount is a day's total to each country, not one sum over all of them; devices you left out are not counted.
+It is one security alert for the country and day that says how much was sent, names the five biggest senders and
+counts the rest, and it is about the network rather than one device, so it goes to every destination that takes
+alerts not about one device. If the devices that have already raised their own upload alert account for the whole
+total between them, those alerts have said it and this one stays quiet; it still fires if what the others send
+brings the rest over the amount later that day. Off by default. In the API it is `countryTotal` (the switch) and
+`countryTotalBytes`; `GET /api/firewalls` answers both, with `countryTotalDefaultBytes` and `countryTotalMost`.
+
 **Alert on more than usual** fires when a device has sent a country more than three times its
 biggest day of the past fourteen, and at least 1 MB. It stays quiet for the first seven days of totals while
 there is something to learn from, and for a device with no recent days to compare with (a first contact is the

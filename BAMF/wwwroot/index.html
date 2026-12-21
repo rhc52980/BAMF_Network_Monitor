@@ -1298,6 +1298,19 @@
             <span class="tag-pick" id="fwCtyRules" aria-live="polite"></span>
           </div>
           <label class="set-row">
+            <span class="set-label">Alert on a large total
+              <span class="set-hint">A security alert when all devices together have sent a watched country more than the total below in one day, naming the biggest senders. Each country is counted on its own, and devices you leave out aren't counted. If the devices that have already raised their own upload alert account for the whole total, those alerts say it and this one stays quiet. Once for each country and day. Off by default.</span>
+              <span class="set-hint" id="fwCtyTotalStatus"></span>
+            </span>
+            <span class="set-field"><button type="button" class="arp-toggle" id="fwCtyTotal" aria-label="Alert when all devices together send a watched country more than the total" aria-pressed="false"><span class="pill"></span><span class="tstate"></span></button></span>
+          </label>
+          <div class="set-row set-stack" id="fwCtyTotalRows">
+            <span class="set-label">Total for all devices
+              <span class="set-hint">What all devices together may send one country in a day: from 1 kB to 1000 GB, in whole kB, MB or GB. 1 GB unless you change it.</span>
+            </span>
+            <span class="set-field"><label for="fwCtyTotalAmount">Per country</label> <input class="modal-input" id="fwCtyTotalAmount" type="number" min="1" step="1" inputmode="numeric" size="8" aria-label="Total for all devices to one country, the amount a day"> <select class="modal-input fw-unit" id="fwCtyTotalUnit" aria-label="Unit of the total for all devices"><option value="kB">kB</option><option value="MB">MB</option><option value="GB" selected>GB</option></select> <button type="button" class="export-btn" id="fwCtyTotalSave">Save total</button></span>
+          </div>
+          <label class="set-row">
             <span class="set-label">Alert on more than usual
               <span class="set-hint">A security alert when a device has sent a watched country more than three times its biggest day over the past two weeks, and at least 1 MB. Quiet for the first week while BAMF learns what is usual, and for a device with no recent days to compare with. Off by default.</span>
               <span class="set-hint" id="fwCtyUsualStatus"></span>

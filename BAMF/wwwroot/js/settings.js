@@ -3179,6 +3179,13 @@ function renderFwCountryLimits(src, on, list, why) {
   setToggleState($("fwCtyLimit"), !!src.countryLimit);
   $("fwCtyLimitStatus").textContent = !src.countryLimit ? "Off." : waiting ? "On, but " + waiting :
     `On. ${fwLimitText(global)} a day${rules.length ? ", with " + (rules.length === 1 ? "1 other limit" : rules.length + " other limits") : ""}.`;
+  const total = src.countryTotalBytes || src.countryTotalDefaultBytes || 1e9;
+  setToggleState($("fwCtyTotal"), !!src.countryTotal);
+  $("fwCtyTotalStatus").textContent = !src.countryTotal ? "Off." : waiting ? "On, but " + waiting : `On. ${fwLimitText(total)} a day to each country.`;
+  if (document.activeElement !== $("fwCtyTotalAmount") && document.activeElement !== $("fwCtyTotalUnit")) {
+    const t = fwLimitSplit(total);
+    $("fwCtyTotalAmount").value = t.n; $("fwCtyTotalUnit").value = t.unit;
+  }
   setToggleState($("fwCtyUsual"), !!src.countryUsual);
   const quiet = src.countryUsualQuietDays || 7, tracked = src.countryTrackedDays || 0;
   $("fwCtyUsualStatus").textContent = !src.countryUsual ? "Off." : waiting ? "On, but " + waiting :
@@ -3199,7 +3206,7 @@ function renderFwCountryLimits(src, on, list, why) {
   const tags = src.tags || [];
   fill("fwCtyRuleTag", tags.length ? tags.map(t => `<option value="${esc(t)}">${esc(marked(t, "tag", t))}</option>`).join("") : `<option value="">No tags yet</option>`);
   fill("fwCtyRuleCountry", list.length ? list.map(c => `<option value="${esc(c)}">${esc(marked(names[c] || c, "country", c))}</option>`).join("") : `<option value="">No countries yet</option>`);
-  for (const id of ["fwCtyLimit", "fwCtyUsual", "fwCtyLimitAmount", "fwCtyLimitUnit", "fwCtyLimitSave", "fwCtyRuleDevice", "fwCtyRuleTag", "fwCtyRuleAmount", "fwCtyRuleUnit", "fwCtyRuleCountry", "fwCtyRuleCountryAmount", "fwCtyRuleCountryUnit"]) { $(id).disabled = !on; $(id).title = why; }
+  for (const id of ["fwCtyLimit", "fwCtyUsual", "fwCtyTotal", "fwCtyTotalAmount", "fwCtyTotalUnit", "fwCtyTotalSave", "fwCtyLimitAmount", "fwCtyLimitUnit", "fwCtyLimitSave", "fwCtyRuleDevice", "fwCtyRuleTag", "fwCtyRuleAmount", "fwCtyRuleUnit", "fwCtyRuleCountry", "fwCtyRuleCountryAmount", "fwCtyRuleCountryUnit"]) { $(id).disabled = !on; $(id).title = why; }
   $("fwCtyRuleDevAdd").disabled = !on || !devs.length; $("fwCtyRuleDevAdd").title = why;
   $("fwCtyRuleTagAdd").disabled = !on || !tags.length; $("fwCtyRuleTagAdd").title = why;
   $("fwCtyRuleCountryAdd").disabled = !on || !list.length; $("fwCtyRuleCountryAdd").title = why;
@@ -3303,19 +3310,30 @@ $("fwCtyLimit").onclick = () => {
   const on = !fwHas("firewalla", "countryLimit");
   postFirewalls("/api/settings/firewalls", { id: "firewalla", countryLimit: on }, "", on ? "You'll be alerted when a device sends a watched country over its limit" : "Upload alert switched off");
 };
+$("fwCtyTotal").onclick = () => {
+  const on = !fwHas("firewalla", "countryTotal");
+  postFirewalls("/api/settings/firewalls", { id: "firewalla", countryTotal: on }, "", on ? "You'll be alerted when all devices together send a watched country over the total" : "Total alert switched off");
+};
 $("fwCtyUsual").onclick = () => {
   const on = !fwHas("firewalla", "countryUsual");
   postFirewalls("/api/settings/firewalls", { id: "firewalla", countryUsual: on }, "", on ? "You'll be alerted when a device sends far more than usual" : "More-than-usual alert switched off");
 };
 // A limit is a whole number of kB, MB or GB, from 1 kB to 100 GB; anything else is said at once, beside the box, instead of being sent.
-function fwCtyBytes(amountId, unitId) {
-  const src = fwCtySource(), least = src.countryLimitLeast || 1e3, most = src.countryLimitMost || 1e11;
+// The total for all devices is checked the same way, up to 1000 GB (1 TB).
+function fwCtyBytes(amountId, unitId, total = false) {
+  const src = fwCtySource(), least = src.countryLimitLeast || 1e3, most = total ? src.countryTotalMost || 1e12 : src.countryLimitMost || 1e11;
   const raw = $(amountId).value.trim(), n = Number(raw), bytes = fwLimitBytes(n, $(unitId).value);
-  if (raw === "" || !Number.isInteger(n) || n < 1 || bytes < least || bytes > most) { toast("Type a whole number and choose kB, MB or GB: a limit is from 1 kB to 100 GB"); $(amountId).focus(); return null; }
+  if (raw === "" || !Number.isInteger(n) || n < 1 || bytes < least || bytes > most) {
+    toast(`Type a whole number and choose kB, MB or GB: ${total ? "a total is from 1 kB to 1000 GB" : "a limit is from 1 kB to 100 GB"}`);
+    $(amountId).focus(); return null;
+  }
   return bytes;
 }
 const fwCtySaveLimit = () => { const bytes = fwCtyBytes("fwCtyLimitAmount", "fwCtyLimitUnit"); if (bytes) postFirewalls("/api/settings/firewalls", { id: "firewalla", countryLimitBytes: bytes }, "", "Limit saved"); };
 $("fwCtyLimitSave").onclick = fwCtySaveLimit;
+const fwCtySaveTotal = () => { const bytes = fwCtyBytes("fwCtyTotalAmount", "fwCtyTotalUnit", true); if (bytes) postFirewalls("/api/settings/firewalls", { id: "firewalla", countryTotalBytes: bytes }, "", "Total saved"); };
+$("fwCtyTotalSave").onclick = fwCtySaveTotal;
+$("fwCtyTotalAmount").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); fwCtySaveTotal(); } };
 $("fwCtyLimitAmount").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); fwCtySaveLimit(); } };
 // Pressing the button again for the same device, tag or country replaces its limit, so changing one is the same as setting one.
 const fwCtyRuleAdd = (kind, key, amountId = "fwCtyRuleAmount", unitId = "fwCtyRuleUnit") => {

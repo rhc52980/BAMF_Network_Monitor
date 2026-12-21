@@ -221,7 +221,7 @@ test("each limit has a unit box with kB, MB and GB, MB first chosen", () => {
 
 test("while watching is off the upload controls are disabled and say why", () => {
   const e = rows(src({ countries: false, countryLimit: true }));
-  for (const id of ["fwCtyLimit", "fwCtyUsual", "fwCtyLimitAmount", "fwCtyLimitUnit", "fwCtyLimitSave", "fwCtyRuleDevice", "fwCtyRuleTag", "fwCtyRuleAmount", "fwCtyRuleUnit", "fwCtyRuleTagAdd", "fwCtyRuleCountry", "fwCtyRuleCountryAmount", "fwCtyRuleCountryUnit", "fwCtyRuleCountryAdd"]) {
+  for (const id of ["fwCtyLimit", "fwCtyUsual", "fwCtyTotal", "fwCtyTotalAmount", "fwCtyTotalUnit", "fwCtyTotalSave", "fwCtyLimitAmount", "fwCtyLimitUnit", "fwCtyLimitSave", "fwCtyRuleDevice", "fwCtyRuleTag", "fwCtyRuleAmount", "fwCtyRuleUnit", "fwCtyRuleTagAdd", "fwCtyRuleCountry", "fwCtyRuleCountryAmount", "fwCtyRuleCountryUnit", "fwCtyRuleCountryAdd"]) {
     assert.equal(e[id].disabled, true, id);
     assert.equal(e[id].title, "Switch on Watch countries first", id);
   }
@@ -630,4 +630,61 @@ test("the download is for what is showing, for the span the card is on, and says
 test("the styles for the switch, the header and the download are there", () => {
   const css = readFileSync("BAMF/wwwroot/css/dashboard.css", "utf8");
   for (const sel of [".dest-switch {", ".dest-switch .toggle[aria-pressed=\"true\"] {", ".dest-head {", ".dest-download {"]) assert.ok(css.includes(sel), sel);
+});
+
+// ---- the total for all devices
+
+test("the total has its own switch, status line, amount box with a unit, and save button, off by default and labelled", () => {
+  assert.match(html, /<span class="set-label">Alert on a large total/);
+  assert.match(html, /id="fwCtyTotal" aria-label="Alert when all devices together send a watched country more than the total" aria-pressed="false"/);
+  assert.match(html, /<span class="set-hint" id="fwCtyTotalStatus"><\/span>/);
+  assert.match(html, /Off by default\./);
+  assert.match(html, /<label for="fwCtyTotalAmount">Per country<\/label>/);
+  assert.match(html, /id="fwCtyTotalAmount" type="number" min="1" step="1"/);
+  assert.match(html, /id="fwCtyTotalSave">Save total</);
+  const m = html.match(/<select[^>]*id="fwCtyTotalUnit"[^>]*>(.*?)<\/select>/);
+  assert.deepEqual([...m[1].matchAll(/<option value="([^"]+)"( selected)?>/g)].map(o => [o[1], !!o[2]]), [["kB", false], ["MB", false], ["GB", true]]);   // GB, since the total is a gigabyte unless changed
+  for (const id of new Set([...settings.matchAll(/\$\("(fwCtyTotal[A-Za-z]*)"\)/g)].map(x => x[1]))) assert.ok(html.includes(`id="${id}"`), `$("${id}") has no element`);
+});
+
+test("the total says whether it is off, waiting or on, and the amount it is on at", () => {
+  assert.equal(rows(src()).fwCtyTotalStatus.textContent, "Off.");
+  assert.match(rows(src({ countries: false, countryTotal: true })).fwCtyTotalStatus.textContent, /^On, but waiting: switch on Watch countries above\./);
+  assert.match(rows(src({ countryTotal: true, countryList: [] })).fwCtyTotalStatus.textContent, /waiting: add a country above/);
+  assert.equal(rows(src({ countryTotal: true, countryTotalBytes: 1e9 })).fwCtyTotalStatus.textContent, "On. 1 GB a day to each country.");
+  assert.equal(rows(src({ countryTotal: true, countryTotalBytes: 250e6 })).fwCtyTotalStatus.textContent, "On. 250 MB a day to each country.");
+  assert.equal(rows(src({ countryTotal: true, countryTotalBytes: 1e12 })).fwCtyTotalStatus.textContent, "On. 1000 GB a day to each country.");
+  assert.equal(rows(src({ countryTotal: true })).fwCtyTotalStatus.textContent, "On. 1 GB a day to each country.");     // nothing saved yet: the default
+  const e = rows(src({ countries: false, countryTotal: true }));
+  assert.deepEqual([e.fwCtyTotalAmount.value, e.fwCtyTotalUnit.value], [1, "GB"]);
+});
+
+test("the total's boxes show what is saved unless you are typing in them", () => {
+  const els = new Proxy({}, { get(t, id) { return t[id] ??= { id, hidden: false, textContent: "", value: "", innerHTML: "", disabled: false, title: "", querySelectorAll: () => [] }; } });
+  const ctx = vm.createContext({ $: id => els[id], document: { activeElement: els.fwCtyTotalAmount }, esc, setToggleState() {}, dispName: h => h.name, hosts: [] });
+  vm.runInContext(take(settings, "function fwCtyLabel(") + ";" + take(settings, "function fwLimitSplit(") + ";" + limitHelpers + ";" + take(settings, "function renderFwCountryLimits(") + ";globalThis.go = renderFwCountryLimits;", ctx);
+  els.fwCtyTotalAmount.value = "7"; els.fwCtyTotalUnit.value = "MB";
+  ctx.go(src({ countryTotalBytes: 5e9 }), true, ["CN"], "");
+  assert.deepEqual([els.fwCtyTotalAmount.value, els.fwCtyTotalUnit.value], ["7", "MB"]);
+  ctx.document.activeElement = null;
+  ctx.go(src({ countryTotalBytes: 5e9 }), true, ["CN"], "");
+  assert.deepEqual([els.fwCtyTotalAmount.value, els.fwCtyTotalUnit.value], [5, "GB"]);
+});
+
+test("the total's switch and amount post their own fields, and an amount outside 1 kB to 1000 GB or not whole is refused with its own words", () => {
+  assert.match(settings, /\{ id: "firewalla", countryTotal: on \}/);
+  assert.match(settings, /\{ id: "firewalla", countryTotalBytes: bytes \}/);
+  assert.match(settings, /\$\("fwCtyTotalAmount"\)\.onkeydown = e => \{ if \(e\.key === "Enter"\)/);
+  const boxes = {};
+  const ctx = vm.createContext({ toast: m => { ctx.said = m; }, $: id => (boxes[id] ??= { value: "", focus() {} }), fwCtySource: () => ({}) });
+  vm.runInContext(limitHelpers + ";" + take(settings, "function fwCtyBytes(") + ";globalThis.bytes = fwCtyBytes;", ctx);
+  for (const [typed, unit, want] of [["1", "GB", 1e9], ["500", "MB", 500e6], ["1000", "GB", 1e12], ["1", "kB", 1e3], ["1001", "GB", null], ["1000001", "MB", null], ["", "GB", null], ["0", "GB", null], ["2.5", "GB", null], ["abc", "GB", null]]) {
+    boxes.a = { value: typed, focus() {} }; boxes.u = { value: unit, focus() {} }; ctx.said = "";
+    assert.equal(ctx.bytes("a", "u", true), want, JSON.stringify([typed, unit]));
+    if (want === null) assert.match(ctx.said, /whole number and choose kB, MB or GB: a total is from 1 kB to 1000 GB/);
+  }
+  boxes.a = { value: "150", focus() {} }; boxes.u = { value: "GB", focus() {} };                           // 150 GB is fine for a total, too much for a limit
+  assert.equal(ctx.bytes("a", "u", true), 150e9);
+  assert.equal(ctx.bytes("a", "u"), null);
+  assert.match(ctx.said, /a limit is from 1 kB to 100 GB/);
 });

@@ -3,9 +3,10 @@ using System.Text.Json;
 namespace LanWatch.Services;
 
 /// <summary>
-/// Two optional alerts on how much a device sends to a watched country, each with its own switch and each sent once per device, country and
-/// day: an upload limit (one for everything, with lower ones for single devices or tagged groups), and a device sending far more than it
-/// usually does. Both read the daily totals the country watch already keeps, so neither asks Firewalla for anything.
+/// Three optional alerts on how much is sent to a watched country, each with its own switch and each sent once a day: an upload limit for
+/// a device (one for everything, with lower ones for single devices or tagged groups), a device sending far more than it usually does, and
+/// a total for all devices together, each country counted on its own. All read the daily totals the country watch already keeps, so none of
+/// them asks Firewalla for anything.
 /// </summary>
 public sealed partial class NetworkGear
 {
@@ -14,6 +15,9 @@ public sealed partial class NetworkGear
     /// <summary>A limit is kept in bytes: from 1 kB (for a device that sends almost nothing) to 100 GB, 100 MB unless set.</summary>
     public const long DefaultLimitBytes = 100_000_000, LeastLimitBytes = 1_000, MostLimitBytes = 100_000_000_000;
     public const int MostLimitRules = 100;
+
+    /// <summary>The total for all devices to one country is kept in bytes too: from 1 kB to 1 TB, 1 GB unless set.</summary>
+    public const long DefaultTotalBytes = 1_000_000_000, MostTotalBytes = 1_000_000_000_000;
 
     // "Usual" is the highest day for that device and country in the last UsualDays; more than UsualTimes of that, and at least UsualFloor, is news.
     // Nothing is said until BAMF has been keeping the totals for UsualQuietDays, so there is something to compare with.
@@ -31,9 +35,35 @@ public sealed partial class NetworkGear
     private static string LimitRulesKey(string source) => source + "CountryLimitsBytes";
     private static string OldLimitRulesKey(string source) => source + "CountryLimits";
     private static string UsualKey(string source) => source + "CountryUsual";
+    private static string TotalKey(string source) => source + "CountryTotal";
+    private static string TotalBytesKey(string source) => source + "CountryTotalBytes";
+    private static string TotalToldKey(string source) => source + "CountryTotalTold";
 
     public bool CountryLimitOn(string source) => _store.GetSetting(LimitKey(source)) == "true";
     public bool CountryUsualOn(string source) => _store.GetSetting(UsualKey(source)) == "true";
+    public bool CountryTotalOn(string source) => _store.GetSetting(TotalKey(source)) == "true";
+
+    /// <summary>What all devices together may send one watched country in a day before the total alert, in bytes.</summary>
+    public long CountryTotalBytes(string source) =>
+        long.TryParse(_store.GetSetting(TotalBytesKey(source)), out var bytes) && bytes >= LeastLimitBytes && bytes <= MostTotalBytes ? bytes : DefaultTotalBytes;
+
+    public void SetCountryTotalBytes(string source, long bytes) => _store.SetSetting(TotalBytesKey(source), bytes.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+    /// <summary>The countries the total alert has already been sent for on <paramref name="day"/>. A note from an earlier day counts for nothing, so each day starts fresh.</summary>
+    private HashSet<string> TotalTold(string source, string day)
+    {
+        try
+        {
+            var told = JsonSerializer.Deserialize<ToldNote>(_store.GetSetting(TotalToldKey(source)) ?? "");
+            return told is not null && told.Day == day ? new HashSet<string>(told.Regions ?? new(), StringComparer.OrdinalIgnoreCase) : new(StringComparer.OrdinalIgnoreCase);
+        }
+        catch (JsonException) { return new(StringComparer.OrdinalIgnoreCase); }
+    }
+
+    private void MarkTotalTold(string source, string day, IEnumerable<string> regions) =>
+        _store.SetSetting(TotalToldKey(source), JsonSerializer.Serialize(new ToldNote(day, TotalTold(source, day).Concat(regions).Distinct(StringComparer.OrdinalIgnoreCase).ToList())));
+
+    private sealed record ToldNote(string Day, List<string> Regions);
 
     private static bool InRange(long bytes) => bytes >= LeastLimitBytes && bytes <= MostLimitBytes;
 
@@ -83,12 +113,16 @@ public sealed partial class NetworkGear
 
     private sealed record UploadHit(HostStore.CountryDay Row, string Detail);
 
-    /// <summary>Looks at today's totals for the two upload alerts. Called once for each read that is taken in.</summary>
+    /// <summary>One watched country whose total, over all devices, has reached the limit today. Senders are the devices that sent it anything, biggest first.</summary>
+    private sealed record TotalHit(string Region, long Up, long Limit, List<HostStore.CountryDay> Senders);
+
+    /// <summary>Looks at today's totals for the three upload alerts. Called once for each read that is taken in.</summary>
     private async Task CheckCountryUploads(IGatewaySource src, CountryRead c, CancellationToken ct)
     {
         var limitOn = CountryLimitOn(src.Id) && c.Regions.Count > 0;
         var usualOn = CountryUsualOn(src.Id) && c.Regions.Count > 0;
-        if (!limitOn && !usualOn) return;
+        var totalOn = CountryTotalOn(src.Id) && c.Regions.Count > 0;
+        if (!limitOn && !usualOn && !totalOn) return;
 
         var today = Today();
         var from = DateTime.ParseExact(today, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture).AddDays(-UsualDays).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
@@ -123,11 +157,51 @@ public sealed partial class NetworkGear
             }
         }
 
+        // All devices together, each country on its own. A total that the devices which have raised (or are raising now) their own upload alert make
+        // up between them is left to those alerts, so one big device isn't told twice. It is not marked, so it still fires if what the others
+        // send brings the rest over the limit later today.
+        var totals = new List<TotalHit>();
+        if (totalOn)
+        {
+            var limit = CountryTotalBytes(src.Id);
+            var told = TotalTold(src.Id, today);
+            foreach (var g in rowsToday.GroupBy(d => d.Region).OrderBy(g => g.Key, StringComparer.Ordinal))
+            {
+                if (told.Contains(g.Key)) continue;
+                var senders = g.Where(d => d.Up > 0).OrderByDescending(d => d.Up).ThenBy(d => d.Mac, StringComparer.Ordinal).ToList();
+                var sum = senders.Sum(d => d.Up);
+                if (sum < limit) continue;
+                var told2 = senders.Where(d => d.AlertedLimit || over.Any(o => o.Row == d)).Sum(d => d.Up);
+                if (told2 >= limit) continue;
+                totals.Add(new TotalHit(g.Key, sum, limit, senders));
+            }
+        }
+
         // Marked before anything is sent, so a failing notifier can't make the same alert come round again.
+        if (totals.Count > 0) MarkTotalTold(src.Id, today, totals.Select(t => t.Region));
         if (over.Count > 0) _store.MarkCountryAlerted(src.Id, today, over.Select(o => (o.Row.Mac, o.Row.Region)), limit: true, usual: true);
         if (more.Count > 0) _store.MarkCountryAlerted(src.Id, today, more.Select(o => (o.Row.Mac, o.Row.Region)), limit: false, usual: true);
         if (over.Count > 0) await RaiseUploadAlert(over, "Large upload to", "sent a lot to a watched country", ct);
         if (more.Count > 0) await RaiseUploadAlert(more, "More than usual sent to", "sent more than usual to a watched country", ct);
+        foreach (var t in totals) await RaiseTotalAlert(t, ct);
+    }
+
+    /// <summary>One alert for a country whose total has been reached: how much all devices have sent, and who sent the most. It is about no one device.</summary>
+    private async Task RaiseTotalAlert(TotalHit t, CancellationToken ct)
+    {
+        var hosts = _store.GetAll().Where(h => !h.Forgotten && h.Mac != "").GroupBy(h => h.Mac.ToUpperInvariant()).ToDictionary(g => g.Key, g => g.First());
+        var routerNames = _store.GetRouterNames();
+        var biggest = t.Senders.Take(MostNamedInAlert).Select(d =>
+        {
+            hosts.TryGetValue(d.Mac, out var host);
+            return $"{DeviceWho(host, d.Mac, d.Name, d.Ip, routerNames)} {CountryNames.Bytes(d.Up)}";
+        });
+        var title = $"Large total sent to {CountryNames.Label(t.Region)}";
+        var detail = $"All devices together have sent {CountryNames.Label(t.Region)} {CountryNames.Bytes(t.Up)} so far today, at or over the limit of {CountryNames.Bytes(t.Limit)}. " +
+                     $"The biggest: {string.Join(", ", biggest)}{(t.Senders.Count > MostNamedInAlert ? $", and {t.Senders.Count - MostNamedInAlert} more" : "")}. {Plural(t.Senders.Count, "device")} sent something.";
+        _log.LogWarning("Country watch: {Title}. {Detail}", title, detail);
+        _store.AddAlert("security", title, detail, 0);
+        await _scanner.SendGenericAlert(title, detail, "security", ct);
     }
 
     private Dictionary<string, List<string>> TagsByMac()
