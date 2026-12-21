@@ -2,6 +2,15 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.67.0",
+      "date": "2026-12-21",
+      "items": [
+        "Access token for alert destinations (optional): the main webhook and each extra destination, except email, can have a token that BAMF sends with every alert as an Authorization: Bearer header. It keeps the secret out of the address, and so out of the logs of an ntfy server or the proxy in front of it. ntfy and Gotify take one. Discord, Slack and Telegram keep their key in the address and don't need one.",
+        "Leave the box empty to keep a saved token; Remove token clears it. A token never follows an address to another server: change the address to a different server and the token is dropped. An address with ?auth= in it works as before.",
+        "A destination that answers 401 or 403 now says so on Test, with a hint to add a token or check the one saved. Only tried against a stand-in so far, not against an authenticated ntfy."
+      ]
+    },
+    {
       "version": "2.66.0",
       "date": "2026-12-21",
       "items": [
