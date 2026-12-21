@@ -2,6 +2,15 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.66.0",
+      "date": "2026-12-21",
+      "items": [
+        "Quiet repeated alarms (Settings, Firewalls, off by default): Firewalla's alarms are told once a day for each kind of alarm, device and destination. The same again that day is held back and counted in the next alert. A new destination, a different kind of alarm or a different device is told at once, and an alarm BAMF could not match to a device is always told.",
+        "Alarm history (off by default): every alarm BAMF reads from Firewalla is kept for 30 days, told or held back, with the device, destination and country. It shows on a new Firewalla alarms card on Activity, with a CSV download. Switching it off forgets what it kept.",
+        "Neither is tried against a real Firewalla yet. With both off, alarms work as before."
+      ]
+    },
+    {
       "version": "2.65.0",
       "date": "2026-12-21",
       "items": [
