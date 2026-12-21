@@ -657,7 +657,10 @@ public partial class ScannerService : BackgroundService
         var names = await ResolveNames(arpEntries.Select(e => e.Ip), NameLookups, (ip, _) => ResolveHostname(ip), ct);
 
         // Upsert.
+        // All of them are saved in one transaction (see HostStore.UpsertSeenMany), and only then told about: no alert, which is a network call, is
+        // ever sent while the database is mid-write.
         var autoIgnoreRandom = AutoIgnoreRandomEnabled;
+        var batch = new List<HostStore.SeenDevice>(arpEntries.Count);
         foreach (var (ip, mac) in arpEntries)
         {
             ct.ThrowIfCancellationRequested();
@@ -666,19 +669,23 @@ public partial class ScannerService : BackgroundService
             var hostname = names.TryGetValue(ip, out var found) ? found : "";
             var vendor = _oui.Lookup(mac);
             var isRandomized = vendor == "(randomized MAC)";
-
-            var (isNew, ignored) = _store.UpsertSeen(mac, ip.ToString(), hostname, vendor, subnetLabel,
-                autoIgnore: autoIgnoreRandom && isRandomized);
+            batch.Add(new HostStore.SeenDevice(mac, ip.ToString(), hostname, vendor, subnetLabel, autoIgnoreRandom && isRandomized));
+        }
+        var saved = _store.UpsertSeenMany(batch);
+        for (var i = 0; i < batch.Count; i++)
+        {
+            var d = batch[i];
+            var (isNew, ignored) = saved[i];
             if (isNew && !ignored)
             {
                 _log.LogWarning("NEW HOST on {Subnet}: {Mac} at {Ip} ({Hostname}) [{Vendor}]",
-                    subnetLabel, mac, ip, hostname, vendor);
-                await Notify(mac, ip.ToString(), hostname, vendor, subnetLabel, ct);
+                    subnetLabel, d.Mac, d.Ip, d.Hostname, d.Vendor);
+                await Notify(d.Mac, d.Ip, d.Hostname, d.Vendor, subnetLabel, ct);
             }
             else if (isNew)
             {
                 _log.LogInformation("New randomized-MAC host auto-ignored on {Subnet}: {Mac} at {Ip}",
-                    subnetLabel, mac, ip);
+                    subnetLabel, d.Mac, d.Ip);
             }
         }
 

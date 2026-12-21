@@ -324,7 +324,8 @@ public sealed partial class NetworkGear
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var added = 0;
 
-        // One entry per device; where several sources know it, the one with a name.
+        // One entry per device; where several sources know it, the one with a name. All saved in one transaction, then the new ones told about.
+        var found = new List<HostStore.SeenDevice>();
         foreach (var g in listed.GroupBy(h => h.Mac.ToUpperInvariant()))
         {
             var h = g.OrderByDescending(x => x.Name != "").First();
@@ -333,11 +334,17 @@ public sealed partial class NetworkGear
             var mac = g.Key;
             var vendor = h.Vendor != "" ? h.Vendor : _oui.Lookup(mac);
             var name = g.Select(x => x.Name).FirstOrDefault(n => n != "") ?? "";
-            var (isNew, ignored) = _store.UpsertSeen(mac, h.Ip, name, vendor, net, autoIgnore: autoIgnore && vendor == "(randomized MAC)");
-            seen.Add(mac);
+            found.Add(new HostStore.SeenDevice(mac, h.Ip, name, vendor, net, autoIgnore && vendor == "(randomized MAC)"));
+        }
+        var saved = _store.UpsertSeenMany(found);
+        for (var i = 0; i < found.Count; i++)
+        {
+            var d = found[i];
+            var (isNew, ignored) = saved[i];
+            seen.Add(d.Mac);
             if (!isNew) continue;
             added++;
-            if (!ignored && !quiet.Contains(net)) await _scanner.NotifyNewHost(mac, h.Ip, name, vendor, net, ct);
+            if (!ignored && !quiet.Contains(d.Subnet)) await _scanner.NotifyNewHost(d.Mac, d.Ip, d.Hostname, d.Vendor, d.Subnet, ct);
         }
 
         // Gone from the list for as many reads as a scanned network may miss scans: offline, and the same alerts as for any device.
