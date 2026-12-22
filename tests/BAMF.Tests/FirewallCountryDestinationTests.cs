@@ -492,7 +492,7 @@ public class FirewallCountryDestinationTests
         Assert.Equal(1, f.Asked.Count);
         await Download(c, $"mac={Tv}&region=CN&days=7&view=places");
         await Download(c, $"mac={Tv}&region=CN&days=7&view=ports");
-        Assert.Equal(1, f.Asked.Count);
+        Assert.Single(f.Asked);
     }
 
     [Fact]
