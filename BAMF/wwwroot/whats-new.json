@@ -2,6 +2,13 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.79.0",
+      "date": "2026-12-23",
+      "items": [
+        "BAMF now has a download and an installer for Apple Silicon Macs (M1 and newer): osx-arm64 on the releases page. Run `sudo sh install.sh` from the unpacked folder. It signs the program for the Mac, installs it to /usr/local/bamf, and runs it as a system service that starts at boot and restarts if it stops. It runs as a service on purpose: macOS hides the other devices on the network from a program a normal user starts. Updating keeps the database and settings. `--keep-awake` stops the Mac sleeping while BAMF runs (off unless you ask). `--uninstall` takes it away, and `--purge` deletes the data too. Tried on one Mac mini; an Intel Mac isn't covered. The steps are in the README under Install on macOS."
+      ]
+    },
+    {
       "version": "2.78.0",
       "date": "2026-12-23",
       "items": [
