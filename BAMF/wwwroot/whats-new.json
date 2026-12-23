@@ -2,6 +2,13 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.78.0",
+      "date": "2026-12-23",
+      "items": [
+        "First step toward running BAMF on a Mac: on an Apple Silicon Mac, the scanner now reads the Mac's own ARP and IPv6 neighbour tables. There is no Mac download or installer yet. Run as a system service it found a home network of 39 devices on a real Mac mini; started by a normal user, macOS hides the network from it, and BAMF now logs a plain note about that instead of silently finding nothing."
+      ]
+    },
+    {
       "version": "2.77.1",
       "date": "2026-12-23",
       "items": [
