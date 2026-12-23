@@ -7,7 +7,7 @@ internal static class DnsFilterEndpoints
 {
     private static DateTime _lastRun = DateTime.MinValue;
 
-    private static object Json(DnsFilterReader r, HostStore store)
+    private static object Json(DnsFilterReader r, DnsClientLog clog, HostStore store)
     {
         var last = r.Last;
         var hosts = store.GetAll();
@@ -17,22 +17,27 @@ internal static class DnsFilterEndpoints
             clients = last.Clients.Select(c =>
             {
                 // By address when it gave one; NextDNS often gives only a name, so that is tried by name.
-                var h = c.Ip != "" ? hosts.FirstOrDefault(x => x.Ip == c.Ip)
+                // One that came from the gateway's own log has the device's MAC address, which is the surest way to find it.
+                var h = c.ViaLog && c.Mac != "" ? hosts.FirstOrDefault(x => string.Equals(x.Mac, c.Mac, StringComparison.OrdinalIgnoreCase)) ?? (c.Ip != "" ? hosts.FirstOrDefault(x => x.Ip == c.Ip) : null)
+                    : c.Ip != "" ? hosts.FirstOrDefault(x => x.Ip == c.Ip)
                     : c.Name == "" ? null : hosts.FirstOrDefault(x => string.Equals(x.CustomName, c.Name, StringComparison.OrdinalIgnoreCase) || string.Equals(x.Hostname, c.Name, StringComparison.OrdinalIgnoreCase));
                 var name = h is null ? "" : h.CustomName != "" ? h.CustomName : h.Hostname is { Length: > 0 } and not "—" ? h.Hostname : "";
-                return new { ip = c.Ip, name = name != "" ? name : c.Name, hostId = h?.Id, queries = c.Queries, blocked = c.Blocked };
+                return new { ip = c.Ip, name = name != "" ? name : c.Name, hostId = h?.Id, queries = c.Queries, blocked = c.Blocked, mac = c.Mac, viaLog = c.ViaLog };
             }).ToList(),
+            log = last.Log is null ? null : new { gateway = last.Log.Gateway, attributed = last.Log.Attributed, several = last.Log.Several, notFound = last.Log.NotFound, before = last.Log.Before, capped = last.Log.Capped, since = last.Log.Since, error = last.Log.Error },
             domains = (last.Domains ?? new()).Select(d => new { domain = d.Domain, reason = d.Reason, count = d.Count }).ToList(),
         };
-        return new { enabled = r.Enabled, configured = r.Configured, provider = r.Provider, url = r.Url, profile = r.Profile, user = r.User, hasSecret = r.Secret != "", insecure = r.Insecure, last = shown };
+        // The gateway's DNS log: its own switch (off by default), the file, and which device the filter lists the gateway as.
+        var clientLog = new { on = clog.On, path = clog.Path, gateway = clog.Gateway, error = clog.Error, lines = clog.Lines };
+        return new { enabled = r.Enabled, configured = r.Configured, provider = r.Provider, url = r.Url, profile = r.Profile, user = r.User, hasSecret = r.Secret != "", insecure = r.Insecure, clientLog, last = shown };
     }
 
     public static void Map(WebApplication app)
     {
-        app.MapGet("/api/dns-filter", (DnsFilterReader r, HostStore store) => Results.Json(Json(r, store)));
+        app.MapGet("/api/dns-filter", (DnsFilterReader r, DnsClientLog clog, HostStore store) => Results.Json(Json(r, clog, store)));
 
         // Any of them can be left out. The password is only ever sent in; "" forgets it. Switching on reads at once, so there is an answer to show.
-        app.MapPost("/api/settings/dns-filter", async (DnsFilterRequest body, HostStore store, DnsFilterReader r, CancellationToken ct) =>
+        app.MapPost("/api/settings/dns-filter", async (DnsFilterRequest body, HostStore store, DnsFilterReader r, DnsClientLog clog, CancellationToken ct) =>
         {
             if (body.Provider is { } p)
             {
@@ -70,25 +75,43 @@ internal static class DnsFilterEndpoints
             if (body.User is { } user) store.SetSetting("dnsFilterUser", user.Trim().Length > 100 ? user.Trim()[..100] : user.Trim());
             if (body.Secret is { } secret) store.SetSetting("dnsFilterSecret", secret.Length > 200 ? secret[..200] : secret);
             if (body.Insecure is { } ins) store.SetSetting("dnsFilterInsecure", ins ? "true" : "false");
+            // The gateway's own DNS log, which tells which device asked for what NextDNS blocked. Read only, off unless switched on, and it needs the file's path.
+            if (body.ClientLogPath is { } logPath)
+            {
+                if (logPath.Trim() == "") { store.SetSetting("dnsClientLogPath", ""); store.SetSetting("dnsClientLogOn", "false"); }
+                else
+                {
+                    var bad = DnsClientLog.CheckPath(logPath);
+                    if (bad is not null) return Results.BadRequest(new { error = bad });
+                    store.SetSetting("dnsClientLogPath", logPath.Trim());
+                }
+            }
+            if (body.ClientLogGateway is { } gw) store.SetSetting("dnsClientLogGateway", gw.Trim().Length > 100 ? gw.Trim()[..100] : gw.Trim());
+            if (body.ClientLogOn is { } logOn)
+            {
+                if (logOn && clog.Path == "") return Results.BadRequest(new { error = "Give it the path of the DNS log file first." });
+                store.SetSetting("dnsClientLogOn", logOn ? "true" : "false");
+                if (logOn && r.Enabled) await r.Refresh(ct);
+            }
             if (body.Enabled is { } on)
             {
                 if (on && !r.Configured) return Results.BadRequest(new { error = r.Provider == "nextdns" ? "Give it your NextDNS profile ID first." : "Give it the address of your Pi-hole or AdGuard Home first." });
                 store.SetSetting("dnsFilterOn", on ? "true" : "false");
                 if (on) await r.Refresh(ct);
             }
-            return Results.Json(Json(r, store));
+            return Results.Json(Json(r, clog, store));
         });
 
         // Reads now, whatever the schedule, even with the switch off so the details can be tried first; once every ten seconds at most.
-        app.MapPost("/api/dns-filter/run", async (DnsFilterReader r, HostStore store, CancellationToken ct) =>
+        app.MapPost("/api/dns-filter/run", async (DnsFilterReader r, DnsClientLog clog, HostStore store, CancellationToken ct) =>
         {
             if (!r.Configured) return Results.Json(new { error = r.Provider == "nextdns" ? "Give it your NextDNS profile ID first." : "Give it the address of your Pi-hole or AdGuard Home first." }, statusCode: 409);
             if (DateTime.UtcNow - _lastRun < TimeSpan.FromSeconds(10)) return Results.Json(new { error = "Just asked. Give it a moment." }, statusCode: 429);
             _lastRun = DateTime.UtcNow;
             var snap = await r.Refresh(ct);
-            return snap is null ? Results.Json(new { error = "It is already reading." }, statusCode: 409) : Results.Json(Json(r, store));
+            return snap is null ? Results.Json(new { error = "It is already reading." }, statusCode: 409) : Results.Json(Json(r, clog, store));
         });
     }
 }
 
-internal sealed record DnsFilterRequest(bool? Enabled, string? Provider, string? Url, string? User, string? Secret, bool? Insecure, string? Profile = null);
+internal sealed record DnsFilterRequest(bool? Enabled, string? Provider, string? Url, string? User, string? Secret, bool? Insecure, string? Profile = null, bool? ClientLogOn = null, string? ClientLogPath = null, string? ClientLogGateway = null);

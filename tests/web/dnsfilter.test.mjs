@@ -121,3 +121,138 @@ test("the settings page offers NextDNS, with a profile ID box and a note that it
   assert.match(html, /id="setDnsFilterProfile"[^>]*aria-label="NextDNS profile ID"/);
   assert.match(html, /not read-only/);
 });
+
+// ---- the router's own DNS log: the devices behind a router that forwards every lookup to NextDNS ----
+
+const behindRouter = {
+  ...nextdns,
+  clientLog: { on: true, path: "/dns-log/current/dns.log", gateway: "firewalla", error: null, lines: 13399 },
+  last: { ...nextdns.last, clients: [
+    { ip: "", name: "firewalla", hostId: null, queries: 9000, blocked: 5, mac: "", viaLog: false },
+    { ip: "", name: "android", hostId: null, queries: 3000, blocked: 3, mac: "", viaLog: false },
+    { ip: "192.168.2.50", name: "kitchen-tablet", hostId: 7, queries: 0, blocked: 3, mac: "AA:00:00:00:00:01", viaLog: true },
+    { ip: "192.168.2.51", name: "AA:00:00:00:00:02", hostId: null, queries: 0, blocked: 1, mac: "AA:00:00:00:00:02", viaLog: true },
+  ], log: { gateway: "firewalla", attributed: 4, several: 1, notFound: 2, before: 3, capped: false, since: "2026-12-23T08:00:00Z", error: null } },
+};
+
+test("the devices behind the router are listed apart from the ones NextDNS names, with what they were blocked, and the rest is accounted for", () => {
+  const p = page(behindRouter);
+  draw(p, "renderDnsFilterCard()");
+  const body = p.els.dnsFilterBody.innerHTML;
+  const main = body.slice(0, body.indexOf("Behind firewalla"));
+  assert.match(main, /firewalla<\/span>/);
+  assert.match(main, /android<\/span>/);
+  assert.doesNotMatch(main, /kitchen-tablet/, "a device from the log is not mixed in with the ones NextDNS names");
+  assert.match(body, /Behind firewalla, by your router's DNS log \(4 of 10 blocked lookups matched to the device that asked\):/);
+  assert.match(body, /data-host="7"[^>]*><span>kitchen-tablet<small> AA:00:00:00:00:01<\/small><\/span><span>3 blocked<\/span>/);
+  assert.match(body, /<span>AA:00:00:00:00:02<small> 192\.168\.2\.51<\/small><\/span><span>1 blocked<\/span>/);    // a device BAMF has not met is its MAC, with its address beside it, not its MAC twice
+  assert.match(body, /The rest stay with firewalla: 1 was asked for by more than one device at that moment, so which one is not known; 2 aren't in the log; 3 are older than the log, which begins just now\./);
+  const one = structuredClone(behindRouter); Object.assign(one.last.log, { several: 2, notFound: 1, before: 1 });
+  const q = page(one);
+  draw(q, "renderDnsFilterCard()");
+  assert.match(q.els.dnsFilterBody.innerHTML, /2 were asked for .*; 1 isn't in the log; 1 is older than the log/);     // one and many read right
+  assert.doesNotMatch(body, /at most|up to 10,000/);
+  assert.doesNotMatch(body, /<span>0 lookups/, "a device from the log has no lookup count to show");
+});
+
+test("the parts that are empty are left out of the note, and a day with more blocks than BAMF reads says so", () => {
+  const clean = structuredClone(behindRouter); Object.assign(clean.last.log, { several: 0, notFound: 0, before: 0, since: null });
+  const p = page(clean);
+  draw(p, "renderDnsFilterCard()");
+  assert.doesNotMatch(p.els.dnsFilterBody.innerHTML, /The rest stay with/);
+  const big = structuredClone(behindRouter); big.last.log.capped = true;
+  const q = page(big);
+  draw(q, "renderDnsFilterCard()");
+  assert.match(q.els.dnsFilterBody.innerHTML, /\(4 of 10\+ blocked lookups/);
+  assert.match(q.els.dnsFilterBody.innerHTML, /BAMF reads up to 10,000 of a day's blocked lookups, and there were more: the extra stay with firewalla\./);
+});
+
+test("when the router's log can't be used the card says why and is otherwise exactly as it was", () => {
+  const bad = structuredClone(behindRouter);
+  bad.last.clients = bad.last.clients.filter(c => !c.viaLog);
+  bad.last.log = { gateway: "firewalla", attributed: 0, several: 0, notFound: 0, before: 0, capped: false, since: null, error: "There is no file at /dns-log/current/dns.log. In Docker, check the mount." };
+  const p = page(bad);
+  draw(p, "renderDnsFilterCard()");
+  const body = p.els.dnsFilterBody.innerHTML;
+  assert.match(body, /The router's DNS log couldn't be used: There is no file at \/dns-log\/current\/dns\.log/);
+  assert.doesNotMatch(body, /Behind firewalla/);
+  assert.match(body, /firewalla<\/span><span>9,000 lookups/);
+  assert.match(body, /Blocked most/);
+});
+
+test("with the log off the card has no section for it, and nothing a device or the router is called can add markup", () => {
+  const p = page(nextdns);
+  draw(p, "renderDnsFilterCard()");
+  assert.doesNotMatch(p.els.dnsFilterBody.innerHTML, /Behind|DNS log/);
+
+  const evil = structuredClone(behindRouter);
+  evil.last.clients[2].name = "<img src=x onerror=alert(1)>";
+  evil.last.clients[2].mac = '"><script>';
+  evil.last.log.gateway = "<b>gw</b>";
+  const q = page(evil);
+  draw(q, "renderDnsFilterCard()");
+  assert.doesNotMatch(q.els.dnsFilterBody.innerHTML, /<img|<script|<b>gw/);
+  assert.match(q.els.dnsFilterBody.innerHTML, /&lt;img src=x/);
+});
+
+test("the router's log settings are only offered with NextDNS, and say what is saved, what is being read and what is wrong", () => {
+  const pihole = page({ ...behindRouter, provider: "pihole" });
+  draw(pihole, "renderDnsFilter()");
+  assert.equal(pihole.els.setClientLogRow.hidden, true);
+  assert.equal(pihole.els.setClientLogFieldsRow.hidden, true);
+
+  const on = page(behindRouter);
+  draw(on, "renderDnsFilter()");
+  assert.equal(on.els.setClientLogRow.hidden, false);
+  assert.equal(on.els.setClientLogFieldsRow.hidden, false);
+  assert.match(on.els.setClientLogStatus.textContent, /^On\. 4 of the last day's blocked lookups matched to the device that asked; 13,399 lookups read from the log\.$/);
+  assert.equal(on.els.setClientLogPath.value, "/dns-log/current/dns.log");
+  assert.equal(on.els.setClientLogGateway.value, "firewalla");
+  assert.equal(on.els.setClientLogGatewayList.innerHTML, '<option value="firewalla"></option><option value="android"></option>');   // the router is picked from NextDNS's own list, not from the log's devices
+
+  const off = page({ ...behindRouter, clientLog: { on: false, path: "/dns-log/current/dns.log", gateway: "", error: null, lines: 0 } });
+  draw(off, "renderDnsFilter()");
+  assert.equal(off.els.setClientLogStatus.textContent, "Off. Saved: /dns-log/current/dns.log.");
+  const none = page({ ...behindRouter, clientLog: { on: false, path: "", gateway: "", error: null, lines: 0 } });
+  draw(none, "renderDnsFilter()");
+  assert.equal(none.els.setClientLogStatus.textContent, "Off. No log file saved.");
+
+  const broken = structuredClone(behindRouter); broken.last.log = { gateway: "firewalla", attributed: 0, several: 0, notFound: 0, before: 0, capped: false, since: null, error: "BAMF isn't allowed to read /dns-log/current/dns.log." };
+  const b = page(broken);
+  draw(b, "renderDnsFilter()");
+  assert.equal(b.els.setClientLogStatus.textContent, "On, but it can't be used: BAMF isn't allowed to read /dns-log/current/dns.log.");
+  const older = page({ ...behindRouter, last: { ...behindRouter.last, log: undefined } });     // a read saved by an older version has no log part
+  draw(older, "renderDnsFilter()");
+  assert.equal(older.els.setClientLogStatus.textContent, "On, not read yet.");
+});
+
+test("a box someone is typing in is not overwritten when the page redraws, and a device name from NextDNS that could add markup is escaped in the list", () => {
+  const p = page(behindRouter);
+  p.ctx.document = { activeElement: p.els.setClientLogPath };
+  p.els.setClientLogPath.value = "/typed/half";
+  draw(p, "renderDnsFilter()");
+  assert.equal(p.els.setClientLogPath.value, "/typed/half");
+  const evil = structuredClone(behindRouter); evil.last.clients[1].name = '"><b>';
+  const q = page(evil);
+  draw(q, "renderDnsFilter()");
+  assert.doesNotMatch(q.els.setClientLogGatewayList.innerHTML, /<b>/);
+});
+
+test("the settings page has the router's log rows, hidden until NextDNS is chosen, with names for the boxes and the switch", () => {
+  assert.match(html, /<label class="set-row" id="setClientLogRow" hidden>/);
+  assert.match(html, /<label class="set-row set-stack" id="setClientLogFieldsRow" hidden>/);
+  assert.match(html, /id="setClientLog" aria-label="Name the devices behind your router from its DNS log" aria-pressed="false"/);
+  assert.match(html, /id="setClientLogPath"[^>]*aria-label="Path of the router's DNS log file"/);
+  assert.match(html, /id="setClientLogGateway"[^>]*list="setClientLogGatewayList"[^>]*aria-label="Which NextDNS device is your router"/);
+  assert.match(html, /Off by default\. When your router/);
+  assert.match(html, /-v \/log\/blog:\/dns-log:ro/);                                      // the one thing a Docker user has to do
+  const css = readFileSync("BAMF/wwwroot/css/dashboard.css", "utf8");
+  assert.match(css, /\.set-row\[hidden\] \{ display: none; \}/);                          // a hidden row really goes: .set-row sets its own display
+});
+
+test("switching the log on without a path saved is refused with a plain message before anything is sent", () => {
+  const handler = settings.slice(settings.indexOf('$("setClientLog").onclick'), settings.indexOf('$("setClientLogSave").onclick'));
+  assert.match(handler, /if \(next && !cl\.path\) \{ toast\("Save the path of the router's DNS log first"\); return; \}/);
+  assert.ok(handler.indexOf("toast(") < handler.indexOf("postDnsFilter("));
+  assert.match(handler, /\{ clientLogOn: next \}/);
+});

@@ -123,6 +123,7 @@ builder.Services.AddSingleton<PoolWatch>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<PoolWatch>());
 builder.Services.AddSingleton<RangeCheck>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<RangeCheck>());
+builder.Services.AddSingleton<DnsClientLog>();
 builder.Services.AddSingleton<DnsFilterReader>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<DnsFilterReader>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<ServiceWatch>());

@@ -2874,6 +2874,26 @@ function renderDnsFilter() {
   $("setDnsFilterInsecure").checked = !!d.insecure;
   renderDnsFilterFields(d);
   $("setDnsFilterRun").hidden = !d.configured; $("setDnsFilterForget").hidden = !d.configured;
+  renderClientLog(d);
+}
+// The router's own DNS log, which says which device asked for what NextDNS blocked. Only offered with NextDNS: Pi-hole and AdGuard Home see the devices themselves.
+function renderClientLog(d) {
+  const show = d.provider === "nextdns", cl = d.clientLog || {};
+  $("setClientLogRow").hidden = !show; $("setClientLogFieldsRow").hidden = !show;
+  if (!show) return;
+  setToggleState($("setClientLog"), !!cl.on);
+  $("setClientLog").title = cl.on ? "The router's DNS log is read every five minutes - click to stop" : "Click to read the router's DNS log";
+  const lg = d.last && d.last.log;
+  $("setClientLogStatus").textContent = !cl.path ? "Off. No log file saved."
+    : !cl.on ? `Off. Saved: ${cl.path}.`
+    : lg && lg.error ? `On, but it can't be used: ${lg.error}`
+    : lg ? `On. ${lg.attributed.toLocaleString()} of the last day's blocked lookups matched to the device that asked; ${Number(cl.lines).toLocaleString()} lookups read from the log.`
+    : cl.error ? `On, but it can't be used: ${cl.error}` : "On, not read yet.";
+  if (document.activeElement !== $("setClientLogPath")) $("setClientLogPath").value = cl.path || "";
+  if (document.activeElement !== $("setClientLogGateway")) $("setClientLogGateway").value = cl.gateway || "";
+  // The names NextDNS lists, to pick the router from.
+  const names = ((d.last && d.last.clients) || []).filter(c => !c.viaLog && c.name && c.name !== "Not identified").map(c => c.name);
+  $("setClientLogGatewayList").innerHTML = names.map(n => `<option value="${esc(n)}"></option>`).join("");
 }
 async function postDnsFilter(path, body, busy, ok) {
   $("setDnsFilterStatus").textContent = busy;
@@ -2890,7 +2910,16 @@ $("setDnsFilter").onclick = () => {
   const next = !(dnsFilterCache && dnsFilterCache.enabled);
   postDnsFilter("/api/settings/dns-filter", { enabled: next }, next ? "Reading\u2026" : "", next ? "Reading your DNS filter" : "The DNS filter is no longer read");
 };
-$("setDnsFilterKind").onchange = () => renderDnsFilterFields(dnsFilterCache);
+$("setDnsFilterKind").onchange = () => { renderDnsFilterFields(dnsFilterCache); if (dnsFilterCache) renderClientLog({ ...dnsFilterCache, provider: $("setDnsFilterKind").value }); };
+$("setClientLog").onclick = () => {
+  const cl = (dnsFilterCache && dnsFilterCache.clientLog) || {}, next = !cl.on;
+  if (next && !cl.path) { toast("Save the path of the router's DNS log first"); return; }
+  postDnsFilter("/api/settings/dns-filter", { clientLogOn: next }, next ? "Reading\u2026" : "", next ? "Reading the router's DNS log" : "The router's DNS log is no longer read");
+};
+$("setClientLogSave").onclick = () => {
+  const path = $("setClientLogPath").value.trim();
+  postDnsFilter("/api/settings/dns-filter", { clientLogPath: path, clientLogGateway: $("setClientLogGateway").value.trim() }, "Saving\u2026", path ? "Saved" : "The router's DNS log is forgotten");
+};
 $("setDnsFilterSave").onclick = async () => {
   const kind = $("setDnsFilterKind").value;
   // NextDNS has a profile ID in place of an address, and its certificate is always checked.

@@ -758,7 +758,7 @@ function renderDnsFilterCard() {
   const l = d.last, name = d.provider === "adguard" ? "AdGuard Home" : d.provider === "nextdns" ? "NextDNS" : "Pi-hole";
   $("dnsFilterSub").textContent = !l ? `Waiting for the first read from ${name}.`
     : `${name}: ${l.total.toLocaleString()} lookups in the last day, ${l.blocked.toLocaleString()} blocked (${l.percent}%). Read ${fmtAgo(l.at)}.` + (l.error ? ` The last try failed: ${l.error}` : "");
-  const clients = (l && l.clients) || [];
+  const clients = ((l && l.clients) || []).filter(c => !c.viaLog), behind = ((l && l.clients) || []).filter(c => c.viaLog);
   const shown = clients.slice(0, 12);
   body.innerHTML = shown.length ? shown.map(c => {
     const pct = c.queries ? Math.round(100 * c.blocked / c.queries) : 0;
@@ -767,9 +767,32 @@ function renderDnsFilterCard() {
     : `<div class="watch-note">${l ? "It hasn't answered any lookups yet." : ""}</div>`;
   // A count made from a sample of the newest blocks says so, or the devices' blocks would look as if they should add up to the total.
   if (l && l.approximate && clients.length) body.innerHTML += `<div class="watch-note">Each device's blocked count is from the newest 1,000 blocked lookups, so on a busy day they add up to less than the ${Number(l.blocked).toLocaleString()} blocked in all.</div>`;
+  if (l && l.log) body.innerHTML += dnsLogHtml(l.log, behind);
   const domains = (l && l.domains) || [];
   if (domains.length) body.innerHTML += `<div class="watch-note">Blocked most${d.provider === "nextdns" ? " (of the newest 1,000 blocked lookups)" : ""}:</div>` + domains.map(x => `<div class="health-row"><span>${esc(x.domain)}${x.reason ? `<small> ${esc(x.reason)}</small>` : ""}</span><span>${Number(x.count).toLocaleString()} blocked</span></div>`).join("");
   body.querySelectorAll("[data-host]").forEach(r => r.onclick = () => jumpToHost(Number(r.dataset.host)));
+}
+
+// What the router's own DNS log made of the blocks that reach NextDNS under the router's one name: the devices that asked, and what could not be given to one.
+// Every blocked lookup is in exactly one place, so these add up to the router's own count.
+function dnsLogHtml(lg, rows) {
+  const n = v => Number(v).toLocaleString();
+  if (lg.error) return `<div class="watch-note">The router's DNS log couldn't be used: ${esc(lg.error)}</div>`;
+  const total = lg.attributed + lg.several + lg.notFound + lg.before;
+  let h = `<div class="watch-note">Behind ${esc(lg.gateway)}, by your router's DNS log (${n(lg.attributed)} of ${n(total)}${lg.capped ? "+" : ""} blocked lookups matched to the device that asked):</div>`;
+  const shown = rows.slice(0, 12);
+  h += shown.length ? shown.map(c => {
+    const sub = c.mac && c.name !== c.mac ? c.mac : c.ip && c.name !== c.ip ? c.ip : "";
+    return `<div class="health-row bypass-row dnslog-row"${c.hostId ? ` data-host="${c.hostId}" style="cursor:pointer" title="Show this device"` : ""}><span>${esc(c.name || c.mac || c.ip)}${sub ? `<small> ${esc(sub)}</small>` : ""}</span><span>${n(c.blocked)} blocked</span></div>`;
+  }).join("") + (rows.length > shown.length ? `<div class="watch-note">And ${rows.length - shown.length} more.</div>` : "")
+    : `<div class="watch-note">None matched yet.</div>`;
+  const rest = [], one = (v, a, b) => v === 1 ? a : b;
+  if (lg.several) rest.push(`${n(lg.several)} ${one(lg.several, "was", "were")} asked for by more than one device at that moment, so which one is not known`);
+  if (lg.notFound) rest.push(`${n(lg.notFound)} ${one(lg.notFound, "isn't", "aren't")} in the log`);
+  if (lg.before) rest.push(`${n(lg.before)} ${one(lg.before, "is", "are")} older than the log${lg.since ? `, which begins ${fmtAgo(lg.since)}` : ""}`);
+  if (rest.length) h += `<div class="watch-note">The rest stay with ${esc(lg.gateway)}: ${rest.join("; ")}.</div>`;
+  if (lg.capped) h += `<div class="watch-note">BAMF reads up to 10,000 of a day's blocked lookups, and there were more: the extra stay with ${esc(lg.gateway)}.</div>`;
+  return h;
 }
 
 // ---- Devices that skip your DNS ----
