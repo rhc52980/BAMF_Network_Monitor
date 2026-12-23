@@ -635,6 +635,7 @@
   .set-row.set-stack .set-field .modal-input { flex: 1 1 150px; width: auto; min-width: 110px; }
   .set-row.set-stack .set-field input[type="number"].modal-input { flex: 0 0 5.5em; min-width: 5.5em; }
   .set-row.set-stack .set-field .inline-check { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-dim); white-space: nowrap; }
+  .set-row.set-stack .set-field .inline-check[hidden] { display: none; }
   .dest-route { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
   .dest-route[hidden] { display: none; }
   .dest-route label { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-dim); }
