@@ -36,6 +36,14 @@ test("on a phone every one of them reaches 44px without moving anything", () => 
   assert.match(phoneCss, /inset: -7px -2px/);                                                     // 30px + 14px = 44px
 });
 
+test("on any touch screen, wider than a phone too, a chip reaches 44px without changing its look", () => {
+  const coarse = css.slice(css.indexOf("@media (pointer: coarse)"));
+  const block = coarse.slice(0, coarse.search(/\r?\n  \}\r?\n/));
+  assert.match(block, /\.chip-btn \{ position: relative; \}/);
+  assert.match(block, /\.chip-btn::after \{ content: ""; position: absolute; inset: -7px -2px; \}/);   // 32px + 14px = 46px
+  assert.doesNotMatch(block, /\.toggle|\.more-btn|\.watch-star|\.port/);                               // only chips; the rest are the phone rule's
+});
+
 test("the latency box, the mDNS switch and each network's interval box have a name", () => {
   assert.match(html, /id="setLatencyAlertMs" aria-label="Slow answer limit, in milliseconds"/);
   assert.match(html, /id="setMdns" aria-label="Listen for mDNS announcements"/);
