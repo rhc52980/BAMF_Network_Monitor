@@ -47,7 +47,7 @@ public class SettingsTransferTests
             new("c", "Anything", "offline", "any", 30, "", "", true),
         }));
         var root = store.ExportSettings("2.3.0");
-        Assert.Equal(["a", "c"], root["alertRules"]!.AsArray().Select(r => (string?)r!["id"]).ToArray());
+        Assert.Equal(["a", "c"], root["alertRules"]!.AsArray().Select(r => (string)r!["id"]!).ToArray());
     }
 
     [Fact]

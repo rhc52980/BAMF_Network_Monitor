@@ -45,7 +45,7 @@ public class DeviceTypeTests
         var store = app.Services.GetRequiredService<HostStore>();
         store.UpsertSeen("aa:bb:cc:00:10:02", "192.168.30.61", "device-61", "Acme", "192.168.30.0/24");
         var id = store.GetAll().Single(h => h.Mac == "aa:bb:cc:00:10:02").Id;
-        Assert.Equal(null, store.SetDeviceType(id, "doorbell"));
+        Assert.Null(store.SetDeviceType(id, "doorbell"));
         Assert.NotNull(store.SetDeviceType(id, "toaster"));
         Assert.Equal("doorbell", store.GetDeviceTypes()[id]);
     }

@@ -50,7 +50,7 @@ public class SavedViewsTests
         await c.PostAsJsonAsync("/api/views", View("One"));
         await c.PostAsJsonAsync("/api/views", View("Two"));
         Assert.True((await c.PostAsJsonAsync("/api/views/delete", new { name = "one" })).IsSuccessStatusCode);
-        Assert.Equal(["Two"], (await Views(c)).EnumerateArray().Select(v => v.GetProperty("name").GetString()).ToArray());
+        Assert.Equal(["Two"], (await Views(c)).EnumerateArray().Select(v => v.GetProperty("name").GetString()!).ToArray());
         Assert.Equal(HttpStatusCode.NotFound, (await c.PostAsJsonAsync("/api/views/delete", new { name = "nope" })).StatusCode);
     }
 

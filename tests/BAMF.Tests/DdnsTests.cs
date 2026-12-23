@@ -124,7 +124,7 @@ public class DdnsTests
         var (d, store, r) = Set(app);
         r.Status = 503;
         for (var i = 0; i < 5; i++) await d.Run(false, default);
-        Assert.Single(store.GetAlerts(50).Where(a => a.Kind == "ddns"));
+        Assert.Single(store.GetAlerts(50), a => a.Kind == "ddns");
         Assert.DoesNotContain("SECRET123", store.GetAlerts(50).First(a => a.Kind == "ddns").Detail);
 
         r.Status = 200;
@@ -145,7 +145,7 @@ public class DdnsTests
         Assert.Equal(2, r.Calls.Count);
         r.Status = 500;
         for (var i = 0; i < 5; i++) await d.Run(true, default);
-        Assert.Empty(store.GetAlerts(50).Where(a => a.Kind == "ddns"));
+        Assert.DoesNotContain(store.GetAlerts(50), a => a.Kind == "ddns");
     }
 
     [Fact]

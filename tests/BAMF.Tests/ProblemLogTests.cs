@@ -97,7 +97,7 @@ public class ProblemLogTests
         Assert.Equal("warning", row.GetProperty("level").GetString());
 
         Assert.True((await c.PostAsync("/api/problems/clear", null)).IsSuccessStatusCode);
-        Assert.Empty((await c.GetFromJsonAsync<JsonElement>("/api/problems")).GetProperty("rows").EnumerateArray().Where(r => r.GetProperty("message").GetString()!.Contains("wasn't taken")));
+        Assert.DoesNotContain((await c.GetFromJsonAsync<JsonElement>("/api/problems")).GetProperty("rows").EnumerateArray(), r => r.GetProperty("message").GetString()!.Contains("wasn't taken"));
     }
 
     private sealed class RefusingFactory : IHttpClientFactory

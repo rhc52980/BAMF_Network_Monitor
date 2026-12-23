@@ -58,7 +58,7 @@ public class BulkUndoTests
         await c.PostAsJsonAsync("/api/hosts/bulk", new { ids = new[] { a }, action = "ignore" });
         await c.PostAsJsonAsync("/api/hosts/bulk", new { ids = new[] { a }, action = "tag", tag = "temp" });
         await c.PostAsJsonAsync("/api/hosts/bulk", new { ids = new[] { a }, action = "snooze", minutes = 60 });
-        Assert.NotEmpty(store.GetSnoozes().Where(kv => kv.Key == a));
+        Assert.Contains(store.GetSnoozes(), kv => kv.Key == a);
 
         Assert.True((await c.PostAsJsonAsync("/api/hosts/bulk/restore", new { states = new[] { before } })).IsSuccessStatusCode);
         var h = store.GetAll().Single(x => x.Id == a);

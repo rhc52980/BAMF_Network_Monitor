@@ -489,7 +489,7 @@ public class FirewallCountryDestinationTests
         var (c, f, _) = await Watching(app);
         f.Pages.Add(new() { Flow(Tv, "CN", "a.example.cn", "1.1.1.1", 443, "tcp", 1, 1) });
         await c.GetFromJsonAsync<JsonElement>($"{Url}?mac={Tv}&region=CN&days=7");
-        Assert.Equal(1, f.Asked.Count);
+        Assert.Single(f.Asked);
         await Download(c, $"mac={Tv}&region=CN&days=7&view=places");
         await Download(c, $"mac={Tv}&region=CN&days=7&view=ports");
         Assert.Single(f.Asked);

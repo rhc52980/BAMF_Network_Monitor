@@ -67,7 +67,7 @@ public class ScoreTests
         Assert.InRange(d.GetProperty("value").GetInt32(), 0, 100);
         // A fresh BAMF has no destination: that is one reason it isn't 100.
         Assert.Contains(d.GetProperty("reasons").EnumerateArray(), r => r.GetProperty("text").GetString()!.StartsWith("Nobody would hear"));
-        var hist = d.GetProperty("history").EnumerateArray().Select(h => (h.GetProperty("date").GetString(), h.GetProperty("value").GetInt32())).ToList();
+        var hist = d.GetProperty("history").EnumerateArray().Select(h => (h.GetProperty("date").GetString()!, h.GetProperty("value").GetInt32())).ToList();
         Assert.Equal(new[] { ("2026-10-05", 70), ("2026-10-06", 90) }, hist.Where(h => h.Item1!.StartsWith("2026-10-0")));
         Assert.DoesNotContain(hist, h => h.Item1 == "2026-08-01");
 

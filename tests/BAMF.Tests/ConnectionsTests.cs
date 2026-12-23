@@ -164,7 +164,7 @@ public class ConnectionsTests
 
         await rules.RecordScan(h, [80, 443, 22], Open(80), default);
         Assert.Equal(1, await rules.RecordScan(h, All, Open(80, 22, 8123), default));
-        var alert = Assert.Single(store.GetAlerts(100).Where(a => a.Kind == "port"));
+        var alert = Assert.Single(store.GetAlerts(100), a => a.Kind == "port");
         Assert.Contains("22", alert.Title);
         Assert.DoesNotContain("8123", alert.Title);
         Assert.Equal(h.Id, alert.HostId);
