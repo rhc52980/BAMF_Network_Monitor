@@ -7,13 +7,13 @@ https://github.com/user-attachments/assets/53f13791-953f-4041-a6c9-354da0ea6603
 BAMF watches your LAN at layer 2. It discovers every device via ARP — including
 the ones that ignore ping — remembers each MAC it has ever seen, and tells you
 when something new turns up or something you care about drops off. It runs as a
-Windows Service or a systemd unit, keeps everything in a single SQLite file, and
+Windows Service, a systemd unit or a launchd job on a Mac, keeps everything in a single SQLite file, and
 serves a dashboard on port 8840.
 
 [![Latest release](https://img.shields.io/github/v/release/rhc52980/BAMF_Network_Monitor)](https://github.com/rhc52980/BAMF_Network_Monitor/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/rhc52980/BAMF_Network_Monitor/total)](https://github.com/rhc52980/BAMF_Network_Monitor/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-lightgrey)
+![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey)
 
 Every release's notes are in one searchable file: [CHANGELOG.md](CHANGELOG.md).
 
@@ -43,6 +43,12 @@ data, which an OpenWrt router's own flash often isn't: use a USB drive, an SD ca
 The package has an installer for OpenWrt: `sh install.sh` from the extracted folder sets it all up, as a service
 that starts at boot (see the full documentation, *Install on OpenWrt*). So far this one has been run on an
 OpenWrt 25.12 virtual machine, not yet on a router.
+
+**macOS (Apple Silicon: M1 and newer):** download `BAMF-*-osx-arm64.tar.gz`, unpack it and run `sudo sh install.sh` from the
+extracted folder. It signs the program for your Mac, installs it to `/usr/local/bamf` and runs it as a system service that
+starts at boot (see the full documentation, *Install on macOS*). It runs as a service on purpose: macOS hides the other
+devices on the network from a program a normal user starts. `sudo sh install.sh --keep-awake` stops the Mac sleeping
+while BAMF runs. An Intel Mac isn't covered. So far this one has been tried on one Mac mini.
 
 **Docker** (amd64 and arm64), on the host's network because ARP can't cross
 Docker's own:
@@ -147,7 +153,7 @@ a Firewalla firewall, for one, is read through Firewalla's own cloud service.
 **Operating it**
 - Version and build date in the header, the log and the API, so "which build is
   this?" is always answerable
-- Runs as a Windows service, a systemd service, a Docker container or a Home Assistant add-on
+- Runs as a Windows service, a systemd service, a launchd job on a Mac, a Docker container or a Home Assistant add-on
 - One script installs *and* updates, preserving your config and database
 - Scheduled nightly backups keeping 30 snapshots, safe to sync to cloud storage
 - A short setup on first start: which networks to watch, and a password
