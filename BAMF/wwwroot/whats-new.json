@@ -2,6 +2,14 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.77.1",
+      "date": "2026-12-23",
+      "items": [
+        "On the NextDNS card, each device's blocked count now comes from NextDNS's own total for that device, so the devices add up to the blocked count for the day. Before, they were counted from the newest 1,000 blocked lookups, which on a busy day added up to far less than the total (1,000 against 2,501 on one real profile). It costs one small extra request per device every five minutes. If NextDNS won't give the per-device totals, BAMF falls back to the sample as before.",
+        "When a count on the DNS filter card is from a sample (the fallback, or AdGuard Home, which always counts that way), the card now says so and why the devices add up to less than the whole. The NextDNS Blocked most list is headed to say it is counted from the newest 1,000 blocked lookups."
+      ]
+    },
+    {
       "version": "2.77.0",
       "date": "2026-12-22",
       "items": [
