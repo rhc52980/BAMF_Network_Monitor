@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
@@ -21,19 +22,27 @@ namespace LanWatch.Services;
 /// </summary>
 public sealed class DnsFilterReader : BackgroundService
 {
-    public sealed record Client(string Ip, string Name, long Queries, long Blocked);
+    // Mac and ViaLog: a device that came from the gateway's own log (see DnsClientLog), not from the filter. Its Queries is 0 because only what was blocked is known.
+    public sealed record Client(string Ip, string Name, long Queries, long Blocked, string Mac = "", bool ViaLog = false);
     public sealed record BlockedDomain(string Domain, string Reason, long Count);
     // Domains is null in what an older version saved, and for a filter that didn't say. Approximate: each device's blocked count was counted from a
     // sample of the newest blocks, not read from the filter's own totals, so on a busy day they add up to less than the total.
-    public sealed record Snapshot(string At, string Provider, long Total, long Blocked, double Percent, List<Client> Clients, string? Error, List<BlockedDomain>? Domains = null, bool Approximate = false);
+    // Log: how the blocked lookups of the gateway device were sorted by the gateway's own log; null when that is off.
+    public sealed record Snapshot(string At, string Provider, long Total, long Blocked, double Percent, List<Client> Clients, string? Error, List<BlockedDomain>? Domains = null, bool Approximate = false, ClientLogInfo? Log = null);
+    // Attributed: blocked lookups given to the device that asked. Several: more than one device asked for that name around then. NotFound: the log has nothing
+    // for it. Before: older than the log's first line. Capped: there were more blocked lookups than BAMF reads in a round.
+    public sealed record ClientLogInfo(string Gateway, long Attributed, long Several, long NotFound, long Before, bool Capped, string? Since, string? Error);
 
     public static readonly TimeSpan Every = TimeSpan.FromMinutes(5);
     public const int MostClients = 30;
     public const int MostDomains = 10;
+    // A day's blocked lookups are read a thousand a page, this many pages at most; past that the rest stay with the gateway.
+    public const int MostLogPages = 10;
     public const string NextDnsApi = "https://api.nextdns.io";
     private const int AdGuardLogSample = 1000;
 
     private readonly HostStore _store;
+    private readonly DnsClientLog _clientLog;
     private readonly IHttpClientFactory _http;
     private readonly ILogger<DnsFilterReader> _log;
     private readonly SemaphoreSlim _busy = new(1, 1);
@@ -41,9 +50,9 @@ public sealed class DnsFilterReader : BackgroundService
     /// <summary>Sends a request and returns the status and body. Swapped out by tests.</summary>
     internal Func<HttpRequestMessage, CancellationToken, Task<(int Status, string Body)>>? Send { get; set; }
 
-    public DnsFilterReader(HostStore store, IHttpClientFactory http, ILogger<DnsFilterReader> log)
+    public DnsFilterReader(HostStore store, DnsClientLog clientLog, IHttpClientFactory http, ILogger<DnsFilterReader> log)
     {
-        _store = store; _http = http; _log = log;
+        _store = store; _clientLog = clientLog; _http = http; _log = log;
     }
 
     public string Provider => _store.GetSetting("dnsFilter") is "adguard" or "nextdns" ? _store.GetSetting("dnsFilter")! : "pihole";
@@ -217,6 +226,11 @@ public sealed class DnsFilterReader : BackgroundService
         return doc;
     }
 
+    private static IEnumerable<JsonElement> Rows(JsonDocument d) =>
+        d.RootElement.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Array ? data.EnumerateArray() : Enumerable.Empty<JsonElement>();
+    private static string Str(JsonElement e, string name) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+    private static long Num(JsonElement e, string name) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.TryGetInt64(out var n) ? n : 0;
+
     private async Task<Snapshot> NextDns(CancellationToken ct)
     {
         if (Secret == "") throw new InvalidOperationException("NextDNS needs the API key: find it under Account on my.nextdns.io.");
@@ -224,11 +238,6 @@ public sealed class DnsFilterReader : BackgroundService
         using var status = await NextDnsGet($"/profiles/{id}/analytics/status?from=-1d", "its totals", ct);
         using var devices = await NextDnsGet($"/profiles/{id}/analytics/devices?from=-1d&limit={MostClients}", "its devices", ct);
         using var log = await NextDnsGet($"/profiles/{id}/logs?from=-1d&status=blocked&limit=1000", "what it blocked", ct);
-
-        static IEnumerable<JsonElement> Rows(JsonDocument d) =>
-            d.RootElement.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Array ? data.EnumerateArray() : Enumerable.Empty<JsonElement>();
-        static string Str(JsonElement e, string name) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
-        static long Num(JsonElement e, string name) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.TryGetInt64(out var n) ? n : 0;
 
         long total = 0, blocked = 0;
         foreach (var row in Rows(status)) { var n = Num(row, "queries"); total += n; if (Str(row, "status") == "blocked") blocked += n; }
@@ -266,16 +275,71 @@ public sealed class DnsFilterReader : BackgroundService
         catch (InvalidOperationException) { exact = null; }
 
         var clients = new List<Client>();
+        string? gatewayName = null;      // what the gateway is called in the list, once it is found
+        var gateway = _clientLog.On ? _clientLog.Gateway : "";
         foreach (var row in Rows(devices))
         {
             var did = Str(row, "id");
             if (did == "") continue;
             var name = did == "__UNIDENTIFIED__" ? "Not identified" : Str(row, "name") is { Length: > 0 } n ? n : did;
+            if (gateway != "" && gatewayName is null && (did == gateway || string.Equals(name, gateway, StringComparison.OrdinalIgnoreCase))) gatewayName = name;
             clients.Add(new Client(ipOf.GetValueOrDefault(did, ""), name, Num(row, "queries"), exact is not null ? exact.GetValueOrDefault(did) : blockedBy.GetValueOrDefault(did)));
         }
         var top = domains.OrderByDescending(d => d.Value.Count).ThenBy(d => d.Key, StringComparer.OrdinalIgnoreCase).Take(MostDomains)
             .Select(d => new BlockedDomain(d.Key, d.Value.Reason, d.Value.Count)).ToList();
-        return Make("nextdns", total, blocked, clients) with { Domains = top, Approximate = exact is null };
+        var snap = Make("nextdns", total, blocked, clients) with { Domains = top, Approximate = exact is null };
+        return _clientLog.On ? await AttributeBlocks(snap, id, gateway, gatewayName, ct) : snap;
+    }
+
+    /// <summary>
+    /// When the gateway forwards every question to NextDNS, all of its blocks arrive under the gateway's one name. The gateway's own DNS log says which device
+    /// asked each one, so the day's blocked lookups from the gateway are read, matched to that log, and given to the devices that asked. The gateway's row keeps
+    /// what could not be given to anyone, so every row still adds up to NextDNS's own total. If the log can't be read, nothing changes but a note saying why.
+    /// </summary>
+    private async Task<Snapshot> AttributeBlocks(Snapshot snap, string profile, string gateway, string? gatewayName, CancellationToken ct)
+    {
+        ClientLogInfo Note(string why) => new(gateway, 0, 0, 0, 0, false, null, why);
+        if (gateway == "") return snap with { Log = Note("Choose which NextDNS device is your router.") };
+        var why = _clientLog.Refresh();
+        if (why is not null) return snap with { Log = Note(why) };
+        if (gatewayName is null) return snap with { Log = Note($"NextDNS lists no device called {gateway} among its busiest, so there is nothing to split.") };
+
+        var rows = new List<BlockedRow>();
+        string? cursor = null;
+        var capped = false;
+        for (var page = 0; page < MostLogPages; page++)
+        {
+            // raw=1: the lookups as NextDNS logged them, with the type of each.
+            var path = $"/profiles/{Uri.EscapeDataString(profile)}/logs?from=-1d&status=blocked&limit=1000&raw=1" + (cursor is null ? "" : "&cursor=" + Uri.EscapeDataString(cursor));
+            using var doc = await NextDnsGet(path, "what it blocked", ct);
+            foreach (var e in Rows(doc))
+            {
+                var dev = e.TryGetProperty("device", out var d) ? d : default;
+                var id = Str(dev, "id") is { Length: > 0 } a ? a : Str(e, "device_id");
+                var name = Str(dev, "name") is { Length: > 0 } b ? b : Str(e, "device_name");
+                if (!(id == gateway || string.Equals(name, gateway, StringComparison.OrdinalIgnoreCase) || string.Equals(name, gatewayName, StringComparison.OrdinalIgnoreCase))) continue;
+                if (!DateTimeOffset.TryParse(Str(e, "timestamp"), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var at)) continue;
+                var domain = ZeekDns.NormalizeDomain(Str(e, "domain"));
+                if (domain == "") continue;
+                rows.Add(new BlockedRow(at, domain, Str(e, "type").ToUpperInvariant()));
+            }
+            cursor = doc.RootElement.TryGetProperty("meta", out var meta) && meta.TryGetProperty("pagination", out var pg) && pg.TryGetProperty("cursor", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() : null;
+            if (string.IsNullOrEmpty(cursor)) break;
+            if (page == MostLogPages - 1) capped = true;
+        }
+
+        var result = _clientLog.Index.Attribute(rows);
+        var clients = snap.Clients.ToList();
+        var gw = clients.FindIndex(c => !c.ViaLog && c.Name == gatewayName);
+        // What was given away comes off the gateway's row; the rest (and anything past the page limit) stays there.
+        if (gw >= 0) clients[gw] = clients[gw] with { Blocked = Math.Max(0, clients[gw].Blocked - result.Matched) };
+        clients.AddRange(result.Clients.Take(MostClients).Select(r => new Client(r.Ip, r.Mac != "" ? r.Mac : r.Ip, 0, r.Blocked, r.Mac, true)));
+        var since = _clientLog.Index.Oldest;
+        return snap with
+        {
+            Clients = clients,
+            Log = new ClientLogInfo(gateway, result.Matched, result.Several, result.NotFound, result.Before, capped, since is null ? null : DnsClientLog.Iso(since.Value), null),
+        };
     }
 
     private async Task<JsonDocument> Get(HttpRequestMessage req, string what, CancellationToken ct)

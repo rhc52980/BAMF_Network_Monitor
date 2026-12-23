@@ -425,7 +425,7 @@ Everything BAMF initiates on its own, and how it's protected:
 | Your DNS server, asked for `dns.google` | **plain DNS (UDP 53)** | Once a reading, with the internet watch on and **Internet quality alerts** on, to time a lookup |
 | Firewalla MSP (`<your domain>.firewalla.net`, or `firewalla.net`) | **HTTPS**, and only Firewalla's own addresses | Every one, five or fifteen minutes (your choice), only if you add a Firewalla under **Firewalls** and switch it on. A read-only request for its device list and, with security alarms on, its alarms of the last day, with your token in a header. Firewalla sees BAMF's public address and the token you gave it |
 | Your Pi-hole or AdGuard Home (the address you typed, on your own network) | **HTTP or HTTPS**, as you typed it | Every five minutes, only if you switch on **Read a Pi-hole, AdGuard Home or NextDNS**: a login (Pi-hole) and three or four small read-only requests for its totals, busiest clients and most-blocked names. Nothing leaves your network |
-| NextDNS (`api.nextdns.io`) | **HTTPS**, certificate always checked | Every five minutes, only if you choose **NextDNS** in that same setting and switch it on. Three read-only requests (totals, devices, the newest blocked lookups of the last day), then one more per device for its own blocked total (at most 30), carrying your API key and profile ID. Nothing about your network is sent |
+| NextDNS (`api.nextdns.io`) | **HTTPS**, certificate always checked | Every five minutes, only if you choose **NextDNS** in that same setting and switch it on. Three read-only requests (totals, devices, the newest blocked lookups of the last day), then one more per device for its own blocked total (at most 30), carrying your API key and profile ID; with **Name the devices behind your router** on, also up to ten more pages of the day's blocked lookups. Nothing about your network is sent |
 | Cloudflare, then your own update URL (`speed.cloudflare.com`, then whatever you saved) | **HTTPS** (or HTTP, if that is what you typed) | Every 15 minutes, only if you switch on **Dynamic DNS update**: one request to Cloudflare for a file of no bytes, to learn this network's public address, and, when it isn't the one last updated, one request to the URL you saved, with the address filled in. Your provider sees this network's public address and the name you update |
 | A time server (the one you name, else one your DHCP hands out, else `pool.ntp.org`) | **plain SNTP (UDP 123)**: a 48-byte request, a 48-byte answer | Every six hours, only if you switch on the **Clock check**, and when you press Check now. The server sees this machine's public address, as any server does, and nothing else |
 | Your webhook | **whatever scheme your URL uses** | When a new host appears, a watched host changes state, or an alert fires |
@@ -2308,8 +2308,8 @@ scan, or delete a thing.
 | POST | `/api/settings/dns-bypass-watch` | Body `{"enabled": false}` — the card on Activity listing devices that ask a DNS server other than the network's own. On by default |
 | POST | `/api/settings/dns-bypass-alert` | Body `{"enabled": true}` — an alert, once per device, the first time it asks such a server. Off by default |
 | POST | `/api/settings/same-device-hints` | Body `{"enabled": false}` — the Same phone, new address? suggestions. On by default |
-| GET | `/api/dns-filter` | The Pi-hole, AdGuard Home or NextDNS reader: `{"enabled", "configured", "provider", "url", "profile", "user", "hasSecret", "insecure", "last": {"at", "provider", "total", "blocked", "percent", "error", "clients": [{"ip", "name", "hostId", "queries", "blocked"}], "domains": [{"domain", "reason", "count"}]}}`. `last` is null until it has read. The password or key is never returned; `hostId` is the device BAMF knows at that address (or, for a NextDNS device with no address, by that name), or null; `domains` is the names blocked most, with the list or rule NextDNS gave as `reason` |
-| POST | `/api/settings/dns-filter` | Body `{"enabled": true, "provider": "pihole", "url": "http://192.168.2.5", "user": "", "secret": "…", "insecure": false}`, any of them. `provider` is `pihole`, `adguard` or `nextdns`; a trailing `/admin` is dropped; 400 for an address that isn't http or https or carries a login, or for switching on without one. For `nextdns` give `profile` (the ID, or the address of its page on my.nextdns.io) and the API key as `secret`. An empty `url` or `profile` forgets it and switches reading off; an empty `secret` forgets the password. Changing the provider forgets the saved password (unless a new one comes in the same request), the last read, and switches reading off, so a Pi-hole password is never sent to NextDNS. Switching on reads at once |
+| GET | `/api/dns-filter` | The Pi-hole, AdGuard Home or NextDNS reader: `{"enabled", "configured", "provider", "url", "profile", "user", "hasSecret", "insecure", "clientLog": {"on", "path", "gateway", "error", "lines"}, "last": {"at", "provider", "total", "blocked", "percent", "error", "clients": [{"ip", "name", "hostId", "queries", "blocked", "mac", "viaLog"}], "domains": [{"domain", "reason", "count"}], "log": {"gateway", "attributed", "several", "notFound", "before", "capped", "since", "error"}}}`. `last` is null until it has read. The password or key is never returned; `hostId` is the device BAMF knows at that address (or, for a NextDNS device with no address, by that name; for a `viaLog` device, by its MAC), or null; `viaLog` marks a device named by the router's own DNS log, and `log` says how its blocks were sorted (null with the log off); `domains` is the names blocked most, with the list or rule NextDNS gave as `reason` |
+| POST | `/api/settings/dns-filter` | Body `{"enabled": true, "provider": "pihole", "url": "http://192.168.2.5", "user": "", "secret": "…", "insecure": false}`, any of them. `provider` is `pihole`, `adguard` or `nextdns`; a trailing `/admin` is dropped; 400 for an address that isn't http or https or carries a login, or for switching on without one. For `nextdns` give `profile` (the ID, or the address of its page on my.nextdns.io) and the API key as `secret`. An empty `url` or `profile` forgets it and switches reading off; an empty `secret` forgets the password. For the router's log give any of `clientLogPath` (the whole path of the file; empty forgets it and switches it off), `clientLogGateway` (the router's name or ID in NextDNS) and `clientLogOn` (400 without a path). Changing the provider forgets the saved password (unless a new one comes in the same request), the last read, and switches reading off, so a Pi-hole password is never sent to NextDNS. Switching on reads at once |
 | POST | `/api/dns-filter/run` | Read now, whatever the schedule and even with the switch off; 409 without an address, 429 if read less than ten seconds ago |
 | GET | `/api/same-device` | `{"enabled", "groups": [{"key", "name", "keepId", "members": [{"id", "mac", "ip", "subnet", "online", "ignored", "firstSeen", "lastSeen"}]}]}`: records with a made-up MAC that share a name, are never online together and aren't combined already. `groups` is empty with the switch off |
 | POST | `/api/same-device/combine` | Body `{"key": "…"}` (a `key` from the list) — combine the group into one device: the others become network cards of `keepId`, the one seen most recently. `{"combined", "error"}`; 400 for a suggestion that isn't on offer any more |
@@ -5817,6 +5817,38 @@ internet** on the Network connections card.
 - It was written from NextDNS's published API documentation (still marked beta) and
   tried against stand-ins, not a real account. If the card shows an error you think is
   wrong, the message says which of the three requests failed.
+
+#### Name the devices behind your router (NextDNS)
+
+When a router such as a Firewalla forwards every lookup to NextDNS, NextDNS sees them all as one
+device, the router, so its card can't say which of your devices asked for a name that was blocked.
+The router itself knows: it keeps its own DNS log. **Settings → Scanning → Name the devices behind
+your router (NextDNS)** (shown with NextDNS chosen, **off by default**) has BAMF read that log, read
+only, and match each blocked lookup to the device that asked, by name, type and time (within two
+seconds either way). The card then lists those devices under the router, with what each was blocked.
+
+- **The log** is Zeek's DNS log in JSON, one lookup a line with the asking device's address and MAC.
+  A **Firewalla** keeps one, at `/log/blog/current/dns.log` (also `/bspool/manager/dns.log`); anything
+  else that writes Zeek's JSON `dns.log` works too. Give BAMF the path of the file, and the name (or
+  ID) NextDNS shows for your router in its devices, which the box suggests from the list.
+- **In Docker**, the log's folder has to be inside the container: add a read-only mount such as
+  `-v /log/blog:/dns-log:ro` and give the path as `/dns-log/current/dns.log`. BAMF only ever opens the
+  file to read it.
+- **Every blocked lookup ends up in one place**, so the parts add up to NextDNS's own count: given to
+  the device that asked; **asked for by more than one device** at that moment (BAMF doesn't guess, and
+  a router that answers a second device from its cache can cause this); **not in the log**; or **older
+  than the log**. Whatever isn't given to a device stays on the router's row, and the card says how
+  many of each.
+- **It reads only what the log has now.** BAMF follows the file as it is written, and starts again
+  when the router rotates it, but doesn't read older rotated files: after a restart, or on the first
+  day, blocks from before the log's first line show as older than the log.
+- **Nothing is saved.** The last day's lookups (at most 200,000, the oldest dropped first) are kept in
+  memory and are read again from the file after a restart. Only the totals per device go into the card.
+  BAMF asks NextDNS for up to ten pages (10,000) of the day's blocked lookups each time, and the card
+  says when there were more than that.
+- If the file is missing, can't be read or isn't a Zeek JSON log, the card says so and carries on as
+  it did before. Switching it off puts it back exactly as it was.
+- **Tried so far** against Firewalla samples and stand-ins, not yet on a router running it for days.
 
 The API is `GET /api/dns-filter`, `POST /api/settings/dns-filter` and
 `POST /api/dns-filter/run`.

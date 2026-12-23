@@ -731,6 +731,8 @@
   .same-head .sub { margin: 0; }
   .same-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0 2px; }
   .bypass-row small { color: var(--text-dim); }
+  /* The devices found through the router's own DNS log sit under the router's row, so they are set in a step. */
+  .dnslog-row { padding-left: 12px; }
   .health-vol { margin-top: 6px; }
   .health-bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
   .health-bar i { display: block; height: 100%; background: var(--led-on); }
@@ -1070,6 +1072,7 @@
     display: flex; align-items: flex-start; justify-content: space-between;
     gap: 16px; padding: 10px 0; border-top: 1px solid var(--line);
   }
+  .set-row[hidden] { display: none; }
   .set-label { display: flex; flex-direction: column; gap: 2px; }
   .set-hint { color: var(--text-dim); font-size: 12px; font-weight: 400; }
   /* Fixed width so the input's left edge lines up down the column: without it
