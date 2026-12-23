@@ -50,8 +50,8 @@ public partial class ScannerService
                 var nics = ScannedInterfaces();
                 await PingAllNodes(nics, ct);
                 var now = DateTime.UtcNow;
-                var entries = OperatingSystem.IsWindows()
-                    ? await ReadNeighboursWindows(nics.Select(n => n.Index).ToHashSet(), ct)
+                var entries = OperatingSystem.IsWindows() ? await ReadNeighboursWindows(nics.Select(n => n.Index).ToHashSet(), ct)
+                    : OperatingSystem.IsMacOS() ? await ReadNeighboursMac(nics.Select(n => n.Name).ToHashSet(), ct)
                     : await ReadNeighboursLinux(nics.Select(n => n.Name).ToHashSet(), ct);
                 foreach (var (ip, mac) in entries)
                     if (Usable(mac, ip) is { } addr) seen.Add((mac, addr, now));
@@ -132,6 +132,33 @@ public partial class ScannerService
             if (Ipv6InterfaceHeader().Match(line) is { Success: true } head) { keep = interfaces.Contains(int.Parse(head.Groups[1].Value)); continue; }
             if (keep && Ipv6NeighbourLine().Match(line) is { Success: true } m)
                 list.Add((m.Groups[1].Value, m.Groups[2].Value.Replace('-', ':').ToUpperInvariant()));
+        }
+        return list;
+    }
+
+    /// <summary>macOS: `ndp -an`.</summary>
+    private static async Task<List<(string Ip, string Mac)>> ReadNeighboursMac(HashSet<string> interfaces, CancellationToken ct)
+    {
+        var psi = new ProcessStartInfo(MacTool("ndp"), "-an") { RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true };
+        using var proc = Process.Start(psi) ?? throw new InvalidOperationException("the ndp command didn't start");
+        var output = await proc.StandardOutput.ReadToEndAsync(ct);
+        await proc.WaitForExitAsync(ct);
+        return ParseNdpMac(output, interfaces);
+    }
+
+    /// <summary>
+    /// The output of macOS's `ndp -an`, a table of "Neighbor, Linklayer Address, Netif, Expire, St, Flgs, Prbs":
+    /// "fe80::4d3:715b:c8bb:a5da%en0  c8:d0:83:c7:d7:9  en0  23h58m34s  S". The address carries its interface after a %, the MAC leaves the zeros
+    /// off each part, and an entry that never answered says "(incomplete)". Only the given interfaces are kept.
+    /// </summary>
+    internal static List<(string Ip, string Mac)> ParseNdpMac(string output, HashSet<string> interfaces)
+    {
+        var list = new List<(string, string)>();
+        foreach (var line in output.Split('\n'))
+        {
+            var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length < 3 || !parts[0].Contains(':') || PadMac(parts[1]) is not { } mac || !interfaces.Contains(parts[2])) continue;
+            list.Add((parts[0], mac));
         }
         return list;
     }
