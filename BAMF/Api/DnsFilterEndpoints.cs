@@ -13,7 +13,7 @@ internal static class DnsFilterEndpoints
         var hosts = store.GetAll();
         object? shown = last is null ? null : new
         {
-            at = last.At, provider = last.Provider, total = last.Total, blocked = last.Blocked, percent = last.Percent, error = last.Error,
+            at = last.At, provider = last.Provider, total = last.Total, blocked = last.Blocked, percent = last.Percent, error = last.Error, approximate = last.Approximate,
             clients = last.Clients.Select(c =>
             {
                 // By address when it gave one; NextDNS often gives only a name, so that is tried by name.

@@ -22,6 +22,7 @@ public class DnsFilterTests
         public int TopDomainsStatus = 200;
         public readonly List<string?> Keys = new();
         public int NextDnsStatus = 200;
+        public int DeviceStatusStatus = 200;     // what a status request for one device answers
         public string? NextDnsBody;      // when set, what every NextDNS call answers
 
         public Task<(int, string)> Answer(HttpRequestMessage req, CancellationToken _)
@@ -34,6 +35,12 @@ public class DnsFilterTests
             {
                 if (NextDnsStatus != 200) return Task.FromResult((NextDnsStatus, "{}"));
                 if (NextDnsBody is not null) return Task.FromResult((200, NextDnsBody));
+                if (path.Contains("/analytics/status") && path.Contains("device="))
+                {
+                    if (DeviceStatusStatus != 200) return Task.FromResult((DeviceStatusStatus, "{}"));
+                    var blockedFor = path.Contains("device=AB12C") ? 120 : path.Contains("device=8TD1G") ? 30 : 5;
+                    return Task.FromResult((200, "{\"data\":[{\"status\":\"default\",\"queries\":700},{\"status\":\"blocked\",\"queries\":" + blockedFor + "}]}"));
+                }
                 if (path.Contains("/analytics/status")) return Task.FromResult((200, """{"data":[{"status":"default","queries":1842},{"status":"blocked","queries":246},{"status":"allowed","queries":37}]}"""));
                 if (path.Contains("/analytics/devices")) return Task.FromResult((200, """{"data":[{"id":"8TD1G","name":"Kitchen tablet","queries":614},{"id":"AB12C","name":"living-room-tv","queries":900},{"id":"__UNIDENTIFIED__","queries":82}]}"""));
                 if (path.Contains("/logs")) return Task.FromResult((200, """{"data":[{"domain":"ads.example.com","status":"blocked","reasons":[{"id":"denylist","name":"Denylist"}],"device":{"id":"AB12C","name":"living-room-tv","localIp":"192.168.2.40"}},{"domain":"ads.example.com","status":"blocked","reasons":[{"id":"denylist","name":"Denylist"}],"device":{"id":"AB12C","localIp":"192.168.2.40"}},{"domain":"track.example.net","status":"blocked","reasons":[{"id":"nextdns-recommended","name":"NextDNS Ads & Trackers Blocklist"}],"device":{"id":"8TD1G","name":"Kitchen tablet"}},{"domain":"odd.example.org","status":"blocked","reasons":[]}]}"""));
@@ -265,18 +272,51 @@ public class DnsFilterTests
         Assert.Equal(2125, snap.Total);                                     // every status counts as a lookup
         Assert.Equal(246, snap.Blocked);
         Assert.Equal(11.6, snap.Percent);
-        Assert.Equal(new[] { "GET /profiles/c2ke6y/analytics/status?from=-1d", "GET /profiles/c2ke6y/analytics/devices?from=-1d&limit=30", "GET /profiles/c2ke6y/logs?from=-1d&status=blocked&limit=1000" }, f.Calls);
+        Assert.Equal(new[] { "GET /profiles/c2ke6y/analytics/status?from=-1d", "GET /profiles/c2ke6y/analytics/devices?from=-1d&limit=30", "GET /profiles/c2ke6y/logs?from=-1d&status=blocked&limit=1000",
+            "GET /profiles/c2ke6y/analytics/status?from=-1d&device=8TD1G", "GET /profiles/c2ke6y/analytics/status?from=-1d&device=AB12C", "GET /profiles/c2ke6y/analytics/status?from=-1d&device=__UNIDENTIFIED__" }, f.Calls);
+        Assert.False(snap.Approximate);
         Assert.All(f.Keys, k => Assert.Equal("KEY123", k));
         Assert.DoesNotContain(f.Calls, c => c.Contains("KEY123"));          // never in the address
 
-        Assert.Equal(("living-room-tv", "192.168.2.40", 900L, 2L), (snap.Clients[0].Name, snap.Clients[0].Ip, snap.Clients[0].Queries, snap.Clients[0].Blocked));   // busiest first; its address comes from the log
-        Assert.Equal(("Kitchen tablet", "", 614L, 1L), (snap.Clients[1].Name, snap.Clients[1].Ip, snap.Clients[1].Queries, snap.Clients[1].Blocked));              // no address given, none made up
+        Assert.Equal(("living-room-tv", "192.168.2.40", 900L, 120L), (snap.Clients[0].Name, snap.Clients[0].Ip, snap.Clients[0].Queries, snap.Clients[0].Blocked));   // busiest first; its address comes from the log, its blocks from the device's own totals
+        Assert.Equal(("Kitchen tablet", "", 614L, 30L), (snap.Clients[1].Name, snap.Clients[1].Ip, snap.Clients[1].Queries, snap.Clients[1].Blocked));              // no address given, none made up
         Assert.Equal("Not identified", snap.Clients[2].Name);
-        Assert.Equal(0, snap.Clients[2].Blocked);
+        Assert.Equal(5, snap.Clients[2].Blocked);
 
         Assert.Equal(new[] { "ads.example.com", "odd.example.org", "track.example.net" }, snap.Domains!.Select(d => d.Domain));    // most first, ties by name
         Assert.Equal(("Denylist", 2L), (snap.Domains[0].Reason, snap.Domains[0].Count));
         Assert.Equal("", snap.Domains[1].Reason);                           // a block with no reason is still listed
+    }
+
+    [Fact]
+    public async Task Nextdns_blocks_per_device_are_exact_even_when_they_add_up_to_more_than_the_log_sample_held()
+    {
+        using var app = new BamfApp();
+        var (r, _, _) = SetNextDns(app);
+        var snap = await r.Refresh(default);
+        // The sample held four blocked lookups; the devices' own totals say 155, and they are what is shown.
+        Assert.Equal(155, snap!.Clients.Sum(c => c.Blocked));
+    }
+
+    [Fact]
+    public async Task If_nextdns_will_not_split_the_totals_by_device_the_sample_is_used_and_the_read_says_so_without_failing()
+    {
+        using var app = new BamfApp();
+        var (r, _, f) = SetNextDns(app);
+        f.DeviceStatusStatus = 400;
+        var snap = await r.Refresh(default);
+        Assert.Null(snap!.Error);
+        Assert.True(snap.Approximate);
+        Assert.Equal(2125, snap.Total);
+        Assert.Equal(new long[] { 2, 1, 0 }, snap.Clients.Select(c => c.Blocked));          // counted from the sample, as before
+    }
+
+    [Fact]
+    public async Task An_adguard_home_read_is_marked_approximate_and_a_pihole_is_not()
+    {
+        using var app = new BamfApp();
+        Assert.True((await Set(app, "adguard", "pw", "admin").R.Refresh(default))!.Approximate);
+        Assert.False((await Set(app).R.Refresh(default))!.Approximate);
     }
 
     [Fact]

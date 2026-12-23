@@ -765,8 +765,10 @@ function renderDnsFilterCard() {
     return `<div class="health-row bypass-row"${c.hostId ? ` data-host="${c.hostId}" style="cursor:pointer" title="Show this device"` : ""}><span>${esc(c.name || c.ip)}${c.name && c.ip ? `<small> ${esc(c.ip)}</small>` : ""}</span><span>${Number(c.queries).toLocaleString()} lookups · ${Number(c.blocked).toLocaleString()} blocked${c.queries ? ` (${pct}%)` : ""}</span></div>`;
   }).join("") + (clients.length > shown.length ? `<div class="watch-note">And ${clients.length - shown.length} more.</div>` : "")
     : `<div class="watch-note">${l ? "It hasn't answered any lookups yet." : ""}</div>`;
+  // A count made from a sample of the newest blocks says so, or the devices' blocks would look as if they should add up to the total.
+  if (l && l.approximate && clients.length) body.innerHTML += `<div class="watch-note">Each device's blocked count is from the newest 1,000 blocked lookups, so on a busy day they add up to less than the ${Number(l.blocked).toLocaleString()} blocked in all.</div>`;
   const domains = (l && l.domains) || [];
-  if (domains.length) body.innerHTML += `<div class="watch-note">Blocked most:</div>` + domains.map(x => `<div class="health-row"><span>${esc(x.domain)}${x.reason ? `<small> ${esc(x.reason)}</small>` : ""}</span><span>${Number(x.count).toLocaleString()} blocked</span></div>`).join("");
+  if (domains.length) body.innerHTML += `<div class="watch-note">Blocked most${d.provider === "nextdns" ? " (of the newest 1,000 blocked lookups)" : ""}:</div>` + domains.map(x => `<div class="health-row"><span>${esc(x.domain)}${x.reason ? `<small> ${esc(x.reason)}</small>` : ""}</span><span>${Number(x.count).toLocaleString()} blocked</span></div>`).join("");
   body.querySelectorAll("[data-host]").forEach(r => r.onclick = () => jumpToHost(Number(r.dataset.host)));
 }
 

@@ -23,8 +23,9 @@ public sealed class DnsFilterReader : BackgroundService
 {
     public sealed record Client(string Ip, string Name, long Queries, long Blocked);
     public sealed record BlockedDomain(string Domain, string Reason, long Count);
-    // Domains is null in what an older version saved, and for a filter that didn't say.
-    public sealed record Snapshot(string At, string Provider, long Total, long Blocked, double Percent, List<Client> Clients, string? Error, List<BlockedDomain>? Domains = null);
+    // Domains is null in what an older version saved, and for a filter that didn't say. Approximate: each device's blocked count was counted from a
+    // sample of the newest blocks, not read from the filter's own totals, so on a busy day they add up to less than the total.
+    public sealed record Snapshot(string At, string Provider, long Total, long Blocked, double Percent, List<Client> Clients, string? Error, List<BlockedDomain>? Domains = null, bool Approximate = false);
 
     public static readonly TimeSpan Every = TimeSpan.FromMinutes(5);
     public const int MostClients = 30;
@@ -192,7 +193,7 @@ public sealed class DnsFilterReader : BackgroundService
         if (root.TryGetProperty("top_blocked_domains", out var tb) && tb.ValueKind == JsonValueKind.Array)
             top = tb.EnumerateArray().SelectMany(item => item.ValueKind == JsonValueKind.Object ? item.EnumerateObject() : Enumerable.Empty<JsonProperty>())
                 .Select(p => new BlockedDomain(p.Name, "", p.Value.TryGetInt64(out var n) ? n : 0)).Take(MostDomains).ToList();
-        return Make("adguard", Num(root, "num_dns_queries"), Num(root, "num_blocked_filtering"), clients) with { Domains = top };
+        return Make("adguard", Num(root, "num_dns_queries"), Num(root, "num_blocked_filtering"), clients) with { Domains = top, Approximate = true };
     }
 
     // ------------------------------------------------------------ NextDNS
@@ -232,7 +233,8 @@ public sealed class DnsFilterReader : BackgroundService
         long total = 0, blocked = 0;
         foreach (var row in Rows(status)) { var n = Num(row, "queries"); total += n; if (Str(row, "status") == "blocked") blocked += n; }
 
-        // The blocked lookups are counted per device from the newest thousand, because the totals don't split blocks by device.
+        // The newest thousand blocked lookups give the names blocked most, what address each device has, and (if the exact counts below can't be
+        // read) a count per device.
         var blockedBy = new Dictionary<string, long>();
         var ipOf = new Dictionary<string, string>();
         var domains = new Dictionary<string, (string Reason, long Count)>(StringComparer.OrdinalIgnoreCase);
@@ -248,17 +250,32 @@ public sealed class DnsFilterReader : BackgroundService
             domains[domain] = (had.Reason is { Length: > 0 } ? had.Reason : reason, had.Count + 1);
         }
 
+        // Each device's blocks are read exactly by asking for the totals again, for that device alone (a few small requests, at most MostClients).
+        // If NextDNS won't answer one of them, the counts from the sample are used for every device instead and the card says so.
+        Dictionary<string, long>? exact = new();
+        try
+        {
+            foreach (var row in Rows(devices))
+            {
+                var did = Str(row, "id");
+                if (did == "") continue;
+                using var one = await NextDnsGet($"/profiles/{id}/analytics/status?from=-1d&device={Uri.EscapeDataString(did)}", "a device's blocks", ct);
+                exact[did] = Rows(one).Where(r => Str(r, "status") == "blocked").Sum(r => Num(r, "queries"));
+            }
+        }
+        catch (InvalidOperationException) { exact = null; }
+
         var clients = new List<Client>();
         foreach (var row in Rows(devices))
         {
             var did = Str(row, "id");
             if (did == "") continue;
             var name = did == "__UNIDENTIFIED__" ? "Not identified" : Str(row, "name") is { Length: > 0 } n ? n : did;
-            clients.Add(new Client(ipOf.GetValueOrDefault(did, ""), name, Num(row, "queries"), blockedBy.GetValueOrDefault(did)));
+            clients.Add(new Client(ipOf.GetValueOrDefault(did, ""), name, Num(row, "queries"), exact is not null ? exact.GetValueOrDefault(did) : blockedBy.GetValueOrDefault(did)));
         }
         var top = domains.OrderByDescending(d => d.Value.Count).ThenBy(d => d.Key, StringComparer.OrdinalIgnoreCase).Take(MostDomains)
             .Select(d => new BlockedDomain(d.Key, d.Value.Reason, d.Value.Count)).ToList();
-        return Make("nextdns", total, blocked, clients) with { Domains = top };
+        return Make("nextdns", total, blocked, clients) with { Domains = top, Approximate = exact is null };
     }
 
     private async Task<JsonDocument> Get(HttpRequestMessage req, string what, CancellationToken ct)
