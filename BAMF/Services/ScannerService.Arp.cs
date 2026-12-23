@@ -7,16 +7,25 @@ using System.Text.RegularExpressions;
 
 namespace LanWatch.Services;
 
-/// <summary>Reading this machine's ARP table, on Windows and Linux.</summary>
+/// <summary>Reading this machine's ARP table, on Windows, Linux and macOS.</summary>
 public partial class ScannerService
 {
     // ---------------- ARP ----------------
 
     private async Task<List<(IPAddress Ip, string Mac)>> ReadArpTable(IPAddress network, int prefix)
     {
-        var raw = OperatingSystem.IsWindows()
-            ? await ReadArpTableWindows()
+        var raw = OperatingSystem.IsWindows() ? await ReadArpTableWindows()
+            : OperatingSystem.IsMacOS() ? await ReadArpTableMac()
             : ReadArpTableLinux();
+        if (OperatingSystem.IsMacOS() && !_warnedMacHidden && MacHidesNetwork(raw.Count, NetworkInterface.GetAllNetworkInterfaces()
+                .Where(n => n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback)
+                .Select(n => n.GetPhysicalAddress().GetAddressBytes())))
+        {
+            _warnedMacHidden = true;
+            _log.LogWarning("macOS gave BAMF an empty neighbour table and a made-up MAC address for this machine (02:00:00:00:00:00). It does that to a "
+                + "program it hasn't allowed to use the local network, and until it is allowed BAMF finds no devices here. Allow it under System Settings, "
+                + "Privacy & Security, Local Network, or run it as a system service.");
+        }
 
         var results = new List<(IPAddress, string)>();
         foreach (var (ip, mac) in raw)
@@ -106,6 +115,61 @@ public partial class ScannerService
         return results;
     }
 
+    /// <summary>
+    /// The full path of one of macOS's network tools. They live in /sbin and /usr/sbin, which a shell started without a login (and so a program
+    /// started from one) can leave off its PATH, and then the tool isn't found.
+    /// </summary>
+    internal static string MacTool(string name) =>
+        new[] { "/usr/sbin/" + name, "/sbin/" + name, "/usr/bin/" + name }.FirstOrDefault(File.Exists) ?? name;
+
+    private bool _warnedMacHidden;
+
+    /// <summary>
+    /// Whether macOS is hiding the network from this program: a live network always has at least this machine's own entry in its ARP table, so
+    /// an empty table together with a made-up MAC on an interface that is up means the answer was blanked, not that nothing is there.
+    /// </summary>
+    internal static bool MacHidesNetwork(int tableEntries, IEnumerable<byte[]> upInterfaceMacs) =>
+        tableEntries == 0 && upInterfaceMacs.Any(IsPlaceholderMac);
+
+    /// <summary>An address the system makes up rather than reads from a card: all zeros, or the 02:00:00:00:00:00 a Mac reports.</summary>
+    internal static bool IsPlaceholderMac(byte[] mac) => mac.Length == 6 && (mac.All(b => b == 0) || mac.SequenceEqual(new byte[] { 2, 0, 0, 0, 0, 0 }));
+
+    /// <summary>macOS: `arp -an`.</summary>
+    private static async Task<List<(IPAddress Ip, string Mac)>> ReadArpTableMac()
+    {
+        var psi = new ProcessStartInfo(MacTool("arp"), "-an") { RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true, StandardOutputEncoding = Encoding.ASCII };
+        using var proc = Process.Start(psi);
+        if (proc is null) return new();
+        var output = await proc.StandardOutput.ReadToEndAsync();
+        await proc.WaitForExitAsync();
+        return ParseArpMac(output);
+    }
+
+    /// <summary>
+    /// The output of macOS's `arp -an`: "? (192.168.10.16) at c8:d0:83:c7:d7:9 on en0 ifscope [ethernet]". Unlike Linux and Windows it leaves
+    /// the zeros off each part of a MAC (d7:9, not d7:09), so each part is padded. A line with "(incomplete)" instead of a MAC is an address
+    /// that never answered, and is left out. The same address can be listed once per interface (virtual-machine bridges do this).
+    /// </summary>
+    internal static List<(IPAddress Ip, string Mac)> ParseArpMac(string output)
+    {
+        var results = new List<(IPAddress, string)>();
+        foreach (Match m in ArpLineMac().Matches(output))
+            if (IPAddress.TryParse(m.Groups[1].Value, out var ip) && PadMac(m.Groups[2].Value) is { } mac)
+                results.Add((ip, mac));
+        return results;
+    }
+
+    /// <summary>A MAC as BSD tools print it (parts of one or two digits) in the form the rest of BAMF uses: upper case, two digits a part. Null if it isn't six parts.</summary>
+    internal static string? PadMac(string mac)
+    {
+        var parts = mac.Trim().Split(':');
+        if (parts.Length != 6 || parts.Any(p => p.Length is < 1 or > 2 || !p.All(Uri.IsHexDigit))) return null;
+        return string.Join(":", parts.Select(p => p.PadLeft(2, '0'))).ToUpperInvariant();
+    }
+
     [GeneratedRegex(@"^\s*(\d{1,3}(?:\.\d{1,3}){3})\s+([0-9a-fA-F]{2}(?:-[0-9a-fA-F]{2}){5})\s+(\w+)", RegexOptions.Multiline)]
     private static partial Regex ArpLine();
+
+    [GeneratedRegex(@"\((\d{1,3}(?:\.\d{1,3}){3})\) at ([0-9a-fA-F]{1,2}(?::[0-9a-fA-F]{1,2}){5}) on ", RegexOptions.Multiline)]
+    private static partial Regex ArpLineMac();
 }
