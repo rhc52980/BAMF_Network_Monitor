@@ -748,23 +748,25 @@ function renderFwAlarmsCard() {
   if (range) for (const b of range.querySelectorAll("button")) b.onclick = () => setFwAlarmsDays(+b.dataset.days);
 }
 
-// ---- DNS filter (Pi-hole or AdGuard Home) ----
+// ---- DNS filter (Pi-hole, AdGuard Home or NextDNS) ----
 // What the filter says each device asked and had blocked over the last day. Only there when the reader is switched on.
 function renderDnsFilterCard() {
   const card = $("dnsFilterCard"), body = $("dnsFilterBody"), d = dnsFilterCache;
   if (!card || !body) return;
   card.hidden = !d || !d.enabled;
   if (card.hidden) return;
-  const l = d.last, name = d.provider === "adguard" ? "AdGuard Home" : "Pi-hole";
+  const l = d.last, name = d.provider === "adguard" ? "AdGuard Home" : d.provider === "nextdns" ? "NextDNS" : "Pi-hole";
   $("dnsFilterSub").textContent = !l ? `Waiting for the first read from ${name}.`
     : `${name}: ${l.total.toLocaleString()} lookups in the last day, ${l.blocked.toLocaleString()} blocked (${l.percent}%). Read ${fmtAgo(l.at)}.` + (l.error ? ` The last try failed: ${l.error}` : "");
   const clients = (l && l.clients) || [];
   const shown = clients.slice(0, 12);
   body.innerHTML = shown.length ? shown.map(c => {
     const pct = c.queries ? Math.round(100 * c.blocked / c.queries) : 0;
-    return `<div class="health-row bypass-row"${c.hostId ? ` data-host="${c.hostId}" style="cursor:pointer" title="Show this device"` : ""}><span>${esc(c.name || c.ip)}${c.name ? `<small> ${esc(c.ip)}</small>` : ""}</span><span>${Number(c.queries).toLocaleString()} lookups · ${Number(c.blocked).toLocaleString()} blocked${c.queries ? ` (${pct}%)` : ""}</span></div>`;
+    return `<div class="health-row bypass-row"${c.hostId ? ` data-host="${c.hostId}" style="cursor:pointer" title="Show this device"` : ""}><span>${esc(c.name || c.ip)}${c.name && c.ip ? `<small> ${esc(c.ip)}</small>` : ""}</span><span>${Number(c.queries).toLocaleString()} lookups · ${Number(c.blocked).toLocaleString()} blocked${c.queries ? ` (${pct}%)` : ""}</span></div>`;
   }).join("") + (clients.length > shown.length ? `<div class="watch-note">And ${clients.length - shown.length} more.</div>` : "")
     : `<div class="watch-note">${l ? "It hasn't answered any lookups yet." : ""}</div>`;
+  const domains = (l && l.domains) || [];
+  if (domains.length) body.innerHTML += `<div class="watch-note">Blocked most:</div>` + domains.map(x => `<div class="health-row"><span>${esc(x.domain)}${x.reason ? `<small> ${esc(x.reason)}</small>` : ""}</span><span>${Number(x.count).toLocaleString()} blocked</span></div>`).join("");
   body.querySelectorAll("[data-host]").forEach(r => r.onclick = () => jumpToHost(Number(r.dataset.host)));
 }
 

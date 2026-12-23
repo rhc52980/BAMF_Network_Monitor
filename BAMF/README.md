@@ -375,7 +375,8 @@ Everything BAMF initiates on its own, and how it's protected:
 | Your DNS server, asked about `dns.google`, `one.one.one.one` and `dns.quad9.net` and one name that doesn't exist | **plain DNS (UDP 53)**, to the server this machine is set to use, which is usually your router and passes it on | Every hour, only if you switch on the DNS watch. Nothing about your network is in the question |
 | Your DNS server, asked for `dns.google` | **plain DNS (UDP 53)** | Once a reading, with the internet watch on and **Internet quality alerts** on, to time a lookup |
 | Firewalla MSP (`<your domain>.firewalla.net`, or `firewalla.net`) | **HTTPS**, and only Firewalla's own addresses | Every one, five or fifteen minutes (your choice), only if you add a Firewalla under **Firewalls** and switch it on. A read-only request for its device list and, with security alarms on, its alarms of the last day, with your token in a header. Firewalla sees BAMF's public address and the token you gave it |
-| Your Pi-hole or AdGuard Home (the address you typed, on your own network) | **HTTP or HTTPS**, as you typed it | Every five minutes, only if you switch on **Read a Pi-hole or AdGuard Home**: a login (Pi-hole) and three small read-only requests for its totals and busiest clients. Nothing leaves your network |
+| Your Pi-hole or AdGuard Home (the address you typed, on your own network) | **HTTP or HTTPS**, as you typed it | Every five minutes, only if you switch on **Read a Pi-hole, AdGuard Home or NextDNS**: a login (Pi-hole) and three or four small read-only requests for its totals, busiest clients and most-blocked names. Nothing leaves your network |
+| NextDNS (`api.nextdns.io`) | **HTTPS**, certificate always checked | Every five minutes, only if you choose **NextDNS** in that same setting and switch it on. Three read-only requests (totals, devices, the newest blocked lookups of the last day) carrying your API key and profile ID. Nothing about your network is sent |
 | Cloudflare, then your own update URL (`speed.cloudflare.com`, then whatever you saved) | **HTTPS** (or HTTP, if that is what you typed) | Every 15 minutes, only if you switch on **Dynamic DNS update**: one request to Cloudflare for a file of no bytes, to learn this network's public address, and, when it isn't the one last updated, one request to the URL you saved, with the address filled in. Your provider sees this network's public address and the name you update |
 | A time server (the one you name, else one your DHCP hands out, else `pool.ntp.org`) | **plain SNTP (UDP 123)**: a 48-byte request, a 48-byte answer | Every six hours, only if you switch on the **Clock check**, and when you press Check now. The server sees this machine's public address, as any server does, and nothing else |
 | Your webhook | **whatever scheme your URL uses** | When a new host appears, a watched host changes state, or an alert fires |
@@ -2256,8 +2257,8 @@ scan, or delete a thing.
 | POST | `/api/settings/dns-bypass-watch` | Body `{"enabled": false}` — the card on Activity listing devices that ask a DNS server other than the network's own. On by default |
 | POST | `/api/settings/dns-bypass-alert` | Body `{"enabled": true}` — an alert, once per device, the first time it asks such a server. Off by default |
 | POST | `/api/settings/same-device-hints` | Body `{"enabled": false}` — the Same phone, new address? suggestions. On by default |
-| GET | `/api/dns-filter` | The Pi-hole or AdGuard Home reader: `{"enabled", "provider", "url", "user", "hasSecret", "insecure", "last": {"at", "provider", "total", "blocked", "percent", "error", "clients": [{"ip", "name", "hostId", "queries", "blocked"}]}}`. `last` is null until it has read. The password is never returned; `hostId` is the device BAMF knows at that address, or null |
-| POST | `/api/settings/dns-filter` | Body `{"enabled": true, "provider": "pihole", "url": "http://192.168.2.5", "user": "", "secret": "…", "insecure": false}`, any of them. `provider` is `pihole` or `adguard`; a trailing `/admin` is dropped; 400 for an address that isn't http or https or carries a login, or for switching on without one. An empty `url` forgets the address and switches it off; an empty `secret` forgets the password. Switching on reads at once |
+| GET | `/api/dns-filter` | The Pi-hole, AdGuard Home or NextDNS reader: `{"enabled", "configured", "provider", "url", "profile", "user", "hasSecret", "insecure", "last": {"at", "provider", "total", "blocked", "percent", "error", "clients": [{"ip", "name", "hostId", "queries", "blocked"}], "domains": [{"domain", "reason", "count"}]}}`. `last` is null until it has read. The password or key is never returned; `hostId` is the device BAMF knows at that address (or, for a NextDNS device with no address, by that name), or null; `domains` is the names blocked most, with the list or rule NextDNS gave as `reason` |
+| POST | `/api/settings/dns-filter` | Body `{"enabled": true, "provider": "pihole", "url": "http://192.168.2.5", "user": "", "secret": "…", "insecure": false}`, any of them. `provider` is `pihole`, `adguard` or `nextdns`; a trailing `/admin` is dropped; 400 for an address that isn't http or https or carries a login, or for switching on without one. For `nextdns` give `profile` (the ID, or the address of its page on my.nextdns.io) and the API key as `secret`. An empty `url` or `profile` forgets it and switches reading off; an empty `secret` forgets the password. Changing the provider forgets the saved password (unless a new one comes in the same request), the last read, and switches reading off, so a Pi-hole password is never sent to NextDNS. Switching on reads at once |
 | POST | `/api/dns-filter/run` | Read now, whatever the schedule and even with the switch off; 409 without an address, 429 if read less than ten seconds ago |
 | GET | `/api/same-device` | `{"enabled", "groups": [{"key", "name", "keepId", "members": [{"id", "mac", "ip", "subnet", "online", "ignored", "firstSeen", "lastSeen"}]}]}`: records with a made-up MAC that share a name, are never online together and aren't combined already. `groups` is empty with the switch off |
 | POST | `/api/same-device/combine` | Body `{"key": "…"}` (a `key` from the list) — combine the group into one device: the others become network cards of `keepId`, the one seen most recently. `{"combined", "error"}`; 400 for a suggestion that isn't on offer any more |
@@ -4762,8 +4763,8 @@ feature is still off until you switch it on, and each source has its own switch 
 | **Router with SNMP** | - | - | - | Yes | - | - | - |
 | **OpenWrt** | - | - | - | - | - | From Router import | - |
 
-A **Pi-hole** or **AdGuard Home** isn't network gear: it has its own card (see
-[Reading a Pi-hole or AdGuard Home](#reading-a-pi-hole-or-adguard-home)) and gives each device's
+A **Pi-hole**, **AdGuard Home** or **NextDNS** isn't network gear: it has its own card (see
+[Reading a Pi-hole, AdGuard Home or NextDNS](#reading-a-pi-hole-adguard-home-or-nextdns)) and gives each device's
 DNS lookups. Where the table says a feature is there, it was written from the maker's documentation
 and tried against stand-ins unless a section below says it was tried on real gear.
 
@@ -5694,11 +5695,11 @@ cards…** in a device's ⋯ menu combines them into one device:
 - **Separate** in the same dialog makes a card a device of its own again. The
   cards' own records are kept as they were, so nothing is lost.
 
-### Reading a Pi-hole or AdGuard Home
+### Reading a Pi-hole, AdGuard Home or NextDNS
 
-If you run a DNS filter, it knows what BAMF can't learn on a switched network:
+If you use a DNS filter, it knows what BAMF can't learn on a switched network:
 every device that uses it, how often each asks, and how much of that it blocked.
-**Settings → Scanning → Read a Pi-hole or AdGuard Home** lets BAMF ask it, and a
+**Settings → Scanning → Read a Pi-hole, AdGuard Home or NextDNS** lets BAMF ask it, and a
 **DNS filter** card on Activity shows the answer beside the devices BAMF already
 knows. **It is off by default**, for people who run one, and the card isn't
 there until you switch it on.
@@ -5712,11 +5713,13 @@ switch it on, and the status line says what it found or why not. Tick
 you made yourself.
 
 - **What it shows.** The filter's totals for the last day (lookups, blocked, the
-  share blocked) and its busiest clients: each with its lookups and how many were
-  blocked, under the name BAMF gives the device, and a click goes to that device.
-  A client BAMF has never seen is shown by its address.
-- **How often.** Every five minutes, one login (Pi-hole) and three small requests
-  to the address you gave, and nowhere else. It only reads: it never changes a
+  share blocked), its busiest clients (each with its lookups and how many were
+  blocked, under the name BAMF gives the device, and a click goes to that device)
+  and the ten names it blocked most. A client BAMF has never seen is shown by its
+  address. NextDNS also says which list or rule blocked a name. A Pi-hole or AdGuard
+  Home that won't say its most-blocked names just leaves that list out.
+- **How often.** Every five minutes, one login (Pi-hole) and three or four small
+  requests to the address you gave, and nowhere else. It only reads: it never changes a
   setting, a list or a block on the filter. A Pi-hole login is closed again after
   each read, so BAMF never holds one of Pi-hole's few login seats.
 - **What it can't see.** A device that doesn't use the filter isn't in it, which is
@@ -5731,6 +5734,32 @@ you made yourself.
   Pi-hole app password rather than your admin one.
 - If a read fails, the card says why (a refused password, an older Pi-hole, a wrong
   port) and keeps what it read before.
+
+**NextDNS** is in the cloud, so for that one BAMF calls out to `api.nextdns.io`
+instead of your network. Choose NextDNS in the list, give the **profile ID** (the
+six letters and numbers in the address of your profile's page on my.nextdns.io; the
+whole address works too) and your **API key** (Account, on my.nextdns.io). Every
+five minutes BAMF asks for three things from the last day: the totals, the devices
+and the newest thousand blocked lookups. Only the key and the profile ID go out,
+nothing about your network, and NextDNS's certificate is always checked (the
+self-signed switch doesn't apply). It is also listed under **Calls out to the
+internet** on the Network connections card.
+
+- **The key is not read-only.** NextDNS doesn't offer a read-only key that I know of,
+  so the key BAMF holds could change or clear your profiles. BAMF only ever reads, but
+  it keeps the key in its database in the clear, like the other passwords, so treat
+  that file and its backups accordingly.
+- **Names depend on how you use NextDNS.** A device is named only if NextDNS can tell
+  it apart: its app or client on the device, or a router set up to report clients.
+  Queries from a router that doesn't report them all arrive as one **Not identified**
+  row. A device with a local address in NextDNS's log is matched to BAMF's device by
+  that address; one with only a name, by the name. Blocked counts per device come from
+  the newest thousand blocked lookups.
+- **Switching filter** forgets the saved password and the last read and switches reading
+  off, so a Pi-hole password is never sent to NextDNS. Type the new login and switch on.
+- It was written from NextDNS's published API documentation (still marked beta) and
+  tried against stand-ins, not a real account. If the card shows an error you think is
+  wrong, the message says which of the three requests failed.
 
 The API is `GET /api/dns-filter`, `POST /api/settings/dns-filter` and
 `POST /api/dns-filter/run`.

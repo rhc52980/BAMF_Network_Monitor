@@ -2848,23 +2848,32 @@ async function loadDnsFilter() {
   renderDnsFilter();
   if (typeof renderDnsFilterCard === "function") renderDnsFilterCard();
 }
-function dnsFilterName() { return dnsFilterCache && dnsFilterCache.provider === "adguard" ? "AdGuard Home" : "Pi-hole"; }
+function dnsFilterName() { const p = dnsFilterCache && dnsFilterCache.provider; return p === "adguard" ? "AdGuard Home" : p === "nextdns" ? "NextDNS" : "Pi-hole"; }
+function dnsFilterWhere(d) { return d.provider === "nextdns" ? `profile ${d.profile}` : d.url; }
+// Which boxes belong to the filter chosen in the list: NextDNS has a profile ID and a key, no address.
+function renderDnsFilterFields(d) {
+  const kind = $("setDnsFilterKind").value, cloud = kind === "nextdns";
+  $("setDnsFilterUrl").hidden = cloud; $("setDnsFilterProfile").hidden = !cloud;
+  $("setDnsFilterUser").hidden = kind !== "adguard"; $("setDnsFilterInsecureBox").hidden = cloud;
+  $("setDnsFilterSecret").placeholder = d && d.hasSecret && d.provider === kind ? "saved (type to replace)" : cloud ? "API key" : "password";
+  $("setDnsFilterSecret").setAttribute("aria-label", cloud ? "NextDNS API key" : "Password or app password");
+}
 function renderDnsFilter() {
   const t = $("setDnsFilter"), d = dnsFilterCache;
   if (!t || !d) return;
   setToggleState(t, d.enabled);
-  t.title = d.enabled ? "The filter is read every five minutes - click to stop" : "Click to read your Pi-hole or AdGuard Home";
+  t.title = d.enabled ? "The filter is read every five minutes - click to stop" : "Click to read your Pi-hole, AdGuard Home or NextDNS";
   const l = d.last;
-  $("setDnsFilterStatus").textContent = !d.url ? "Off. No address saved." : l && l.error ? `${d.enabled ? "" : "Off. "}Tried ${fmtAgo(l.at)}: ${l.error}`
-    : l ? `${d.enabled ? "On" : "Off"}. ${dnsFilterName()} at ${d.url}: ${l.total.toLocaleString()} lookups in the last day, ${l.blocked.toLocaleString()} blocked, read ${fmtAgo(l.at)}.`
-    : d.enabled ? "On, not read yet." : `Off. Saved: ${dnsFilterName()} at ${d.url}.`;
+  $("setDnsFilterStatus").textContent = !d.configured ? (d.provider === "nextdns" ? "Off. No profile ID saved." : "Off. No address saved.") : l && l.error ? `${d.enabled ? "" : "Off. "}Tried ${fmtAgo(l.at)}: ${l.error}`
+    : l ? `${d.enabled ? "On" : "Off"}. ${dnsFilterName()} ${d.provider === "nextdns" ? "" : "at "}${dnsFilterWhere(d)}: ${l.total.toLocaleString()} lookups in the last day, ${l.blocked.toLocaleString()} blocked, read ${fmtAgo(l.at)}.`
+    : d.enabled ? "On, not read yet." : `Off. Saved: ${dnsFilterName()} ${d.provider === "nextdns" ? "" : "at "}${dnsFilterWhere(d)}.`;
   if (document.activeElement !== $("setDnsFilterKind")) $("setDnsFilterKind").value = d.provider;
   if (document.activeElement !== $("setDnsFilterUrl")) $("setDnsFilterUrl").value = d.url || "";
   if (document.activeElement !== $("setDnsFilterUser")) $("setDnsFilterUser").value = d.user || "";
-  $("setDnsFilterSecret").placeholder = d.hasSecret ? "saved (type to replace)" : "password";
+  if (document.activeElement !== $("setDnsFilterProfile")) $("setDnsFilterProfile").value = d.profile || "";
   $("setDnsFilterInsecure").checked = !!d.insecure;
-  $("setDnsFilterUser").hidden = d.provider !== "adguard";
-  $("setDnsFilterRun").hidden = !d.url; $("setDnsFilterForget").hidden = !d.url;
+  renderDnsFilterFields(d);
+  $("setDnsFilterRun").hidden = !d.configured; $("setDnsFilterForget").hidden = !d.configured;
 }
 async function postDnsFilter(path, body, busy, ok) {
   $("setDnsFilterStatus").textContent = busy;
@@ -2881,17 +2890,20 @@ $("setDnsFilter").onclick = () => {
   const next = !(dnsFilterCache && dnsFilterCache.enabled);
   postDnsFilter("/api/settings/dns-filter", { enabled: next }, next ? "Reading\u2026" : "", next ? "Reading your DNS filter" : "The DNS filter is no longer read");
 };
-$("setDnsFilterKind").onchange = () => { if (dnsFilterCache) { dnsFilterCache.provider = $("setDnsFilterKind").value; renderDnsFilter(); } };
+$("setDnsFilterKind").onchange = () => renderDnsFilterFields(dnsFilterCache);
 $("setDnsFilterSave").onclick = async () => {
-  const body = { provider: $("setDnsFilterKind").value, url: $("setDnsFilterUrl").value.trim(), user: $("setDnsFilterUser").value.trim(), insecure: $("setDnsFilterInsecure").checked };
+  const kind = $("setDnsFilterKind").value;
+  // NextDNS has a profile ID in place of an address, and its certificate is always checked.
+  const body = kind === "nextdns" ? { provider: kind, profile: $("setDnsFilterProfile").value.trim() }
+    : { provider: kind, url: $("setDnsFilterUrl").value.trim(), user: $("setDnsFilterUser").value.trim(), insecure: $("setDnsFilterInsecure").checked };
   if ($("setDnsFilterSecret").value !== "") body.secret = $("setDnsFilterSecret").value;
-  if (!body.url) { toast("Type the address of its web page first"); return; }
+  if (kind === "nextdns" ? !body.profile : !body.url) { toast(kind === "nextdns" ? "Type your NextDNS profile ID first" : "Type the address of its web page first"); return; }
   if (await postDnsFilter("/api/settings/dns-filter", body, "Saving\u2026", "Saved")) $("setDnsFilterSecret").value = "";
 };
 $("setDnsFilterRun").onclick = () => postDnsFilter("/api/dns-filter/run", null, "Reading\u2026");
 $("setDnsFilterForget").onclick = async () => {
-  if (!confirm("Forget the address and the password? Reading is switched off too.")) return;
-  if (await postDnsFilter("/api/settings/dns-filter", { url: "", secret: "", user: "", enabled: false }, "", "Forgotten")) $("setDnsFilterSecret").value = "";
+  if (!confirm("Forget the address (or profile ID) and the password? Reading is switched off too.")) return;
+  if (await postDnsFilter("/api/settings/dns-filter", { url: "", profile: "", secret: "", user: "", enabled: false }, "", "Forgotten")) $("setDnsFilterSecret").value = "";
 };
 
 // ---- Settings → Your network → Network gear ----

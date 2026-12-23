@@ -143,10 +143,12 @@ internal static class ConnectionsEndpoints
         // The Pi-hole or AdGuard Home reader, the same way.
         DnsFilterReader.Snapshot? fs = null;
         try { fs = System.Text.Json.JsonSerializer.Deserialize<DnsFilterReader.Snapshot>(store.GetSetting("dnsFilterSnapshot") ?? "null"); } catch (System.Text.Json.JsonException) { }
-        var filterName = store.GetSetting("dnsFilter") == "adguard" ? "AdGuard Home" : "Pi-hole";
-        if (store.GetSetting("dnsFilterOn") != "true" || (store.GetSetting("dnsFilterUrl") ?? "").Trim() == "")
-            o.Add(new("dnsfilter", Reads, "Pi-hole or AdGuard Home", "off", "Reads each device's DNS lookups and blocks from your DNS filter.", null, "scanning"));
-        else o.Add(new("dnsfilter", Reads, $"{filterName} at {new Uri(store.GetSetting("dnsFilterUrl")!).Host}", fs is null ? "waiting" : fs.Error is not null ? "error" : "ok",
+        var filterKind = store.GetSetting("dnsFilter");
+        var filterName = filterKind == "adguard" ? "AdGuard Home" : filterKind == "nextdns" ? "NextDNS" : "Pi-hole";
+        var filterSet = filterKind == "nextdns" ? (store.GetSetting("dnsFilterProfile") ?? "").Trim() != "" : (store.GetSetting("dnsFilterUrl") ?? "").Trim() != "";
+        if (store.GetSetting("dnsFilterOn") != "true" || !filterSet)
+            o.Add(new("dnsfilter", Reads, "Pi-hole, AdGuard Home or NextDNS", "off", "Reads each device's DNS lookups and blocks from your DNS filter.", null, "scanning"));
+        else o.Add(new("dnsfilter", filterKind == "nextdns" ? Internet : Reads, filterKind == "nextdns" ? "NextDNS at api.nextdns.io" : $"{filterName} at {new Uri(store.GetSetting("dnsFilterUrl")!).Host}", fs is null ? "waiting" : fs.Error is not null ? "error" : "ok",
             fs is null ? "Not read yet." : fs.Error ?? $"{fs.Total:N0} lookups in a day, {fs.Blocked:N0} blocked", At(fs?.At), "scanning"));
 
         // The dynamic DNS hook, the same way: read from what it wrote down.

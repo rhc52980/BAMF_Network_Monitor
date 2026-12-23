@@ -6,7 +6,7 @@ using System.Text.Json;
 namespace LanWatch.Services;
 
 /// <summary>
-/// A reader for a Pi-hole or an AdGuard Home on your network. They answer every DNS question their clients ask, so they know what BAMF can't see
+/// A reader for a Pi-hole or an AdGuard Home on your network, or for a NextDNS profile in the cloud. They answer every DNS question their clients ask, so they know what BAMF can't see
 /// on a switched network: which device asks how much, and how much of it was blocked. Every five minutes BAMF asks the one you name for its
 /// totals and its busiest clients over the last day, and shows them on Activity beside the device they belong to.
 ///
@@ -14,14 +14,22 @@ namespace LanWatch.Services;
 /// doesn't use it (that is what "Devices that skip your DNS" is for). Pi-hole 6 or newer, whose API changed in 6, and any AdGuard Home. The
 /// password or app password is kept like a webhook's: never shown again, not in the settings export. A Pi-hole login is closed again after each
 /// read, so BAMF never takes one of its few login seats.
+///
+/// NextDNS is the one that isn't on your network: BAMF asks api.nextdns.io, with the profile's ID and an API key, for the same three things (totals,
+/// per-device counts, and a sample of what was blocked). Its key can do more than read, so it is kept like the others and never shown again.
+/// What it can say per device depends on how the profile is used: queries from a router with no client info arrive as one unnamed device.
 /// </summary>
 public sealed class DnsFilterReader : BackgroundService
 {
     public sealed record Client(string Ip, string Name, long Queries, long Blocked);
-    public sealed record Snapshot(string At, string Provider, long Total, long Blocked, double Percent, List<Client> Clients, string? Error);
+    public sealed record BlockedDomain(string Domain, string Reason, long Count);
+    // Domains is null in what an older version saved, and for a filter that didn't say.
+    public sealed record Snapshot(string At, string Provider, long Total, long Blocked, double Percent, List<Client> Clients, string? Error, List<BlockedDomain>? Domains = null);
 
     public static readonly TimeSpan Every = TimeSpan.FromMinutes(5);
     public const int MostClients = 30;
+    public const int MostDomains = 10;
+    public const string NextDnsApi = "https://api.nextdns.io";
     private const int AdGuardLogSample = 1000;
 
     private readonly HostStore _store;
@@ -37,12 +45,16 @@ public sealed class DnsFilterReader : BackgroundService
         _store = store; _http = http; _log = log;
     }
 
-    public string Provider => _store.GetSetting("dnsFilter") == "adguard" ? "adguard" : "pihole";
+    public string Provider => _store.GetSetting("dnsFilter") is "adguard" or "nextdns" ? _store.GetSetting("dnsFilter")! : "pihole";
+    public string Profile => (_store.GetSetting("dnsFilterProfile") ?? "").Trim();
+    /// <summary>Whether there is somewhere to ask: an address, or for NextDNS a profile ID.</summary>
+    public bool Configured => Provider == "nextdns" ? Profile != "" : Url != "";
+    public string Where => Provider == "nextdns" ? "NextDNS profile " + Profile : Url;
     public string Url => (_store.GetSetting("dnsFilterUrl") ?? "").Trim().TrimEnd('/');
     public string User => (_store.GetSetting("dnsFilterUser") ?? "").Trim();
     public string Secret => _store.GetSetting("dnsFilterSecret") ?? "";
     public bool Insecure => _store.GetSetting("dnsFilterInsecure") == "true";
-    public bool Enabled => _store.GetSetting("dnsFilterOn") == "true" && Url != "";
+    public bool Enabled => _store.GetSetting("dnsFilterOn") == "true" && Configured;
 
     public Snapshot? Last
     {
@@ -64,12 +76,25 @@ public sealed class DnsFilterReader : BackgroundService
         return (text, null);
     }
 
+    /// <summary>The profile ID as it will be used, or an error to show. Takes the ID alone or the address of its page on my.nextdns.io.</summary>
+    public static (string? Id, string? Error) CleanProfile(string text)
+    {
+        text = text.Trim();
+        var at = text.IndexOf("nextdns.io/", StringComparison.OrdinalIgnoreCase);
+        if (at >= 0) text = text[(at + "nextdns.io/".Length)..].Split('/', '?', '#')[0];
+        // It goes into a web address, so only what an ID is made of is let through.
+        if (text.Length is < 3 or > 32 || !text.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_'))
+            return (null, "Enter the profile ID: the six letters and numbers in the address of your profile's page on my.nextdns.io.");
+        return (text, null);
+    }
+
     private HttpRequestMessage Req(HttpMethod method, string path, string? sid = null, string? json = null)
     {
-        var req = new HttpRequestMessage(method, Url + path);
+        var req = new HttpRequestMessage(method, (Provider == "nextdns" ? NextDnsApi : Url) + path);
         req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         req.Headers.UserAgent.ParseAdd("BAMF-Network-Monitor");
         if (sid is not null) req.Headers.Add("sid", sid);
+        if (Provider == "nextdns" && Secret != "") req.Headers.Add("X-Api-Key", Secret);
         if (json is not null) req.Content = new StringContent(json, Encoding.UTF8, "application/json");
         return req;
     }
@@ -80,7 +105,8 @@ public sealed class DnsFilterReader : BackgroundService
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(TimeSpan.FromSeconds(15));
         // A filter on a home network often has a self-signed certificate; the switch for that is the person's to flip, per filter.
-        using var own = Insecure ? new HttpClient(new HttpClientHandler { ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator }) : null;
+        // Never for NextDNS: its key goes there, and its certificate is always checked.
+        using var own = Insecure && Provider != "nextdns" ? new HttpClient(new HttpClientHandler { ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator }) : null;
         using var resp = await (own ?? _http.CreateClient()).SendAsync(req, cts.Token);
         var body = await resp.Content.ReadAsStringAsync(cts.Token);
         return ((int)resp.StatusCode, body);
@@ -121,7 +147,17 @@ public sealed class DnsFilterReader : BackgroundService
                     if (addr == "") continue;
                     clients.Add(new Client(addr, c.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString() ?? "" : "", Num(c, "count"), blockedBy.GetValueOrDefault(addr)));
                 }
-            return Make("pihole", total, blockedTotal, clients);
+            // The most blocked names are a bonus: a Pi-hole that won't say leaves them out and the read still counts.
+            List<BlockedDomain>? names = null;
+            try
+            {
+                using var td = await Get(Req(HttpMethod.Get, $"/api/stats/top_domains?blocked=true&count={MostDomains}", sid), "its blocked names", ct);
+                if (td.RootElement.TryGetProperty("domains", out var dl) && dl.ValueKind == JsonValueKind.Array)
+                    names = dl.EnumerateArray().Where(x => x.TryGetProperty("domain", out var dn) && dn.ValueKind == JsonValueKind.String)
+                        .Select(x => new BlockedDomain(x.GetProperty("domain").GetString()!, "", Num(x, "count"))).Take(MostDomains).ToList();
+            }
+            catch (InvalidOperationException) { /* see above */ }
+            return Make("pihole", total, blockedTotal, clients) with { Domains = names };
         }
         finally
         {
@@ -152,7 +188,77 @@ public sealed class DnsFilterReader : BackgroundService
             foreach (var item in tc.EnumerateArray())
                 foreach (var p in item.EnumerateObject())
                     clients.Add(new Client(p.Name, "", p.Value.TryGetInt64(out var n) ? n : 0, blockedBy.GetValueOrDefault(p.Name)));
-        return Make("adguard", Num(root, "num_dns_queries"), Num(root, "num_blocked_filtering"), clients);
+        List<BlockedDomain>? top = null;
+        if (root.TryGetProperty("top_blocked_domains", out var tb) && tb.ValueKind == JsonValueKind.Array)
+            top = tb.EnumerateArray().SelectMany(item => item.ValueKind == JsonValueKind.Object ? item.EnumerateObject() : Enumerable.Empty<JsonProperty>())
+                .Select(p => new BlockedDomain(p.Name, "", p.Value.TryGetInt64(out var n) ? n : 0)).Take(MostDomains).ToList();
+        return Make("adguard", Num(root, "num_dns_queries"), Num(root, "num_blocked_filtering"), clients) with { Domains = top };
+    }
+
+    // ------------------------------------------------------------ NextDNS
+
+    private async Task<JsonDocument> NextDnsGet(string path, string what, CancellationToken ct)
+    {
+        var (st, body) = await Call(Req(HttpMethod.Get, path), ct);
+        if (st is 401 or 403) throw new InvalidOperationException(Secret == "" ? "NextDNS needs the API key: find it under Account on my.nextdns.io." : "NextDNS refused that API key, or the profile isn't one it may read. Check both.");
+        if (st == 404) throw new InvalidOperationException("NextDNS doesn't know that profile ID. Check it against the address of your profile's page on my.nextdns.io.");
+        if (st == 429) throw new InvalidOperationException("NextDNS asked BAMF to slow down. It will try again in five minutes.");
+        if (st < 200 || st >= 300) throw new InvalidOperationException($"NextDNS answered HTTP {st} when asked for {what}.");
+        JsonDocument doc;
+        try { doc = JsonDocument.Parse(body); }
+        catch (JsonException) { throw new InvalidOperationException($"What NextDNS said for {what} wasn't JSON."); }
+        // It can answer 200 and still say no, in an errors list.
+        if (doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("errors", out var errs) && errs.ValueKind == JsonValueKind.Array && errs.GetArrayLength() > 0)
+        {
+            var code = errs[0].TryGetProperty("code", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() : "an error";
+            throw new InvalidOperationException($"NextDNS said {code} when asked for {what}.");
+        }
+        return doc;
+    }
+
+    private async Task<Snapshot> NextDns(CancellationToken ct)
+    {
+        if (Secret == "") throw new InvalidOperationException("NextDNS needs the API key: find it under Account on my.nextdns.io.");
+        var id = Uri.EscapeDataString(Profile);
+        using var status = await NextDnsGet($"/profiles/{id}/analytics/status?from=-1d", "its totals", ct);
+        using var devices = await NextDnsGet($"/profiles/{id}/analytics/devices?from=-1d&limit={MostClients}", "its devices", ct);
+        using var log = await NextDnsGet($"/profiles/{id}/logs?from=-1d&status=blocked&limit=1000", "what it blocked", ct);
+
+        static IEnumerable<JsonElement> Rows(JsonDocument d) =>
+            d.RootElement.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Array ? data.EnumerateArray() : Enumerable.Empty<JsonElement>();
+        static string Str(JsonElement e, string name) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+        static long Num(JsonElement e, string name) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.TryGetInt64(out var n) ? n : 0;
+
+        long total = 0, blocked = 0;
+        foreach (var row in Rows(status)) { var n = Num(row, "queries"); total += n; if (Str(row, "status") == "blocked") blocked += n; }
+
+        // The blocked lookups are counted per device from the newest thousand, because the totals don't split blocks by device.
+        var blockedBy = new Dictionary<string, long>();
+        var ipOf = new Dictionary<string, string>();
+        var domains = new Dictionary<string, (string Reason, long Count)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var e in Rows(log))
+        {
+            var dev = e.TryGetProperty("device", out var d) ? d : default;
+            var did = Str(dev, "id");
+            if (did != "") { blockedBy[did] = blockedBy.GetValueOrDefault(did) + 1; if (Str(dev, "localIp") is { Length: > 0 } ip) ipOf[did] = ip; }
+            var domain = Str(e, "domain");
+            if (domain == "") continue;
+            var reason = e.TryGetProperty("reasons", out var rs) && rs.ValueKind == JsonValueKind.Array && rs.GetArrayLength() > 0 ? Str(rs[0], "name") : "";
+            domains.TryGetValue(domain, out var had);
+            domains[domain] = (had.Reason is { Length: > 0 } ? had.Reason : reason, had.Count + 1);
+        }
+
+        var clients = new List<Client>();
+        foreach (var row in Rows(devices))
+        {
+            var did = Str(row, "id");
+            if (did == "") continue;
+            var name = did == "__UNIDENTIFIED__" ? "Not identified" : Str(row, "name") is { Length: > 0 } n ? n : did;
+            clients.Add(new Client(ipOf.GetValueOrDefault(did, ""), name, Num(row, "queries"), blockedBy.GetValueOrDefault(did)));
+        }
+        var top = domains.OrderByDescending(d => d.Value.Count).ThenBy(d => d.Key, StringComparer.OrdinalIgnoreCase).Take(MostDomains)
+            .Select(d => new BlockedDomain(d.Key, d.Value.Reason, d.Value.Count)).ToList();
+        return Make("nextdns", total, blocked, clients) with { Domains = top };
     }
 
     private async Task<JsonDocument> Get(HttpRequestMessage req, string what, CancellationToken ct)
@@ -171,12 +277,12 @@ public sealed class DnsFilterReader : BackgroundService
     /// <summary>Asks the filter now. Null if there is no address or one read is already running; otherwise what it said, or why not.</summary>
     public async Task<Snapshot?> Refresh(CancellationToken ct)
     {
-        if (Url == "") return null;
+        if (!Configured) return null;
         if (!await _busy.WaitAsync(0, ct)) return null;
         try
         {
             Snapshot snap;
-            try { snap = Provider == "adguard" ? await AdGuard(ct) : await Pihole(ct); }
+            try { snap = Provider == "nextdns" ? await NextDns(ct) : Provider == "adguard" ? await AdGuard(ct) : await Pihole(ct); }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch (Exception ex)
             {
