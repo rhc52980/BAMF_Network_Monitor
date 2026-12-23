@@ -1,13 +1,13 @@
 # BAMF — Basic ARP Monitoring Framework
 
-A lightweight WatchYourLAN-style network monitor that runs on **Windows and
-Linux** from the same codebase. Ping-sweeps your subnet, reads the ARP table,
+A lightweight WatchYourLAN-style network monitor that runs on **Windows, Linux and
+Apple Silicon Macs** from the same codebase. Ping-sweeps your subnet, reads the ARP table,
 tracks every MAC address it has ever seen in SQLite, flags unknown hosts, fires
 a webhook when something new appears, and serves a web dashboard.
 
-It installs as a Windows Service or a systemd unit (and runs fine from a
-console on either), with the same database format, the same dashboard, and the
-same features on both. Popular homes for it: a Windows Server box, or a Debian
+It installs as a Windows Service, a systemd unit or a launchd job on a Mac (and runs fine from a
+console on any of them), with the same database format, the same dashboard, and the
+same features on each. Popular homes for it: a Windows Server box, or a Debian
 LXC container on Proxmox.
 
 ## How it works
@@ -51,7 +51,7 @@ upload limit of "100 MB" means 100,000,000 bytes.
 - .NET 10 SDK to build (https://dotnet.microsoft.com/download/dotnet/10.0)
   — the published output can be fully self-contained, so the *server* needs
   nothing installed if you publish that way.
-- Optional, for active ARP scanning: Npcap on Windows, libpcap on Linux.
+- Optional, for active ARP scanning: Npcap on Windows, libpcap on Linux. (A Mac doesn't use it yet; see [Active ARP scanning](#active-arp-scanning-optional-recommended).)
 
 ## Where everything lives
 
@@ -353,6 +353,8 @@ firewalls drop ICMP. This needs a packet-capture driver:
 - **Linux** — install `libpcap` (`linux/install.sh` does this for you) and make
   sure the service can open raw sockets; the shipped systemd unit grants
   `CAP_NET_RAW`/`CAP_NET_ADMIN`.
+- **macOS** — not used yet. On the Mac mini it was tried on, BAMF fell back to the ping sweep, which finds the same
+  devices a little less quickly; nothing needs installing.
 
 There's also a toggle in the Settings tab (**Scanning → Active ARP
 scanning**) - flip it anytime and the new mode applies from the next scan
@@ -1406,6 +1408,7 @@ dashboard:
 |---|---|
 | Windows | `C:\BAMF\themes` |
 | Linux | `/opt/bamf/themes` |
+| macOS | `/usr/local/bamf/themes` |
 | Docker and the Home Assistant add-on | `/data/themes`, on the data volume |
 
 The card shows the exact path on yours, and `Bamf:ThemesPath` moves it. A zip
@@ -2069,10 +2072,11 @@ reset on the machine BAMF runs on, which only someone who can already change
 then open (or asks for the password in `appsettings.json`, if there is one)
 until a new one is set.
 
-- **Windows or Linux:** create an empty file named `reset-password` in the
-  folder with BAMF's database (`C:\BAMF` or `/opt/bamf`), then restart BAMF
-  (`Restart-Service BAMF`, or `systemctl restart bamf`). BAMF clears the
-  passwords and deletes the file.
+- **Windows, Linux or macOS:** create an empty file named `reset-password` in the
+  folder with BAMF's database (`C:\BAMF`, `/opt/bamf` or `/usr/local/bamf`), then restart BAMF
+  (`Restart-Service BAMF`, `systemctl restart bamf`, or on a Mac
+  `sudo launchctl kickstart -k system/com.bamf`). BAMF clears the
+  passwords and deletes the file. On a Mac the folder belongs to root, so create the file with `sudo touch`.
 - **Docker:** run it once with `-e Bamf__ResetPassword=true`, then without.
   Or put the `reset-password` file in the `/data` volume and restart.
 - **Home Assistant:** switch on **Reset a forgotten password** in the add-on's
