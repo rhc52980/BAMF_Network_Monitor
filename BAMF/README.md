@@ -46,6 +46,8 @@ upload limit of "100 MB" means 100,000,000 bytes.
   The source installer has not been run on a real Pi.
 - **OpenWrt and Alpine** (they use the musl C library): a 64-bit ARM router or board, with the
   `linux-musl-arm64` download and the installer inside it. See [Install on OpenWrt](#install-on-openwrt).
+- **macOS**: a Mac with an Apple Silicon processor (M1 or newer), with the `osx-arm64` download and the installer
+  inside it. An Intel Mac isn't covered. See [Install on macOS](#install-on-macos).
 - .NET 10 SDK to build (https://dotnet.microsoft.com/download/dotnet/10.0)
   — the published output can be fully self-contained, so the *server* needs
   nothing installed if you publish that way.
@@ -71,6 +73,9 @@ copying it, and removing BAMF means deleting it plus the service.
 On **OpenWrt** it is the Linux column with its own start-up script: `/etc/init.d/bamf`, and the folder
 `install.sh` was given (`/opt/bamf` unless you used `--dir`).
 
+On **macOS** it is `/usr/local/bamf`, with a launchd job in `/Library/LaunchDaemons/com.bamf.plist` and a log in
+`/var/log/bamf.log`.
+
 ## Install
 
 - **Windows** — extract the source anywhere and double-click
@@ -85,6 +90,8 @@ On **OpenWrt** it is the Linux column with its own start-up script: `/etc/init.d
   specifics see `linux/README-PROXMOX.md`.
 - **OpenWrt** — on a 64-bit ARM router, the `linux-musl-arm64` download has its
   own `install.sh`. See [Install on OpenWrt](#install-on-openwrt).
+- **macOS** — on an Apple Silicon Mac, the `osx-arm64` download has its own `install.sh`. See
+  [Install on macOS](#install-on-macos).
 - **Home Assistant** — add this repository to the Add-on Store and install
   the BAMF add-on. See [Home Assistant add-on](#home-assistant-add-on).
 - **Docker** — `docker run` the image from GHCR on the host's network; nothing
@@ -140,6 +147,46 @@ the internet side; change them later in Settings, Scanning, Networks.
   *hardware* flow offloading (LuCI: Network, Firewall, Routing/NAT Offloading). Software offloading shouldn't matter.
   This hasn't been tried on a router with it on.
 - **Tried so far** only on OpenWrt 25.12 in a virtual machine, not yet on a router.
+
+### Install on macOS
+
+BAMF can run on a Mac that stays on, such as a Mac mini. It needs an **Apple Silicon** Mac (M1 or newer; an Intel
+Mac isn't covered), **about 300 MB of storage**, and a **sudo** login (an administrator account).
+
+Download `BAMF-*-osx-arm64.tar.gz` from the [releases](https://github.com/rhc52980/BAMF_Network_Monitor/releases/latest),
+unpack it, and run its installer with `sudo`:
+
+```sh
+VERSION=2.79.0                      # the latest, from the releases page
+cd ~/Downloads
+curl -LO https://github.com/rhc52980/BAMF_Network_Monitor/releases/download/v$VERSION/BAMF-$VERSION-osx-arm64.tar.gz
+tar xzf BAMF-$VERSION-osx-arm64.tar.gz
+cd BAMF-$VERSION-osx-arm64
+sudo sh install.sh                  # to /usr/local/bamf
+sudo sh install.sh --keep-awake     # the same, and the Mac won't sleep while BAMF runs
+```
+
+It checks the Mac and the space first, puts the program in place, **signs it for this Mac** (an ad hoc signature, made
+on the Mac with no Apple account: Apple Silicon won't start a program that was built elsewhere without one), writes a
+launchd job (`/Library/LaunchDaemons/com.bamf.plist`, started at boot and started again if it stops), starts it, waits until
+the dashboard answers, and prints its address.
+
+- **It runs as a system service, as root, on purpose.** macOS hides the other devices on the network from a program that a
+  normal user starts (it sees its own address and an empty ARP table), and shows them to a service. If BAMF ever finds
+  nothing and logs "macOS gave BAMF an empty neighbour table", allow it under System Settings, Privacy & Security,
+  Local Network, then restart it with `sudo launchctl kickstart -k system/com.bamf`.
+- **Sleep.** A sleeping Mac isn't scanning. `--keep-awake` runs BAMF under `caffeinate -i`, which holds off the Mac's idle
+  sleep while BAMF runs (the screen can still turn off). It is off unless you ask, an update keeps it as it was, and
+  `sudo sh install.sh --no-keep-awake` takes it back.
+- **Update:** unpack a newer download in a new folder and run its `sudo sh install.sh`. It finds where BAMF is, copies the
+  database to `backups/` first, and keeps the database and `appsettings.json` (the new defaults go in
+  `appsettings.new.json`).
+- **Take it away:** `sudo sh install.sh --uninstall` stops it and removes the launchd job and leaves the data; add `--purge`
+  to delete the data and the log too. `sh install.sh --help` lists the options (`--dir`, `--no-start`, and the rest).
+- **Logs:** `tail -f /var/log/bamf.log`. The installer moves a log past 50 MB aside when it runs.
+- **Active ARP** (asking every address on the network at once) isn't used on a Mac yet, so BAMF finds devices by pinging
+  each address and reading the Mac's ARP table. That finds the same devices a little less quickly.
+- **Tried so far** on one Mac mini (Apple Silicon, macOS 27) only.
 
 ## Build
 

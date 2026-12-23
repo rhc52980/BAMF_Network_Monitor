@@ -1,5 +1,5 @@
-# Builds BAMF for Windows, Linux (x64, ARM64, and ARM64 on musl for Alpine and OpenWrt)
-# and attaches the results to the release.
+# Builds BAMF for Windows, Linux (x64, ARM64, and ARM64 on musl for Alpine and OpenWrt) and
+# macOS (Apple Silicon), and attaches the results to the release.
 #
 # Triggered by pushing a version tag:
 #
@@ -109,6 +109,10 @@ jobs:
           # 64-bit ARM on musl instead of glibc: Alpine, and OpenWrt on a 64-bit ARM router.
           - rid: linux-musl-arm64
             archive: tar.gz
+          # A Mac with an M1 or newer processor. Cross-built here too; the installer inside signs it on the Mac, which is
+          # what lets Apple Silicon start a program that was built somewhere else.
+          - rid: osx-arm64
+            archive: tar.gz
 
     steps:
       - uses: actions/checkout@v7
@@ -160,6 +164,17 @@ jobs:
       # the dashboard, the default config, and the docs. Everything goes inside
       # a named directory so extracting doesn't scatter files into whatever
       # folder they happened to be in.
+      # The same check for the Mac build: a program for Apple Silicon is a Mach-O file for arm64, and the SQLite library beside it too.
+      - name: Check the Mac binary matches the platform
+        if: startsWith(matrix.rid, 'osx-')
+        run: |
+          info=$(file -b out/BAMF)
+          lib=$(file -b out/libe_sqlite3.dylib)
+          echo "BAMF:               $info"
+          echo "libe_sqlite3.dylib: $lib"
+          echo "$info" | grep -q 'Mach-O.*arm64' || { echo "::error::BAMF isn't a Mach-O program for arm64"; exit 1; }
+          echo "$lib"  | grep -q 'Mach-O.*arm64' || { echo "::error::libe_sqlite3.dylib isn't built for arm64"; exit 1; }
+
       - name: Stage the package
         run: |
           NAME="BAMF-${{ steps.ver.outputs.version }}-${{ matrix.rid }}"
@@ -179,6 +194,11 @@ jobs:
             linux-*)
               cp BAMF/linux/bamf.service BAMF/linux/bamf-backup.* "stage/$NAME/"
               chmod +x "stage/$NAME/BAMF" "stage/$NAME/bamf-backup.sh"
+              ;;
+            osx-*)
+              # A launchd job instead of a service file. The installer signs the program on the Mac, and BAMF backs itself up every night.
+              cp BAMF/macos/install.sh "stage/$NAME/install.sh"
+              chmod +x "stage/$NAME/BAMF" "stage/$NAME/install.sh"
               ;;
             *)
               cp BAMF/windows/Backup-BAMF.ps1 "stage/$NAME/"
