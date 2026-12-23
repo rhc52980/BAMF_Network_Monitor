@@ -349,6 +349,11 @@
   .dest-row .none { color: var(--warn-ink, var(--led-warn)); }
   .dest-form { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 10px 0; background: var(--panel-2); }
   .chip-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  /* On any touch screen (a tablet is wider than the phone query), a chip gets the same invisible 44px area as on a phone; it looks the same. */
+  @media (pointer: coarse) {
+    .chip-btn { position: relative; }
+    .chip-btn::after { content: ""; position: absolute; inset: -7px -2px; }
+  }
   .search {
     margin-left: auto; background: var(--panel);
     border: 1px solid var(--line); border-radius: var(--radius);
