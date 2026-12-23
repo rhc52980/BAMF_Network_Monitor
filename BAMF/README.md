@@ -376,7 +376,7 @@ Everything BAMF initiates on its own, and how it's protected:
 | Your DNS server, asked for `dns.google` | **plain DNS (UDP 53)** | Once a reading, with the internet watch on and **Internet quality alerts** on, to time a lookup |
 | Firewalla MSP (`<your domain>.firewalla.net`, or `firewalla.net`) | **HTTPS**, and only Firewalla's own addresses | Every one, five or fifteen minutes (your choice), only if you add a Firewalla under **Firewalls** and switch it on. A read-only request for its device list and, with security alarms on, its alarms of the last day, with your token in a header. Firewalla sees BAMF's public address and the token you gave it |
 | Your Pi-hole or AdGuard Home (the address you typed, on your own network) | **HTTP or HTTPS**, as you typed it | Every five minutes, only if you switch on **Read a Pi-hole, AdGuard Home or NextDNS**: a login (Pi-hole) and three or four small read-only requests for its totals, busiest clients and most-blocked names. Nothing leaves your network |
-| NextDNS (`api.nextdns.io`) | **HTTPS**, certificate always checked | Every five minutes, only if you choose **NextDNS** in that same setting and switch it on. Three read-only requests (totals, devices, the newest blocked lookups of the last day) carrying your API key and profile ID. Nothing about your network is sent |
+| NextDNS (`api.nextdns.io`) | **HTTPS**, certificate always checked | Every five minutes, only if you choose **NextDNS** in that same setting and switch it on. Three read-only requests (totals, devices, the newest blocked lookups of the last day), then one more per device for its own blocked total (at most 30), carrying your API key and profile ID. Nothing about your network is sent |
 | Cloudflare, then your own update URL (`speed.cloudflare.com`, then whatever you saved) | **HTTPS** (or HTTP, if that is what you typed) | Every 15 minutes, only if you switch on **Dynamic DNS update**: one request to Cloudflare for a file of no bytes, to learn this network's public address, and, when it isn't the one last updated, one request to the URL you saved, with the address filled in. Your provider sees this network's public address and the name you update |
 | A time server (the one you name, else one your DHCP hands out, else `pool.ntp.org`) | **plain SNTP (UDP 123)**: a 48-byte request, a 48-byte answer | Every six hours, only if you switch on the **Clock check**, and when you press Check now. The server sees this machine's public address, as any server does, and nothing else |
 | Your webhook | **whatever scheme your URL uses** | When a new host appears, a watched host changes state, or an alert fires |
@@ -5739,8 +5739,9 @@ you made yourself.
 instead of your network. Choose NextDNS in the list, give the **profile ID** (the
 six letters and numbers in the address of your profile's page on my.nextdns.io; the
 whole address works too) and your **API key** (Account, on my.nextdns.io). Every
-five minutes BAMF asks for three things from the last day: the totals, the devices
-and the newest thousand blocked lookups. Only the key and the profile ID go out,
+five minutes BAMF asks for these from the last day: the totals, the devices, the
+newest thousand blocked lookups, and then each device's own blocked total (one small
+request per device, at most 30). Only the key and the profile ID go out,
 nothing about your network, and NextDNS's certificate is always checked (the
 self-signed switch doesn't apply). It is also listed under **Calls out to the
 internet** on the Network connections card.
@@ -5753,8 +5754,13 @@ internet** on the Network connections card.
   it apart: its app or client on the device, or a router set up to report clients.
   Queries from a router that doesn't report them all arrive as one **Not identified**
   row. A device with a local address in NextDNS's log is matched to BAMF's device by
-  that address; one with only a name, by the name. Blocked counts per device come from
-  the newest thousand blocked lookups.
+  that address; one with only a name, by the name.
+- **Blocked counts** per device are NextDNS's own totals for that device, so they add
+  up to the blocked count for the day. The **Blocked most** list is different: it is
+  counted from the newest thousand blocked lookups, and its heading says so. If NextDNS
+  won't give the per-device totals, BAMF falls back to counting each device's blocks
+  from those thousand lookups and the card says that they add up to less than the whole
+  (an AdGuard Home card says the same, because it always counts them that way).
 - **Switching filter** forgets the saved password and the last read and switches reading
   off, so a Pi-hole password is never sent to NextDNS. Type the new login and switch on.
 - It was written from NextDNS's published API documentation (still marked beta) and

@@ -44,7 +44,8 @@ test("the card says NextDNS, shows each device, leaves out an address a device n
   assert.match(body, /living-room-tv<small> 192\.168\.2\.40<\/small>/);
   assert.match(body, /Kitchen tablet<\/span>/);                       // no address: no empty <small>
   assert.doesNotMatch(body, /Kitchen tablet<small>/);
-  assert.match(body, /Blocked most:/);
+  assert.match(body, /Blocked most \(of the newest 1,000 blocked lookups\):/);   // the names come from a sample, and say so
+  assert.doesNotMatch(body, /newest 1,000 blocked lookups, so on a busy day/);   // the device counts are exact, so no note
   assert.match(body, /ads\.example\.com<small> Denylist<\/small><\/span><span>2 blocked/);
   assert.match(body, /odd\.example\.org<\/span><span>1 blocked/);    // no reason given, none shown
 });
@@ -55,6 +56,18 @@ test("a filter that gave no blocked names has no 'Blocked most' list, and an old
   draw(p, "renderDnsFilterCard()");
   assert.match(p.els.dnsFilterSub.textContent, /^Pi-hole:/);
   assert.doesNotMatch(p.els.dnsFilterBody.innerHTML, /Blocked most/);
+});
+
+test("a card whose per-device blocks were counted from a sample says they add up to less than the total", () => {
+  const sampled = structuredClone(nextdns); sampled.last.approximate = true;
+  const p = page(sampled);
+  draw(p, "renderDnsFilterCard()");
+  assert.match(p.els.dnsFilterBody.innerHTML, /Each device's blocked count is from the newest 1,000 blocked lookups, so on a busy day they add up to less than the 246 blocked in all\./);
+  // Pi-hole's names are its own exact totals, so there is no sample note on that list.
+  const pihole = structuredClone(sampled); pihole.provider = "pihole";
+  const q = page(pihole);
+  draw(q, "renderDnsFilterCard()");
+  assert.match(q.els.dnsFilterBody.innerHTML, /Blocked most:/);
 });
 
 test("the card is hidden when the reader is off, and says it is waiting before the first read", () => {
