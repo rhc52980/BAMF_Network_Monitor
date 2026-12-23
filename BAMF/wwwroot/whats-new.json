@@ -2,6 +2,16 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.77.0",
+      "date": "2026-12-22",
+      "items": [
+        "BAMF can now read a NextDNS profile. Under Settings, Scanning, Read a Pi-hole, AdGuard Home or NextDNS, choose NextDNS and give its profile ID and an API key. Every five minutes it asks api.nextdns.io for the last day's totals, each device's lookups and blocks, and the newest blocked lookups, and the DNS filter card on Activity shows them. It is off by default, only reads, and keeps the key like the other passwords. The key NextDNS gives out can change your profiles (it isn't read-only), so the setting says so. A device NextDNS can't tell apart shows as one Not identified row: if your router sends all DNS to NextDNS without naming the device, that is what you will see. Not yet tried against a real NextDNS account.",
+        "The DNS filter card has a new Blocked most list: the ten names blocked most in the last day, and for NextDNS the list or rule that blocked each. Pi-hole and AdGuard Home fill it too when they say.",
+        "Changing which DNS filter you read now forgets the saved password and the last read and switches reading off, so a Pi-hole password is never sent to NextDNS.",
+        "On a touch tablet wider than a phone, the filter chips (including the watched countries) now have the same finger-sized tap area they already had on phones. They look the same."
+      ]
+    },
+    {
       "version": "2.76.0",
       "date": "2026-12-21",
       "items": [
