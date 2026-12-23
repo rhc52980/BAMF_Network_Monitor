@@ -161,9 +161,9 @@ public class DhcpProbeTests
             return Task.FromResult((heard, (string?)null, new Dictionary<string, string>()));
         };
         await probe.RunOnce(CancellationToken.None);
-        Assert.Empty(traffic.Alerts().Where(x => x.Kind == "dhcp"));           // learned, not alerted
+        Assert.DoesNotContain(traffic.Alerts(), x => x.Kind == "dhcp");           // learned, not alerted
         await probe.RunOnce(CancellationToken.None);
-        var alert = Assert.Single(traffic.Alerts().Where(x => x.Kind == "dhcp"));
+        var alert = Assert.Single(traffic.Alerts(), x => x.Kind == "dhcp");
         Assert.Contains("192.168.30.66", alert.Title);
     }
 

@@ -283,9 +283,10 @@ public class DnsFilterTests
         Assert.Equal("Not identified", snap.Clients[2].Name);
         Assert.Equal(5, snap.Clients[2].Blocked);
 
-        Assert.Equal(new[] { "ads.example.com", "odd.example.org", "track.example.net" }, snap.Domains!.Select(d => d.Domain));    // most first, ties by name
-        Assert.Equal(("Denylist", 2L), (snap.Domains[0].Reason, snap.Domains[0].Count));
-        Assert.Equal("", snap.Domains[1].Reason);                           // a block with no reason is still listed
+        var names = snap.Domains!;
+        Assert.Equal(new[] { "ads.example.com", "odd.example.org", "track.example.net" }, names.Select(d => d.Domain));    // most first, ties by name
+        Assert.Equal(("Denylist", 2L), (names[0].Reason, names[0].Count));
+        Assert.Equal("", names[1].Reason);                           // a block with no reason is still listed
     }
 
     [Fact]

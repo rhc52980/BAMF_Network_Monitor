@@ -72,7 +72,7 @@ public class BulkTests
         Assert.True((await Post(c, new { ids = new[] { a, b }, action = "snooze", minutes = 60 })).IsSuccessStatusCode);
         Assert.Equal(2, store.GetSnoozes().Keys.Count(k => k == a || k == b));
         Assert.True((await Post(c, new { ids = new[] { a, b }, action = "unsnooze" })).IsSuccessStatusCode);
-        Assert.Empty(store.GetSnoozes().Keys.Where(k => k == a || k == b));
+        Assert.DoesNotContain(store.GetSnoozes().Keys, k => k == a || k == b);
         Assert.Equal(HttpStatusCode.BadRequest, (await Post(c, new { ids = new[] { a }, action = "snooze" })).StatusCode);                          // no time given
         Assert.Equal(HttpStatusCode.BadRequest, (await Post(c, new { ids = new[] { a }, action = "snooze", minutes = HostStore.MaxSnoozeMinutes + 1 })).StatusCode);
     }

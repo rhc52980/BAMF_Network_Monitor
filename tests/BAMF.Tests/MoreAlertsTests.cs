@@ -18,7 +18,7 @@ public class MoreAlertsTests
     // ---------- Slack and Telegram ----------
 
     [Fact]
-    public void Slack_and_telegram_urls_are_recognised_and_post_what_they_expect()
+    public async Task Slack_and_telegram_urls_are_recognised_and_post_what_they_expect()
     {
         Assert.Equal("slack", ScannerService.ResolveFormat("https://hooks.slack.com/services/T000/B000/XXXX", "auto"));
         Assert.Equal("telegram", ScannerService.ResolveFormat("https://api.telegram.org/bot123:ABC/sendMessage?chat_id=-100", "auto"));
@@ -27,11 +27,11 @@ public class MoreAlertsTests
         Assert.Equal("slack", ScannerService.ResolveFormat("https://example.com/hook", "slack"));
 
         using var slack = ScannerService.BuildAlertRequest("https://hooks.slack.com/services/T/B/X", "slack", "Garage cam is down", "garage-cam stopped answering", 4, "red_circle", "", "");
-        var body = JsonDocument.Parse(slack.Content!.ReadAsStringAsync().Result).RootElement;
+        var body = JsonDocument.Parse(await slack.Content!.ReadAsStringAsync()).RootElement;
         Assert.Equal("*Garage cam is down*\ngarage-cam stopped answering", body.GetProperty("text").GetString());
 
         using var tg = ScannerService.BuildAlertRequest("https://api.telegram.org/bot1:A/sendMessage?chat_id=5", "telegram", "Garage cam is down", new string('x', 5000), 4, "", "", "");
-        var tgBody = JsonDocument.Parse(tg.Content!.ReadAsStringAsync().Result).RootElement;
+        var tgBody = JsonDocument.Parse(await tg.Content!.ReadAsStringAsync()).RootElement;
         Assert.StartsWith("Garage cam is down\nxxx", tgBody.GetProperty("text").GetString());
         Assert.Equal(4000, tgBody.GetProperty("text").GetString()!.Length);          // Telegram refuses over 4096
         Assert.Equal("https://api.telegram.org/bot1:A/sendMessage?chat_id=5", tg.RequestUri!.ToString());

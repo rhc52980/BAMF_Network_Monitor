@@ -248,7 +248,7 @@ public class ToolsLabTests
         using var key = RSA.Create(2048);
         var req = new CertificateRequest("CN=lab.test", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         using var made = req.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(45));
-        using var cert = new X509Certificate2(made.Export(X509ContentType.Pfx));
+        using var cert = X509CertificateLoader.LoadPkcs12(made.Export(X509ContentType.Pfx), null);
         var (l, _) = WebServer(_ => "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n", cert);
         try
         {

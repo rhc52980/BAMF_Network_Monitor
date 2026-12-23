@@ -68,14 +68,14 @@ public class DriftTests
         Assert.Empty(store.GetDrift(IdOf(store, "ee:00:00:00:50:03")));                                       // the victim's story isn't written on
 
         await scanner.RaiseDrift(CancellationToken.None);
-        var alert = Assert.Single(store.GetAlerts(50).Where(a => a.Title.Contains("took over")));
+        var alert = Assert.Single(store.GetAlerts(50), a => a.Title.Contains("took over"));
         Assert.Contains("192.168.30.203", alert.Title);
         Assert.Contains("printer", alert.Detail);
         Assert.Equal(taker, alert.HostId);                                                                     // kept with the alert, so Activity can open the device
         // raised once: the drain is empty now, and the same pair is held for a day
         store.UpsertSeen("ee:00:00:00:50:04", "192.168.30.203", "", "Espressif", "192.168.30.0/24");
         await scanner.RaiseDrift(CancellationToken.None);
-        Assert.Single(store.GetAlerts(50).Where(a => a.Title.Contains("took over")));
+        Assert.Single(store.GetAlerts(50), a => a.Title.Contains("took over"));
 
         var changes = await app.Client().GetFromJsonAsync<JsonElement>("/api/changes?days=1");
         var drifted = changes.GetProperty("drifted").EnumerateArray().ToList();
