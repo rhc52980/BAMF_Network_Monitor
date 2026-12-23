@@ -107,7 +107,9 @@ public class BatchSaveTests
         }
         var c0 = Commits();
         store.UpsertSeenMany(devices);
-        Assert.Equal(1, Commits() - c0);
+        // One for the batch. The app's own background services can write now and then too (a slow runner caught one), so a couple more are
+        // allowed: the point is one commit for thirty devices, not thirty.
+        Assert.InRange(Commits() - c0, 1, 4);
 
         var c1 = Commits();
         foreach (var d in devices) store.UpsertSeen(d.Mac, d.Ip, d.Hostname, d.Vendor, d.Subnet);
