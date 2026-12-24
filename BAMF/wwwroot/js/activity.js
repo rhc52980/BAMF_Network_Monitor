@@ -792,6 +792,8 @@ function dnsLogHtml(lg, rows) {
   if (lg.before) rest.push(`${n(lg.before)} ${one(lg.before, "is", "are")} older than the log${lg.since ? `, which begins ${fmtAgo(lg.since)}` : ""}`);
   if (rest.length) h += `<div class="watch-note">The rest stay with ${esc(lg.gateway)}: ${rest.join("; ")}.</div>`;
   if (lg.capped) h += `<div class="watch-note">BAMF reads up to 10,000 of a day's blocked lookups, and there were more: the extra stay with ${esc(lg.gateway)}.</div>`;
+  if (lg.archiveError) h += `<div class="watch-note">The folder of older log files couldn't be read: ${esc(lg.archiveError)}</div>`;
+  else if (lg.gaps) h += `<div class="watch-note">Your router starts a new log file every few minutes, so what was asked in between may be missing. Give BAMF the folder where it keeps the older files, in Settings, to fill that in.</div>`;
   return h;
 }
 

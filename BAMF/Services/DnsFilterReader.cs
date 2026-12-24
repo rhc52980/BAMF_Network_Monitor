@@ -31,7 +31,7 @@ public sealed class DnsFilterReader : BackgroundService
     public sealed record Snapshot(string At, string Provider, long Total, long Blocked, double Percent, List<Client> Clients, string? Error, List<BlockedDomain>? Domains = null, bool Approximate = false, ClientLogInfo? Log = null);
     // Attributed: blocked lookups given to the device that asked. Several: more than one device asked for that name around then. NotFound: the log has nothing
     // for it. Before: older than the log's first line. Capped: there were more blocked lookups than BAMF reads in a round.
-    public sealed record ClientLogInfo(string Gateway, long Attributed, long Several, long NotFound, long Before, bool Capped, string? Since, string? Error);
+    public sealed record ClientLogInfo(string Gateway, long Attributed, long Several, long NotFound, long Before, bool Capped, string? Since, string? Error, bool Gaps = false, string? ArchiveError = null);
 
     public static readonly TimeSpan Every = TimeSpan.FromMinutes(5);
     public const int MostClients = 30;
@@ -338,7 +338,9 @@ public sealed class DnsFilterReader : BackgroundService
         return snap with
         {
             Clients = clients,
-            Log = new ClientLogInfo(gateway, result.Matched, result.Several, result.NotFound, result.Before, capped, since is null ? null : DnsClientLog.Iso(since.Value), null),
+            Log = new ClientLogInfo(gateway, result.Matched, result.Several, result.NotFound, result.Before, capped, since is null ? null : DnsClientLog.Iso(since.Value), null,
+                // The router replaces its log and no folder of older files is set, so what was asked in between is missing.
+                _clientLog.ArchivePath == "" && _clientLog.Rotations > 0, _clientLog.ArchiveError),
         };
     }
 

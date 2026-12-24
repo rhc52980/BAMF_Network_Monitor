@@ -24,11 +24,11 @@ internal static class DnsFilterEndpoints
                 var name = h is null ? "" : h.CustomName != "" ? h.CustomName : h.Hostname is { Length: > 0 } and not "—" ? h.Hostname : "";
                 return new { ip = c.Ip, name = name != "" ? name : c.Name, hostId = h?.Id, queries = c.Queries, blocked = c.Blocked, mac = c.Mac, viaLog = c.ViaLog };
             }).ToList(),
-            log = last.Log is null ? null : new { gateway = last.Log.Gateway, attributed = last.Log.Attributed, several = last.Log.Several, notFound = last.Log.NotFound, before = last.Log.Before, capped = last.Log.Capped, since = last.Log.Since, error = last.Log.Error },
+            log = last.Log is null ? null : new { gateway = last.Log.Gateway, attributed = last.Log.Attributed, several = last.Log.Several, notFound = last.Log.NotFound, before = last.Log.Before, capped = last.Log.Capped, since = last.Log.Since, error = last.Log.Error, gaps = last.Log.Gaps, archiveError = last.Log.ArchiveError },
             domains = (last.Domains ?? new()).Select(d => new { domain = d.Domain, reason = d.Reason, count = d.Count }).ToList(),
         };
         // The gateway's DNS log: its own switch (off by default), the file, and which device the filter lists the gateway as.
-        var clientLog = new { on = clog.On, path = clog.Path, gateway = clog.Gateway, error = clog.Error, lines = clog.Lines };
+        var clientLog = new { on = clog.On, path = clog.Path, gateway = clog.Gateway, error = clog.Error, lines = clog.Lines, archive = clog.ArchivePath, archiveError = clog.ArchiveError, archiveFiles = clog.ArchiveFiles };
         return new { enabled = r.Enabled, configured = r.Configured, provider = r.Provider, url = r.Url, profile = r.Profile, user = r.User, hasSecret = r.Secret != "", insecure = r.Insecure, clientLog, last = shown };
     }
 
@@ -86,6 +86,18 @@ internal static class DnsFilterEndpoints
                     store.SetSetting("dnsClientLogPath", logPath.Trim());
                 }
             }
+            // Where the router keeps the log files it has finished with (it starts a new one every few minutes): read too, so nothing falls between two looks.
+            if (body.ClientLogArchive is { } archive)
+            {
+                if (archive.Trim() == "") store.SetSetting("dnsClientLogArchive", "");
+                else
+                {
+                    var bad = DnsClientLog.CheckFolder(archive);
+                    if (bad is not null) return Results.BadRequest(new { error = bad });
+                    store.SetSetting("dnsClientLogArchive", archive.Trim());
+                }
+                if (clog.On && r.Enabled) await r.Refresh(ct);
+            }
             if (body.ClientLogGateway is { } gw) store.SetSetting("dnsClientLogGateway", gw.Trim().Length > 100 ? gw.Trim()[..100] : gw.Trim());
             if (body.ClientLogOn is { } logOn)
             {
@@ -114,4 +126,4 @@ internal static class DnsFilterEndpoints
     }
 }
 
-internal sealed record DnsFilterRequest(bool? Enabled, string? Provider, string? Url, string? User, string? Secret, bool? Insecure, string? Profile = null, bool? ClientLogOn = null, string? ClientLogPath = null, string? ClientLogGateway = null);
+internal sealed record DnsFilterRequest(bool? Enabled, string? Provider, string? Url, string? User, string? Secret, bool? Insecure, string? Profile = null, bool? ClientLogOn = null, string? ClientLogPath = null, string? ClientLogGateway = null, string? ClientLogArchive = null);

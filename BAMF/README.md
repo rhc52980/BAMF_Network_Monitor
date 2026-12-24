@@ -2308,8 +2308,8 @@ scan, or delete a thing.
 | POST | `/api/settings/dns-bypass-watch` | Body `{"enabled": false}` — the card on Activity listing devices that ask a DNS server other than the network's own. On by default |
 | POST | `/api/settings/dns-bypass-alert` | Body `{"enabled": true}` — an alert, once per device, the first time it asks such a server. Off by default |
 | POST | `/api/settings/same-device-hints` | Body `{"enabled": false}` — the Same phone, new address? suggestions. On by default |
-| GET | `/api/dns-filter` | The Pi-hole, AdGuard Home or NextDNS reader: `{"enabled", "configured", "provider", "url", "profile", "user", "hasSecret", "insecure", "clientLog": {"on", "path", "gateway", "error", "lines"}, "last": {"at", "provider", "total", "blocked", "percent", "error", "clients": [{"ip", "name", "hostId", "queries", "blocked", "mac", "viaLog"}], "domains": [{"domain", "reason", "count"}], "log": {"gateway", "attributed", "several", "notFound", "before", "capped", "since", "error"}}}`. `last` is null until it has read. The password or key is never returned; `hostId` is the device BAMF knows at that address (or, for a NextDNS device with no address, by that name; for a `viaLog` device, by its MAC), or null; `viaLog` marks a device named by the router's own DNS log, and `log` says how its blocks were sorted (null with the log off); `domains` is the names blocked most, with the list or rule NextDNS gave as `reason` |
-| POST | `/api/settings/dns-filter` | Body `{"enabled": true, "provider": "pihole", "url": "http://192.168.2.5", "user": "", "secret": "…", "insecure": false}`, any of them. `provider` is `pihole`, `adguard` or `nextdns`; a trailing `/admin` is dropped; 400 for an address that isn't http or https or carries a login, or for switching on without one. For `nextdns` give `profile` (the ID, or the address of its page on my.nextdns.io) and the API key as `secret`. An empty `url` or `profile` forgets it and switches reading off; an empty `secret` forgets the password. For the router's log give any of `clientLogPath` (the whole path of the file; empty forgets it and switches it off), `clientLogGateway` (the router's name or ID in NextDNS) and `clientLogOn` (400 without a path). Changing the provider forgets the saved password (unless a new one comes in the same request), the last read, and switches reading off, so a Pi-hole password is never sent to NextDNS. Switching on reads at once |
+| GET | `/api/dns-filter` | The Pi-hole, AdGuard Home or NextDNS reader: `{"enabled", "configured", "provider", "url", "profile", "user", "hasSecret", "insecure", "clientLog": {"on", "path", "gateway", "error", "lines", "archive", "archiveError", "archiveFiles"}, "last": {"at", "provider", "total", "blocked", "percent", "error", "clients": [{"ip", "name", "hostId", "queries", "blocked", "mac", "viaLog"}], "domains": [{"domain", "reason", "count"}], "log": {"gateway", "attributed", "several", "notFound", "before", "capped", "since", "error", "gaps", "archiveError"}}}`. `last` is null until it has read. The password or key is never returned; `hostId` is the device BAMF knows at that address (or, for a NextDNS device with no address, by that name; for a `viaLog` device, by its MAC), or null; `viaLog` marks a device named by the router's own DNS log, and `log` says how its blocks were sorted (null with the log off); `domains` is the names blocked most, with the list or rule NextDNS gave as `reason` |
+| POST | `/api/settings/dns-filter` | Body `{"enabled": true, "provider": "pihole", "url": "http://192.168.2.5", "user": "", "secret": "…", "insecure": false}`, any of them. `provider` is `pihole`, `adguard` or `nextdns`; a trailing `/admin` is dropped; 400 for an address that isn't http or https or carries a login, or for switching on without one. For `nextdns` give `profile` (the ID, or the address of its page on my.nextdns.io) and the API key as `secret`. An empty `url` or `profile` forgets it and switches reading off; an empty `secret` forgets the password. For the router's log give any of `clientLogPath` (the whole path of the file; empty forgets it and switches it off), `clientLogGateway` (the router's name or ID in NextDNS) `clientLogArchive` (the whole path of the folder of the router's older log files; empty forgets it) and `clientLogOn` (400 without a path). Changing the provider forgets the saved password (unless a new one comes in the same request), the last read, and switches reading off, so a Pi-hole password is never sent to NextDNS. Switching on reads at once |
 | POST | `/api/dns-filter/run` | Read now, whatever the schedule and even with the switch off; 409 without an address, 429 if read less than ten seconds ago |
 | GET | `/api/same-device` | `{"enabled", "groups": [{"key", "name", "keepId", "members": [{"id", "mac", "ip", "subnet", "online", "ignored", "firstSeen", "lastSeen"}]}]}`: records with a made-up MAC that share a name, are never online together and aren't combined already. `groups` is empty with the switch off |
 | POST | `/api/same-device/combine` | Body `{"key": "…"}` (a `key` from the list) — combine the group into one device: the others become network cards of `keepId`, the one seen most recently. `{"combined", "error"}`; 400 for a suggestion that isn't on offer any more |
@@ -5832,16 +5832,29 @@ seconds either way). The card then lists those devices under the router, with wh
   else that writes Zeek's JSON `dns.log` works too. Give BAMF the path of the file, and the name (or
   ID) NextDNS shows for your router in its devices, which the box suggests from the list.
 - **In Docker**, the log's folder has to be inside the container: add a read-only mount such as
-  `-v /log/blog:/dns-log:ro` and give the path as `/dns-log/current/dns.log`. BAMF only ever opens the
-  file to read it.
+  `-v /bspool/manager:/dns-log:ro` and give the path as `/dns-log/dns.log`. On a Firewalla,
+  `/log/blog/current` is a link to that folder, and a link that leads outside the mount can't be
+  followed, so mount the folder it leads to (`ls -l /log/blog` shows where). BAMF only ever opens
+  the file to read it.
 - **Every blocked lookup ends up in one place**, so the parts add up to NextDNS's own count: given to
   the device that asked; **asked for by more than one device** at that moment (BAMF doesn't guess, and
   a router that answers a second device from its cache can cause this); **not in the log**; or **older
   than the log**. Whatever isn't given to a device stays on the router's row, and the card says how
   many of each.
-- **It reads only what the log has now.** BAMF follows the file as it is written, and starts again
-  when the router rotates it, but doesn't read older rotated files: after a restart, or on the first
-  day, blocks from before the log's first line show as older than the log.
+- **Older log files (optional).** A Firewalla starts a new `dns.log` every three minutes and keeps
+  the finished ones, gzipped, in a folder for each day (`/log/blog/2026-12-23/dns.18:42:00-18:45:00.log.gz`).
+  BAMF looks at NextDNS about every five minutes, so on its own it misses what was asked between two
+  looks, and after a restart it only knows the last few minutes. Give it **the folder of older files**
+  (mount it read only too, such as `-v /log/blog:/dns-archive:ro`, and give `/dns-archive`) and it
+  also reads the gzipped files from the last day, oldest first and each once, so nothing falls
+  between two looks and a restart is filled in from the last day. It looks in the three newest dated
+  folders (or in the folder itself if the files are loose), reads only `dns*.gz`, and skips a file
+  it can't unpack or that unpacks to more than 64 million characters. Leave it empty and nothing
+  changes. Without it, the card says when it noticed the router start a new file, since some
+  questions may be missing.
+- **Without older files** BAMF follows the live file as it is written and starts again when the
+  router rotates it: after a restart, or on the first day, blocks from before the log's first line
+  show as older than the log.
 - **Nothing is saved.** The last day's lookups (at most 200,000, the oldest dropped first) are kept in
   memory and are read again from the file after a restart. Only the totals per device go into the card.
   BAMF asks NextDNS for up to ten pages (10,000) of the day's blocked lookups each time, and the card

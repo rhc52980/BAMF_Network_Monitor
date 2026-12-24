@@ -2884,12 +2884,16 @@ function renderClientLog(d) {
   setToggleState($("setClientLog"), !!cl.on);
   $("setClientLog").title = cl.on ? "The router's DNS log is read every five minutes - click to stop" : "Click to read the router's DNS log";
   const lg = d.last && d.last.log;
+  // The older log files, when a folder of them is saved: how many were read, or why they can't be.
+  const older = !cl.archive ? "" : cl.archiveError ? ` Older files: ${cl.archiveError}`
+    : ` Older files: ${Number(cl.archiveFiles || 0).toLocaleString()} read.`;
   $("setClientLogStatus").textContent = !cl.path ? "Off. No log file saved."
     : !cl.on ? `Off. Saved: ${cl.path}.`
     : lg && lg.error ? `On, but it can't be used: ${lg.error}`
-    : lg ? `On. ${lg.attributed.toLocaleString()} of the last day's blocked lookups matched to the device that asked; ${Number(cl.lines).toLocaleString()} lookups read from the log.`
+    : lg ? `On. ${lg.attributed.toLocaleString()} of the last day's blocked lookups matched to the device that asked; ${Number(cl.lines).toLocaleString()} lookups read from the log.${older}`
     : cl.error ? `On, but it can't be used: ${cl.error}` : "On, not read yet.";
   if (document.activeElement !== $("setClientLogPath")) $("setClientLogPath").value = cl.path || "";
+  if (document.activeElement !== $("setClientLogArchive")) $("setClientLogArchive").value = cl.archive || "";
   if (document.activeElement !== $("setClientLogGateway")) $("setClientLogGateway").value = cl.gateway || "";
   // The names NextDNS lists, to pick the router from.
   const names = ((d.last && d.last.clients) || []).filter(c => !c.viaLog && c.name && c.name !== "Not identified").map(c => c.name);
@@ -2918,7 +2922,7 @@ $("setClientLog").onclick = () => {
 };
 $("setClientLogSave").onclick = () => {
   const path = $("setClientLogPath").value.trim();
-  postDnsFilter("/api/settings/dns-filter", { clientLogPath: path, clientLogGateway: $("setClientLogGateway").value.trim() }, "Saving\u2026", path ? "Saved" : "The router's DNS log is forgotten");
+  postDnsFilter("/api/settings/dns-filter", { clientLogPath: path, clientLogGateway: $("setClientLogGateway").value.trim(), clientLogArchive: $("setClientLogArchive").value.trim() }, "Saving\u2026", path ? "Saved" : "The router's DNS log is forgotten");
 };
 $("setDnsFilterSave").onclick = async () => {
   const kind = $("setDnsFilterKind").value;

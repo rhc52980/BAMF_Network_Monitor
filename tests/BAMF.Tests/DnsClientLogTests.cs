@@ -448,4 +448,296 @@ public class DnsClientLogTests : IDisposable
         var off = await (await c.PostAsJsonAsync("/api/settings/dns-filter", new { clientLogPath = "" })).Content.ReadFromJsonAsync<JsonElement>();
         Assert.False(off.GetProperty("clientLog").GetProperty("on").GetBoolean());                    // forgetting the path switches it off
     }
+
+    // ---- the router's older log files ----
+
+    private string Arch(string sub = "") { var d = Path.Combine(_dir, "archive", sub); Directory.CreateDirectory(d); return d; }
+
+    /// <summary>A gzipped log file such as the router keeps, with the time it was finished written on it.</summary>
+    private static string Gz(string folder, string name, DateTimeOffset written, params string[] lines)
+    {
+        var p = Path.Combine(folder, name);
+        using (var fs = File.Create(p))
+        using (var gz = new System.IO.Compression.GZipStream(fs, System.IO.Compression.CompressionLevel.Fastest))
+        {
+            var b = Encoding.UTF8.GetBytes(string.Concat(lines.Select(l => l + "\n")));
+            gz.Write(b, 0, b.Length);
+        }
+        File.SetLastWriteTimeUtc(p, written.UtcDateTime);
+        return p;
+    }
+
+    private static List<string> ReadAll(DnsLogArchive a)
+    {
+        var got = new List<string>();
+        a.ReadNew(got.Add);
+        return got;
+    }
+
+    [Fact]
+    public void Finished_files_are_read_oldest_first_each_once_and_a_new_one_is_picked_up_next_time()
+    {
+        var day = Arch("2026-12-23");
+        var now = DateTimeOffset.UtcNow;
+        Gz(day, "dns.18.45.00-18.48.00.log.gz", now.AddMinutes(-20), "b1", "b2");
+        Gz(day, "dns.18.42.00-18.45.00.log.gz", now.AddMinutes(-23), "a1", "a2");
+        var a = new DnsLogArchive(Arch());
+        Assert.Equal(new[] { "a1", "a2", "b1", "b2" }, ReadAll(a));            // by when each was finished, not by name
+        Assert.Equal(2, a.Files);
+        Assert.Empty(ReadAll(a));                                              // nothing twice
+
+        Gz(day, "dns.18.48.00-18.51.00.log.gz", now.AddMinutes(-17), "c1");
+        Assert.Equal(new[] { "c1" }, ReadAll(a));
+        Assert.Equal(3, a.Files);
+    }
+
+    [Fact]
+    public void Only_gzipped_dns_files_from_the_last_day_in_the_newest_dated_folders_are_read()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var day = Arch("2026-12-23");
+        Gz(day, "dns.18.42.00-18.45.00.log.gz", now.AddMinutes(-20), "wanted");
+        Gz(day, "conn.18.42.00-18.45.00.log.gz", now.AddMinutes(-20), "not-dns");
+        File.WriteAllText(Path.Combine(day, "dns.18.45.00-18.48.00.log"), "plain\n");        // not gzipped
+        File.WriteAllText(Path.Combine(day, "notes.txt"), "text\n");
+        Gz(day, "dns.01.00.00-01.03.00.log.gz", now.AddHours(-30), "too-old");               // outside the last day
+        Gz(Arch("not-a-date"), "dns.1.log.gz", now.AddMinutes(-20), "wrong-folder");
+        // Three dated folders are looked in, the newest; a fourth is not.
+        Gz(Arch("2026-12-22"), "dns.1.log.gz", now.AddMinutes(-19), "yesterday");
+        Gz(Arch("2026-12-21"), "dns.1.log.gz", now.AddMinutes(-18), "day-before");
+        Gz(Arch("2026-12-20"), "dns.1.log.gz", now.AddMinutes(-17), "too-far-back");
+        Gz(Arch(), "dns.flat.log.gz", now.AddMinutes(-16), "flat");                          // a router with no dated folders
+        var got = ReadAll(new DnsLogArchive(Arch()));
+        Assert.Equal(new[] { "day-before", "flat", "wanted", "yesterday" }, got.OrderBy(x => x, StringComparer.Ordinal));
+        Assert.DoesNotContain("not-dns", got); Assert.DoesNotContain("plain", got); Assert.DoesNotContain("too-old", got);
+        Assert.DoesNotContain("wrong-folder", got); Assert.DoesNotContain("too-far-back", got);
+    }
+
+    [Fact]
+    public void A_file_that_cannot_be_unpacked_is_skipped_and_the_others_are_still_read()
+    {
+        var day = Arch("2026-12-23");
+        var now = DateTimeOffset.UtcNow;
+        File.WriteAllText(Path.Combine(day, "dns.1.log.gz"), "this is not gzip");
+        File.SetLastWriteTimeUtc(Path.Combine(day, "dns.1.log.gz"), now.AddMinutes(-20).UtcDateTime);
+        Gz(day, "dns.2.log.gz", now.AddMinutes(-10), "good");
+        var a = new DnsLogArchive(Arch());
+        Assert.Equal(new[] { "good" }, ReadAll(a));
+        Assert.Equal(1, a.Bad);
+        Assert.Empty(ReadAll(a));                                              // not tried over and over
+        Assert.Equal(0, a.Bad);
+    }
+
+    [Fact]
+    public void A_file_written_a_moment_ago_waits_until_it_has_settled()
+    {
+        var day = Arch("2026-12-23");
+        var clock = DateTimeOffset.UtcNow;
+        var p = Gz(day, "dns.1.log.gz", clock, "x");
+        var a = new DnsLogArchive(Arch(), () => clock.AddSeconds(2));
+        Assert.Empty(ReadAll(a));
+        var later = new DnsLogArchive(Arch(), () => clock.AddSeconds(30));
+        Assert.Equal(new[] { "x" }, ReadAll(later));
+    }
+
+    [Fact]
+    public void A_file_that_unpacks_to_far_too_much_or_has_an_endless_line_cannot_use_up_the_memory()
+    {
+        var day = Arch("2026-12-23");
+        var p = Path.Combine(day, "dns.1.log.gz");
+        using (var fs = File.Create(p))
+        using (var gz = new System.IO.Compression.GZipStream(fs, System.IO.Compression.CompressionLevel.Fastest))
+        {
+            var chunk = new byte[1024 * 1024];
+            Array.Fill(chunk, (byte)'a');
+            for (var i = 0; i < 70; i++) gz.Write(chunk, 0, chunk.Length);       // 70 million characters and no line break
+        }
+        File.SetLastWriteTimeUtc(p, DateTime.UtcNow.AddMinutes(-10));
+        Assert.Empty(ReadAll(new DnsLogArchive(Arch())));
+
+        // A line over the limit is dropped; the one after it is read.
+        var q = Path.Combine(day, "dns.2.log.gz");
+        using (var fs = File.Create(q))
+        using (var gz = new System.IO.Compression.GZipStream(fs, System.IO.Compression.CompressionLevel.Fastest))
+        {
+            var big = Encoding.UTF8.GetBytes(new string('b', DnsLogArchive.MostLineChars + 10) + "\nok\n");
+            gz.Write(big, 0, big.Length);
+        }
+        File.SetLastWriteTimeUtc(q, DateTime.UtcNow.AddMinutes(-9));
+        Assert.Equal(new[] { "ok" }, ReadAll(new DnsLogArchive(Arch())));
+    }
+
+    [Fact]
+    public void A_folder_that_is_not_there_says_so()
+    {
+        Assert.Throws<DirectoryNotFoundException>(() => new DnsLogArchive(Path.Combine(_dir, "nope")).ReadNew(_ => { }));
+    }
+
+    [Fact]
+    public void The_same_question_read_twice_is_kept_once_but_another_device_or_another_moment_is_kept()
+    {
+        var i = Index();
+        Assert.True(i.Add(Q(T0, "a.example.com", "AA:00:00:00:00:01")));
+        Assert.False(i.Add(Q(T0, "a.example.com", "AA:00:00:00:00:01")));       // what reading a rotated file again gives
+        Assert.True(i.Add(Q(T0, "a.example.com", "AA:00:00:00:00:02")));
+        Assert.True(i.Add(Q(T0.AddMilliseconds(10), "a.example.com", "AA:00:00:00:00:01")));
+        Assert.True(i.Add(Q(T0, "a.example.com", "AA:00:00:00:00:01", "AAAA")));
+        Assert.Equal(4, i.Count);
+    }
+
+    private DnsClientLog Follow(BamfApp app, string live, string? archive)
+    {
+        var store = app.Services.GetRequiredService<HostStore>();
+        store.SetSetting("dnsClientLogPath", live); store.SetSetting("dnsClientLogOn", "true"); store.SetSetting("dnsClientLogArchive", archive ?? "");
+        return app.Services.GetRequiredService<DnsClientLog>();
+    }
+
+    /// <summary>
+    /// The case from a real Firewalla: it starts a new log every three minutes and BAMF looks every five, so a question asked 3.5 seconds before a rotation
+    /// was only ever in the file that had been moved away. BAMF reads the live file, then the router writes one more question, gzips the file away and starts
+    /// a new one; then BAMF looks again.
+    /// </summary>
+    private (DnsClientLog Log, DateTimeOffset Base) AfterARotation(BamfApp app, bool withFolder)
+    {
+        var b = DateTimeOffset.UtcNow.AddMinutes(-10);
+        var early = Line(b, "early.example.com", "AA:00:00:00:00:01", "192.168.2.50");
+        var late = Line(b.AddSeconds(176.5), "late.example.com", "AA:00:00:00:00:02", "192.168.2.51");
+        File.WriteAllLines(File_(), new[] { early });
+        var clog = Follow(app, File_(), withFolder ? Arch() : null);
+        Assert.Null(clog.Refresh());
+        Assert.Equal(1, clog.Index.Count);
+
+        Gz(Arch("2026-12-23"), "dns.1.log.gz", DateTimeOffset.UtcNow.AddMinutes(-5), early, late);
+        File.WriteAllLines(File_(), new[] { Line(b.AddSeconds(190), "new.example.com", "AA:00:00:00:00:03", "192.168.2.52") });
+        Assert.Null(clog.Refresh());
+        return (clog, b);
+    }
+
+    [Fact]
+    public void What_was_asked_just_before_the_router_started_a_new_file_is_found_in_the_older_file()
+    {
+        using var app = new BamfApp();
+        var (clog, b) = AfterARotation(app, withFolder: true);
+        Assert.Equal(3, clog.Index.Count);                                      // the early one only once, though it was in both
+        Assert.Equal(3, clog.Lines);
+        var res = clog.Index.Attribute(new[] { new BlockedRow(b.AddSeconds(176.5).AddMilliseconds(6), "late.example.com", "A") });
+        Assert.Equal(1, res.Matched);
+        Assert.Equal("AA:00:00:00:00:02", res.Clients[0].Mac);
+        Assert.Equal(1, clog.Rotations);
+    }
+
+    [Fact]
+    public void Without_the_folder_that_question_is_lost_as_it_was_before()
+    {
+        using var app = new BamfApp();
+        var (clog, b) = AfterARotation(app, withFolder: false);
+        Assert.Equal(2, clog.Index.Count);
+        var res = clog.Index.Attribute(new[] { new BlockedRow(b.AddSeconds(176.5).AddMilliseconds(6), "late.example.com", "A") });
+        Assert.Equal((0L, 1L), (res.Matched, res.NotFound));
+    }
+
+    [Fact]
+    public void A_restart_is_filled_in_from_the_last_day_of_older_files()
+    {
+        using var app = new BamfApp();
+        var now = DateTimeOffset.UtcNow;
+        var old = now.AddHours(-20);
+        Gz(Arch("2026-12-22"), "dns.1.log.gz", now.AddHours(-19.9), Line(old, "old.example.com", "AA:00:00:00:00:01", "192.168.2.50"));
+        File.WriteAllLines(File_(), new[] { Line(now.AddMinutes(-1), "now.example.com", "AA:00:00:00:00:02", "192.168.2.51") });
+        var clog = Follow(app, File_(), Arch());
+        Assert.Null(clog.Refresh());
+        Assert.True(clog.Index.Oldest <= old.AddSeconds(1));                    // the log reaches back twenty hours, not a few minutes
+        var res = clog.Index.Attribute(new[] { new BlockedRow(old.AddMilliseconds(5), "old.example.com", "A") });
+        Assert.Equal((1L, 0L), (res.Matched, res.Before));
+    }
+
+    [Fact]
+    public void A_folder_that_cannot_be_read_is_noted_but_the_live_file_is_still_read()
+    {
+        using var app = new BamfApp();
+        File.WriteAllLines(File_(), new[] { Line(DateTimeOffset.UtcNow.AddMinutes(-1), "a.example.com", "AA:00:00:00:00:01", "192.168.2.50") });
+        var clog = Follow(app, File_(), Path.Combine(_dir, "not-mounted"));
+        Assert.Null(clog.Refresh());                                            // the live file is fine
+        Assert.Contains("There is no folder at", clog.ArchiveError);
+        Assert.Equal(1, clog.Index.Count);
+
+        Directory.CreateDirectory(Path.Combine(_dir, "not-mounted"));
+        Assert.Null(clog.Refresh());
+        Assert.Null(clog.ArchiveError);                                         // fixed once it is there
+    }
+
+    [Fact]
+    public void Following_another_file_starts_over_so_the_older_files_are_read_into_the_new_index()
+    {
+        using var app = new BamfApp();
+        var now = DateTimeOffset.UtcNow;
+        Gz(Arch("2026-12-23"), "dns.1.log.gz", now.AddMinutes(-10), Line(now.AddMinutes(-12), "a.example.com", "AA:00:00:00:00:01", "192.168.2.50"));
+        File.WriteAllLines(File_(), new[] { Line(now.AddMinutes(-1), "b.example.com", "AA:00:00:00:00:02", "192.168.2.51") });
+        File.WriteAllLines(File_("other.log"), new[] { Line(now.AddMinutes(-1), "c.example.com", "AA:00:00:00:00:03", "192.168.2.52") });
+        var clog = Follow(app, File_(), Arch());
+        clog.Refresh();
+        Assert.Equal(2, clog.Index.Count);
+        Follow(app, File_("other.log"), Arch());
+        clog.Refresh();
+        Assert.Equal(2, clog.Index.Count);                                      // the older file again, and the other file's line
+    }
+
+    [Fact]
+    public async Task A_rotation_with_no_folder_of_older_files_is_said_on_the_card_and_with_one_it_is_not()
+    {
+        using var app = new BamfApp();
+        var (r, store, f, b) = Set(app);
+        File.WriteAllLines(File_(), Enumerable.Range(0, 5).Select(n => Line(b.AddSeconds(n), "one.example.com", "AA:00:00:00:00:01", "192.168.2.50")));
+        f.Page = _ => Page(new[] { Row(b.AddMilliseconds(4), "one.example.com") }, null);
+        var first = (await r.Refresh(default))!;
+        Assert.False(first.Log!.Gaps);                                          // nothing has been replaced yet
+
+        File.WriteAllLines(File_(), new[] { Line(b.AddSeconds(30), "one.example.com", "AA:00:00:00:00:01", "192.168.2.50") });   // a shorter file: the router started a new one
+        f.Pages = 0;
+        var second = (await r.Refresh(default))!;
+        Assert.True(second.Log!.Gaps);
+
+        store.SetSetting("dnsClientLogArchive", Arch());
+        f.Pages = 0;
+        var third = (await r.Refresh(default))!;
+        Assert.False(third.Log!.Gaps);                                          // a folder is set: nothing to tell
+        Assert.Null(third.Log.ArchiveError);
+    }
+
+    [Theory]
+    [InlineData("/dns-archive", true)]
+    [InlineData("/dns-archive/", true)]
+    [InlineData("C:\\logs\\archive", true)]
+    [InlineData("archive", false)]
+    [InlineData("../archive", false)]
+    [InlineData("", false)]
+    public void Only_the_whole_path_of_a_folder_is_accepted(string path, bool ok)
+    {
+        var expected = ok && Path.IsPathRooted(path);
+        Assert.Equal(expected, DnsClientLog.CheckFolder(path) is null);
+    }
+
+    [Fact]
+    public void A_file_is_not_accepted_as_the_folder()
+    {
+        File.WriteAllText(File_("afile"), "x");
+        Assert.Contains("is a file", DnsClientLog.CheckFolder(File_("afile")));
+    }
+
+    [Fact]
+    public async Task The_folder_of_older_files_is_set_through_the_api_and_empty_forgets_it()
+    {
+        using var app = new BamfApp();
+        var c = app.Client();
+        var (_, store, _, _) = Set(app, logOn: false);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/settings/dns-filter", new { clientLogArchive = "archive" })).StatusCode);
+        File.WriteAllText(File_("afile"), "x");
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/settings/dns-filter", new { clientLogArchive = File_("afile") })).StatusCode);
+        Assert.Null(store.GetSetting("dnsClientLogArchive") is { Length: > 0 } s ? s : null);
+
+        var saved = await (await c.PostAsJsonAsync("/api/settings/dns-filter", new { clientLogArchive = "/not/mounted/yet" })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("/not/mounted/yet", saved.GetProperty("clientLog").GetProperty("archive").GetString());   // it may be mounted later
+        var gone = await (await c.PostAsJsonAsync("/api/settings/dns-filter", new { clientLogArchive = "  " })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("", gone.GetProperty("clientLog").GetProperty("archive").GetString());
+    }
 }
