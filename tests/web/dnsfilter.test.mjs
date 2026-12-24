@@ -245,7 +245,10 @@ test("the settings page has the router's log rows, hidden until NextDNS is chose
   assert.match(html, /id="setClientLogPath"[^>]*aria-label="Path of the router's DNS log file"/);
   assert.match(html, /id="setClientLogGateway"[^>]*list="setClientLogGatewayList"[^>]*aria-label="Which NextDNS device is your router"/);
   assert.match(html, /Off by default\. When your router/);
-  assert.match(html, /-v \/log\/blog:\/dns-log:ro/);                                      // the one thing a Docker user has to do
+  assert.match(html, /-v \/bspool\/manager:\/dns-log:ro/);                                // the one thing a Docker user has to do
+  assert.match(html, /<code>\/log\/blog\/current<\/code> is a link to that folder/);        // a Firewalla's link leads outside a mount, so the folder it leads to is mounted
+  assert.match(html, /id="setClientLogArchive"[^>]*aria-label="Folder of the router's older log files \(optional\)"/);
+  assert.match(html, /-v \/log\/blog:\/dns-archive:ro/);
   const css = readFileSync("BAMF/wwwroot/css/dashboard.css", "utf8");
   assert.match(css, /\.set-row\[hidden\] \{ display: none; \}/);                          // a hidden row really goes: .set-row sets its own display
 });
@@ -255,4 +258,52 @@ test("switching the log on without a path saved is refused with a plain message 
   assert.match(handler, /if \(next && !cl\.path\) \{ toast\("Save the path of the router's DNS log first"\); return; \}/);
   assert.ok(handler.indexOf("toast(") < handler.indexOf("postDnsFilter("));
   assert.match(handler, /\{ clientLogOn: next \}/);
+});
+
+// ---- the router's older log files ----
+
+test("with a folder of older log files saved the settings say how many were read, or why they can't be, and the folder box is filled in", () => {
+  const withFolder = { ...behindRouter, clientLog: { ...behindRouter.clientLog, archive: "/dns-archive", archiveError: null, archiveFiles: 480 } };
+  const a = page(withFolder);
+  draw(a, "renderDnsFilter()");
+  assert.match(a.els.setClientLogStatus.textContent, /13,399 lookups read from the log\. Older files: 480 read\.$/);
+  assert.equal(a.els.setClientLogArchive.value, "/dns-archive");
+
+  const broken = { ...behindRouter, clientLog: { ...behindRouter.clientLog, archive: "/dns-archive", archiveError: "There is no folder at /dns-archive. In Docker, check that the folder is mounted into BAMF's container, and that the path is the one inside it.", archiveFiles: 0 } };
+  const b = page(broken);
+  draw(b, "renderDnsFilter()");
+  assert.match(b.els.setClientLogStatus.textContent, /Older files: There is no folder at \/dns-archive\./);
+
+  const none = page(behindRouter);                                              // no folder saved: nothing about it, and the box is empty
+  draw(none, "renderDnsFilter()");
+  assert.doesNotMatch(none.els.setClientLogStatus.textContent, /Older files/);
+  assert.equal(none.els.setClientLogArchive.value, "");
+
+  const typing = page(withFolder);                                              // a box someone is typing in is left alone
+  typing.ctx.document = { activeElement: typing.els.setClientLogArchive };
+  typing.els.setClientLogArchive.value = "/typed/half";
+  draw(typing, "renderDnsFilter()");
+  assert.equal(typing.els.setClientLogArchive.value, "/typed/half");
+});
+
+test("the card says when the router replaced its log and there is no folder of older files, or when that folder can't be read, and is quiet otherwise", () => {
+  const gap = structuredClone(behindRouter); gap.last.log.gaps = true;
+  const g = page(gap);
+  draw(g, "renderDnsFilterCard()");
+  assert.match(g.els.dnsFilterBody.innerHTML, /Your router starts a new log file every few minutes, so what was asked in between may be missing\. Give BAMF the folder where it keeps the older files, in Settings, to fill that in\./);
+
+  const bad = structuredClone(behindRouter); bad.last.log.archiveError = "BAMF isn't allowed to read /dns-archive.";
+  const b = page(bad);
+  draw(b, "renderDnsFilterCard()");
+  assert.match(b.els.dnsFilterBody.innerHTML, /The folder of older log files couldn't be read: BAMF isn&#39;t allowed to read \/dns-archive\./);
+  assert.doesNotMatch(b.els.dnsFilterBody.innerHTML, /starts a new log file every few minutes/, "one note, the more useful one");
+
+  const quiet = page(behindRouter);
+  draw(quiet, "renderDnsFilterCard()");
+  assert.doesNotMatch(quiet.els.dnsFilterBody.innerHTML, /older (log )?files/);
+});
+
+test("saving sends the folder of older files with the path and the router's name, and an empty box forgets it", () => {
+  const handler = settings.slice(settings.indexOf('$("setClientLogSave").onclick'), settings.indexOf('$("setDnsFilterSave").onclick'));
+  assert.match(handler, /clientLogArchive: \$\("setClientLogArchive"\)\.value\.trim\(\)/);
 });

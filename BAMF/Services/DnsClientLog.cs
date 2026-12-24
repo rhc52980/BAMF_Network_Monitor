@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
 
@@ -101,7 +102,8 @@ public sealed class DnsClientIndex
     /// <summary>When the log's oldest kept question was asked (the log's own order, so close enough), or null with nothing kept.</summary>
     public DateTimeOffset? Oldest { get { lock (_lock) return _order.Count == 0 ? null : _order.Peek().At; } }
 
-    public void Add(DnsQuestion q)
+    /// <summary>Keeps the question. False when it was already there: the same device asking for the same name at the same moment, which is what reading a file twice gives.</summary>
+    public bool Add(DnsQuestion q)
     {
         lock (_lock)
         {
@@ -109,6 +111,8 @@ public sealed class DnsClientIndex
             // The log is written in time order, so this is nearly always the end of the list.
             var i = list.Count;
             while (i > 0 && list[i - 1].At > q.At) i--;
+            for (var j = i - 1; j >= 0 && list[j].At == q.At; j--)
+                if (list[j].Client == q.Client && list[j].Type == q.Type) return false;
             list.Insert(i, q);
             _order.Enqueue(q);
             var cutoff = _now() - Window;
@@ -120,6 +124,7 @@ public sealed class DnsClientIndex
                 if (ix >= 0) l.RemoveAt(ix);
                 if (l.Count == 0) _byDomain.Remove(old.Domain);
             }
+            return true;
         }
     }
 
@@ -193,6 +198,9 @@ public sealed class DnsLogTail
     /// <summary>True when there was more in the file than one call read, so asking again gets more.</summary>
     public bool Behind { get; private set; }
 
+    /// <summary>How many times the file was found replaced or emptied. Whatever was written to the old one after the last look is not in the new one.</summary>
+    public int Rotations { get; private set; }
+
     public DnsLogTail(string path) => Path = path;
 
     /// <summary>The whole lines added since the last call. Throws what opening the file throws (not found, no permission), for the caller to put plainly.</summary>
@@ -205,6 +213,7 @@ public sealed class DnsLogTail
         {
             _pos = 0;
             _head = Array.Empty<byte>();
+            Rotations++;
         }
         if (_pos == 0 && _first && len > FirstReadMost)
         {
@@ -264,6 +273,122 @@ public sealed class DnsLogTail
 }
 
 /// <summary>
+/// The gateway's older log files. A router like a Firewalla starts a new dns.log every few minutes and keeps the finished ones, gzipped, in a folder for
+/// each day; what was asked between two looks at the live file is only in them. This reads the ones from the last day, oldest first, each once. It only reads.
+/// </summary>
+public sealed class DnsLogArchive
+{
+    /// <summary>The most one file may grow to when unpacked, and the longest line kept: a damaged or hostile file must not fill the memory.</summary>
+    public const long MostCharsPerFile = 64L * 1024 * 1024;
+    public const int MostLineChars = 1024 * 1024;
+    /// <summary>How many of the newest dated folders (2026-12-23 and so on) are looked in. Three, so a router on another clock is still covered.</summary>
+    public const int DatedFolders = 3;
+    private static readonly TimeSpan Settle = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan Margin = TimeSpan.FromMinutes(10);
+
+    private readonly HashSet<string> _done = new();
+    private readonly Func<DateTimeOffset> _now;
+
+    public string Folder { get; }
+    /// <summary>How many of the files in the last day have been read.</summary>
+    public int Files { get; private set; }
+    /// <summary>How many could not be unpacked, the last time.</summary>
+    public int Bad { get; private set; }
+
+    public DnsLogArchive(string folder, Func<DateTimeOffset>? now = null)
+    {
+        Folder = folder;
+        _now = now ?? (() => DateTimeOffset.UtcNow);
+    }
+
+    /// <summary>Hands every line of the files not read yet to <paramref name="onLine"/>, oldest file first. Throws what listing the folder throws, for the caller to put plainly.</summary>
+    public int ReadNew(Action<string> onLine, ILogger? log = null)
+    {
+        var dirs = new List<string> { Folder };
+        dirs.AddRange(Directory.EnumerateDirectories(Folder)
+            .Where(d => DateTime.TryParseExact(System.IO.Path.GetFileName(d), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+            .OrderByDescending(d => System.IO.Path.GetFileName(d), StringComparer.Ordinal).Take(DatedFolders));
+
+        var now = _now();
+        var oldest = now - DnsClientIndex.Window - Margin;
+        var found = new List<(string Path, string Key, DateTime Written)>();
+        foreach (var dir in dirs)
+        {
+            foreach (var path in Directory.EnumerateFiles(dir))
+            {
+                var name = System.IO.Path.GetFileName(path);
+                if (!name.StartsWith("dns", StringComparison.OrdinalIgnoreCase) || !name.EndsWith(".gz", StringComparison.OrdinalIgnoreCase)) continue;
+                FileInfo fi;
+                try { fi = new FileInfo(path); if (!fi.Exists) continue; }
+                catch (IOException) { continue; }
+                found.Add((path, $"{path}|{fi.Length}|{fi.LastWriteTimeUtc.Ticks}", fi.LastWriteTimeUtc));
+            }
+        }
+        // What is no longer there (or no longer the same file) is forgotten, so this does not grow for ever.
+        var keys = found.Select(f => f.Key).ToHashSet();
+        _done.RemoveWhere(k => !keys.Contains(k));
+
+        var read = 0;
+        var bad = 0;
+        foreach (var f in found.OrderBy(f => f.Written).ThenBy(f => f.Path, StringComparer.Ordinal))
+        {
+            if (_done.Contains(f.Key) || f.Written < oldest.UtcDateTime) continue;
+            // One written a moment ago may still be being written; it is picked up once it has settled.
+            var age = now.UtcDateTime - f.Written;
+            if (age >= TimeSpan.Zero && age < Settle) continue;
+            _done.Add(f.Key);
+            if (ReadFile(f.Path, onLine, log)) read++; else bad++;
+        }
+        Bad = bad;
+        Files = found.Count(f => f.Written >= oldest.UtcDateTime && _done.Contains(f.Key));
+        return read;
+    }
+
+    private static bool ReadFile(string path, Action<string> onLine, ILogger? log)
+    {
+        try
+        {
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var gz = new GZipStream(fs, CompressionMode.Decompress);
+            using var rd = new StreamReader(gz, new UTF8Encoding(false), true);
+            var buf = new char[64 * 1024];
+            var line = new StringBuilder();
+            long total = 0;
+            var tooLong = false;
+            int n;
+            while ((n = rd.Read(buf, 0, buf.Length)) > 0)
+            {
+                total += n;
+                for (var i = 0; i < n; i++)
+                {
+                    var c = buf[i];
+                    if (c == '\n')
+                    {
+                        if (!tooLong && line.Length > 0) onLine(line.ToString().TrimEnd('\r'));
+                        line.Clear();
+                        tooLong = false;
+                    }
+                    else if (line.Length < MostLineChars) line.Append(c);
+                    else tooLong = true;
+                }
+                if (total > MostCharsPerFile)
+                {
+                    log?.LogWarning("DNS client log: {Path} unpacks to more than {Most} characters; the rest was not read", path, MostCharsPerFile);
+                    return true;
+                }
+            }
+            if (!tooLong && line.Length > 0) onLine(line.ToString().TrimEnd('\r'));
+            return true;
+        }
+        catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException or IOException or UnauthorizedAccessException)
+        {
+            log?.LogWarning("DNS client log: {Path} could not be unpacked: {Why}", path, ex.Message);
+            return false;
+        }
+    }
+}
+
+/// <summary>
 /// The gateway's DNS log as BAMF uses it: which file, whether it is switched on, and what it holds. Off by default; it needs the file's path first.
 /// Read only (the file is only opened to read it, so a read-only mount is fine) and nothing it holds is saved: a restart reads the file again.
 /// </summary>
@@ -272,10 +397,16 @@ public sealed class DnsClientLog
     private readonly HostStore _store;
     private readonly ILogger<DnsClientLog> _log;
     private DnsLogTail? _tail;
+    private DnsLogArchive? _archive;
 
     public DnsClientIndex Index { get; private set; } = new();
     public long Lines { get; private set; }
     public string? Error { get; private set; }
+    /// <summary>Why the older files could not be read, or null. Apart from <see cref="Error"/>: the live file is still read when this is set.</summary>
+    public string? ArchiveError { get; private set; }
+    public int ArchiveFiles => _archive?.Files ?? 0;
+    /// <summary>How many times the live file was found replaced since BAMF began following it.</summary>
+    public int Rotations => _tail?.Rotations ?? 0;
 
     public DnsClientLog(HostStore store, ILogger<DnsClientLog> log) { _store = store; _log = log; }
 
@@ -283,13 +414,25 @@ public sealed class DnsClientLog
     /// <summary>Which device NextDNS (or any filter) lists the gateway as: its ID or its name.</summary>
     public string Gateway => (_store.GetSetting("dnsClientLogGateway") ?? "").Trim();
     public bool On => _store.GetSetting("dnsClientLogOn") == "true" && Path != "";
+    /// <summary>The folder where the router keeps its finished log files. Empty when there is none, which is how it was before this setting.</summary>
+    public string ArchivePath => (_store.GetSetting("dnsClientLogArchive") ?? "").Trim();
 
     /// <summary>A path that can be used: a whole path, to a file, with nothing odd in it. Null is fine; otherwise why not.</summary>
     public static string? CheckPath(string path)
     {
         path = path.Trim();
         if (path.Length > 500 || path.Contains('\0') || !System.IO.Path.IsPathRooted(path) || path.EndsWith('/') || path.EndsWith('\\'))
-            return "Give the whole path of the DNS log file, like /dns-log/current/dns.log.";
+            return "Give the whole path of the DNS log file, like /dns-log/dns.log.";
+        return null;
+    }
+
+    /// <summary>A folder that can be used: a whole path, not a file, with nothing odd in it. Null is fine; otherwise why not. It need not exist yet: in Docker it may not be mounted.</summary>
+    public static string? CheckFolder(string path)
+    {
+        path = path.Trim();
+        if (path.Length > 500 || path.Contains('\0') || !System.IO.Path.IsPathRooted(path))
+            return "Give the whole path of the folder where your router keeps its older log files, like /dns-archive.";
+        if (File.Exists(path)) return "That is a file. Give the folder that holds the older log files.";
         return null;
     }
 
@@ -302,7 +445,12 @@ public sealed class DnsClientLog
             _tail = new DnsLogTail(Path);
             Index = new DnsClientIndex();
             Lines = 0;
+            _archive = null;     // what it read went with the old index
         }
+        var archive = ArchivePath;
+        if (archive == "") { _archive = null; ArchiveError = null; }
+        else if (_archive is null || _archive.Folder != archive) _archive = new DnsLogArchive(archive);
+        ReadArchive();
         try
         {
             var rounds = 0;
@@ -312,8 +460,7 @@ public sealed class DnsClientLog
                 {
                     var q = ZeekDns.Parse(line);
                     if (q is null) continue;
-                    Index.Add(q);
-                    Lines++;
+                    if (Index.Add(q)) Lines++;
                 }
             } while (_tail.Behind && ++rounds < 8);
         }
@@ -333,6 +480,34 @@ public sealed class DnsClientLog
         if (Index.Count == 0) return Fail($"{Path} has no DNS questions BAMF can read yet. It needs the Zeek dns.log in JSON, with each device's address.");
         Error = null;
         return null;
+    }
+
+    /// <summary>The older files first, so the questions arrive in the order they were asked. A problem here is noted but does not stop the live file being read.</summary>
+    private void ReadArchive()
+    {
+        if (_archive is null) return;
+        ArchiveError = null;
+        try
+        {
+            _archive.ReadNew(line =>
+            {
+                var q = ZeekDns.Parse(line);
+                if (q is not null && Index.Add(q)) Lines++;
+            }, _log);
+        }
+        catch (DirectoryNotFoundException)
+        {
+            ArchiveError = $"There is no folder at {_archive.Folder}. In Docker, check that the folder is mounted into BAMF's container, and that the path is the one inside it.";
+        }
+        catch (UnauthorizedAccessException)
+        {
+            ArchiveError = $"BAMF isn't allowed to read {_archive.Folder}.";
+        }
+        catch (IOException ex)
+        {
+            _log.LogWarning(ex, "DNS client log: reading the folder {Folder} failed", _archive.Folder);
+            ArchiveError = $"Reading {_archive.Folder} failed: {ex.Message}";
+        }
     }
 
     private string Fail(string why)
