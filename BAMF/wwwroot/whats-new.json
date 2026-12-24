@@ -2,6 +2,13 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.81.0",
+      "date": "2026-12-24",
+      "items": [
+        "NextDNS, router's DNS log: BAMF can now also read the log files your router has finished with, so no lookups fall between two looks. A Firewalla starts a new log file every three minutes and BAMF looks about every five, so before this most of what was asked was gone before it was read, and after a restart only the last few minutes were known. Give BAMF the folder where the router keeps the older files (a new optional box in Settings, Scanning, next to the log's path; in Docker, mount it read only, such as /log/blog) and it reads the gzipped files from the last day, oldest first and each once, and counts nothing twice. Without the folder nothing changes, except that the card now says when it saw the router start a new log file, since some lookups may be missing. The Docker example also changed: a Firewalla's /log/blog/current is a link that leads outside a mount, so mount the folder it leads to (/bspool/manager) for the live file."
+      ]
+    },
+    {
       "version": "2.80.0",
       "date": "2026-12-23",
       "items": [
