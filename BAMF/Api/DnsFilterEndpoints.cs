@@ -11,6 +11,7 @@ internal static class DnsFilterEndpoints
     {
         var last = r.Last;
         var hosts = store.GetAll();
+        var routerNames = store.GetRouterNames();
         object? shown = last is null ? null : new
         {
             at = last.At, provider = last.Provider, total = last.Total, blocked = last.Blocked, percent = last.Percent, error = last.Error, approximate = last.Approximate,
@@ -21,7 +22,8 @@ internal static class DnsFilterEndpoints
                 var h = c.ViaLog && c.Mac != "" ? hosts.FirstOrDefault(x => string.Equals(x.Mac, c.Mac, StringComparison.OrdinalIgnoreCase)) ?? (c.Ip != "" ? hosts.FirstOrDefault(x => x.Ip == c.Ip) : null)
                     : c.Ip != "" ? hosts.FirstOrDefault(x => x.Ip == c.Ip)
                     : c.Name == "" ? null : hosts.FirstOrDefault(x => string.Equals(x.CustomName, c.Name, StringComparison.OrdinalIgnoreCase) || string.Equals(x.Hostname, c.Name, StringComparison.OrdinalIgnoreCase));
-                var name = h is null ? "" : h.CustomName != "" ? h.CustomName : h.Hostname is { Length: > 0 } and not "—" ? h.Hostname : "";
+                // The name the rest of the dashboard shows: yours, its own, the router's, then what it announced.
+                var name = h is null ? "" : DeviceNames.Own(h, routerNames);
                 return new { ip = c.Ip, name = name != "" ? name : c.Name, hostId = h?.Id, queries = c.Queries, blocked = c.Blocked, mac = c.Mac, viaLog = c.ViaLog };
             }).ToList(),
             log = last.Log is null ? null : new { gateway = last.Log.Gateway, attributed = last.Log.Attributed, several = last.Log.Several, notFound = last.Log.NotFound, before = last.Log.Before, capped = last.Log.Capped, since = last.Log.Since, error = last.Log.Error, gaps = last.Log.Gaps, archiveError = last.Log.ArchiveError },

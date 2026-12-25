@@ -87,7 +87,7 @@ public sealed class DnsClientIndex
 
     private readonly object _lock = new();
     private readonly Dictionary<string, List<DnsQuestion>> _byDomain = new();   // each list in time order
-    private readonly Queue<DnsQuestion> _order = new();                          // in the order they arrived
+    private readonly PriorityQueue<DnsQuestion, DateTimeOffset> _order = new();   // the earliest question first, whatever order they arrived in
     private readonly int _max;
     private readonly Func<DateTimeOffset> _now;
 
@@ -99,7 +99,7 @@ public sealed class DnsClientIndex
 
     public int Count { get { lock (_lock) return _order.Count; } }
 
-    /// <summary>When the log's oldest kept question was asked (the log's own order, so close enough), or null with nothing kept.</summary>
+    /// <summary>When the earliest question kept was asked, or null with nothing kept. Older files can be read after newer ones (the router's folder is set after the live file was first read), so this is the earliest time, not the first to arrive.</summary>
     public DateTimeOffset? Oldest { get { lock (_lock) return _order.Count == 0 ? null : _order.Peek().At; } }
 
     /// <summary>Keeps the question. False when it was already there: the same device asking for the same name at the same moment, which is what reading a file twice gives.</summary>
@@ -114,7 +114,7 @@ public sealed class DnsClientIndex
             for (var j = i - 1; j >= 0 && list[j].At == q.At; j--)
                 if (list[j].Client == q.Client && list[j].Type == q.Type) return false;
             list.Insert(i, q);
-            _order.Enqueue(q);
+            _order.Enqueue(q, q.At);
             var cutoff = _now() - Window;
             while (_order.Count > 0 && (_order.Count > _max || _order.Peek().At < cutoff))
             {
