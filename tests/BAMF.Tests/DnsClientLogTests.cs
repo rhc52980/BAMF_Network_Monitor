@@ -147,6 +147,29 @@ public class DnsClientLogTests : IDisposable
     }
 
     [Fact]
+    public void The_log_begins_at_the_earliest_question_even_when_that_one_arrived_last()
+    {
+        // The newest came first (the live file), the older ones after (the router's folder, set later): arrival order is not time order.
+        var i = Index(qs: new[] { Q(T0.AddMinutes(9), "live.example.com", "AA:00:00:00:00:01"), Q(T0.AddHours(-5), "old.example.com", "AA:00:00:00:00:02") });
+        Assert.Equal(T0.AddHours(-5), i.Oldest);
+        var res = i.Attribute(new[] { new BlockedRow(T0.AddHours(-5).AddMilliseconds(4), "old.example.com", "A") });
+        Assert.Equal((1L, 0L), (res.Matched, res.Before));                    // found, not written off as older than the log
+    }
+
+    [Fact]
+    public void When_there_are_too_many_the_earliest_go_even_if_they_arrived_last()
+    {
+        var i = Index(max: 3, qs: new[]
+        {
+            Q(T0.AddMinutes(8), "n1.example.com", "AA:00:00:00:00:01"), Q(T0.AddMinutes(9), "n2.example.com", "AA:00:00:00:00:01"),
+            Q(T0.AddHours(-2), "o1.example.com", "AA:00:00:00:00:01"), Q(T0.AddHours(-1), "o2.example.com", "AA:00:00:00:00:01"),
+        });
+        Assert.Equal(3, i.Count);
+        Assert.Equal(T0.AddHours(-1), i.Oldest);                              // o1 went; the newest two stayed
+        Assert.Equal(DnsClientIndex.Found.One, i.Match(new BlockedRow(T0.AddMinutes(9), "n2.example.com", "A"), out _));
+    }
+
+    [Fact]
     public void Every_blocked_lookup_ends_up_in_exactly_one_place_so_the_parts_add_up_to_the_whole()
     {
         var a = "AA:00:00:00:00:01"; var b = "AA:00:00:00:00:02";
@@ -649,6 +672,47 @@ public class DnsClientLogTests : IDisposable
         Assert.True(clog.Index.Oldest <= old.AddSeconds(1));                    // the log reaches back twenty hours, not a few minutes
         var res = clog.Index.Attribute(new[] { new BlockedRow(old.AddMilliseconds(5), "old.example.com", "A") });
         Assert.Equal((1L, 0L), (res.Matched, res.Before));
+    }
+
+    [Fact]
+    public void A_folder_set_after_the_live_file_was_read_still_reaches_back_a_day()
+    {
+        // What buddy 1 did: BAMF was already reading the live file, then the folder was added. The log must begin at the oldest file, not at the first look.
+        using var app = new BamfApp();
+        var now = DateTimeOffset.UtcNow;
+        var old = now.AddHours(-20);
+        File.WriteAllLines(File_(), new[] { Line(now.AddMinutes(-1), "now.example.com", "AA:00:00:00:00:02", "192.168.2.51") });
+        var clog = Follow(app, File_(), null);
+        Assert.Null(clog.Refresh());                                            // live file only, so far
+        Gz(Arch("2026-12-22"), "dns.1.log.gz", now.AddHours(-19.9), Line(old, "old.example.com", "AA:00:00:00:00:01", "192.168.2.50"));
+        app.Services.GetRequiredService<HostStore>().SetSetting("dnsClientLogArchive", Arch());
+        Assert.Null(clog.Refresh());
+        Assert.Equal(2, clog.Index.Count);
+        Assert.True(clog.Index.Oldest <= old.AddSeconds(1));
+        var res = clog.Index.Attribute(new[] { new BlockedRow(old.AddMilliseconds(5), "old.example.com", "A") });
+        Assert.Equal((1L, 0L), (res.Matched, res.Before));
+    }
+
+    [Fact]
+    public async Task A_device_from_the_log_is_shown_by_the_name_the_dashboard_shows_not_only_its_own_hostname()
+    {
+        using var app = new BamfApp();
+        var c = app.Client();
+        var (r, store, f, b) = Set(app, logOn: false, gateway: "");
+        store.SetSetting("dnsClientLogPath", "");
+        WriteLog(b);
+        f.Page = n => Page(new[] { Row(b.AddMilliseconds(4), "one.example.com"), Row(b.AddSeconds(30), "two.example.com") }, null);
+        // Neither device has a hostname or a name of yours; the router knows one of them, and the other is plain.
+        store.UpsertSeen("AA:00:00:00:00:01", "192.168.2.50", "", "Acme", "192.168.2.0/24");
+        store.UpsertSeen("AA:00:00:00:00:02", "192.168.2.51", "", "Acme", "192.168.2.0/24");
+        store.SaveRouterNames(new[] { ("AA:00:00:00:00:01", "Firestick - Workout", "192.168.2.50") }, "test");
+
+        await c.PostAsJsonAsync("/api/settings/dns-filter", new { enabled = true, clientLogPath = File_(), clientLogGateway = "firewalla" });
+        var on = await (await c.PostAsJsonAsync("/api/settings/dns-filter", new { clientLogOn = true })).Content.ReadFromJsonAsync<JsonElement>();
+        var rows = on.GetProperty("last").GetProperty("clients").EnumerateArray().Where(x => x.GetProperty("viaLog").GetBoolean()).ToList();
+        Assert.Equal("Firestick - Workout", rows[0].GetProperty("name").GetString());       // the router's name for it
+        Assert.NotEqual(JsonValueKind.Null, rows[0].GetProperty("hostId").ValueKind);
+        Assert.Equal("AA:00:00:00:00:02", rows[1].GetProperty("name").GetString());         // nothing known: its MAC, as before
     }
 
     [Fact]
