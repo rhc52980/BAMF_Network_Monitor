@@ -2,6 +2,14 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.81.1",
+      "date": "2026-12-25",
+      "items": [
+        "NextDNS, router's DNS log: fixed the \"log begins\" time when the older-files folder is added after BAMF has already read the live file. It showed the first look, not the earliest lookup, so most blocks were counted as older than the log without being checked. It now begins at the earliest lookup.",
+        "NextDNS, router's DNS log: a device found in the log is now shown by the same name as everywhere else in BAMF (the one you gave it, its own, the router's, then the one it announced), not only the first two."
+      ]
+    },
+    {
       "version": "2.81.0",
       "date": "2026-12-24",
       "items": [
