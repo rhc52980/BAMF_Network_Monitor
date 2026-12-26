@@ -1357,6 +1357,20 @@ shows it on any day on the Christmas theme without changing the theme that
 browser has picked. Ending the preview, or choosing another theme, puts that
 theme back. Only the dashboard shows it: the wall page doesn't use themes.
 
+On **January 1st**, by the browser's date, the **New Year** theme does a little
+more too. At midnight (or the first time the dashboard is opened that day) a
+volley of rockets goes up over the page, then four rockets climb and each bursts
+into one digit of the new year, spelled out in glowing dots over a dark panel so
+it reads against whatever is behind it. They hang there a few seconds and fade,
+and a **Happy New Year** sign with the year in gold drops in under the header and
+stays all day, with a line saying how many of your devices are online. Close it
+with the ×; that is remembered for the day in that browser. The year comes from
+the date, so it is 2028 next time. The background fireworks go up twice as often
+all day. Under **Settings → Appearance** there is a **New Year's Day** switch (per
+browser, on by default) and **Preview New Year's Day**, which shows it on any day
+on the New Year theme, with the next year, without changing the theme that
+browser has picked. Reduced motion skips the fireworks and shows the still sign.
+
 The **Halloween** theme sets a haunted night behind the page: a big moon with
 clouds crossing it, a haunted house on a hill with flickering windows, a
 graveyard and dead trees. Lanterns light the corners and throw embers, slime
