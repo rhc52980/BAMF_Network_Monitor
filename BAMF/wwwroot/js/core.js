@@ -38,6 +38,7 @@ let fwAlarmsDays = 1;          // how far back the alarms card looks: 1, 7 or 30
 let fwAlarmsCache = null;      // the alarms BAMF kept, for its card on Activity
 let fwAlarmsState = "";        // "loading" while it asks, "failed" when the last ask did not get through
 let fwTotalsCache = null;   // Firewalla's 24-hour totals per device, for its card on Activity
+let dnsBlocksCache = {};     // hostId -> what its DNS filter blocked for it, from the router's log (see dnsBlocksHistoryHtml), or null
 let dnsFilterCache = null;   // the Pi-hole or AdGuard Home reader, for its card on Activity and its rows in Settings
 let addressWatch = false, signInAlert = false;   // alert on a changed public address, on a sign-in from a new address
 let networkScore = true, allQuiet = false, allQuietHour = 8;   // the network score, and the daily all-quiet note

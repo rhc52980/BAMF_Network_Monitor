@@ -84,6 +84,11 @@ async function openHistory(host) {
     try { fwDaysCache[host.id] = await (await fetch(`/api/hosts/${host.id}/bandwidth?days=14`)).json(); } catch { fwDaysCache[host.id] = null; }
     try { fwCountryDaysCache[host.id] = await (await fetch(`/api/hosts/${host.id}/countries?days=30`)).json(); } catch { fwCountryDaysCache[host.id] = null; }
     try { presenceCache[host.id] = await (await fetch(`/api/hosts/${host.id}/presence?weeks=4`)).json(); } catch { presenceCache[host.id] = null; }
+    // Only asked when the router's DNS log is switched on, so nothing changes for anyone without it.
+    dnsBlocksCache[host.id] = null;
+    if (dnsFilterCache && dnsFilterCache.enabled && dnsFilterCache.clientLog && dnsFilterCache.clientLog.on && typeof dnsBlocksUrl === "function") {
+      try { const r = await fetch(dnsBlocksUrl(host.mac, host.ip)); if (r.ok) dnsBlocksCache[host.id] = await r.json(); } catch { /* the section is left out */ }
+    }
     render();
   }
 }

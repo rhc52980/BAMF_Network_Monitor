@@ -2310,6 +2310,7 @@ scan, or delete a thing.
 | POST | `/api/settings/same-device-hints` | Body `{"enabled": false}` — the Same phone, new address? suggestions. On by default |
 | GET | `/api/dns-filter` | The Pi-hole, AdGuard Home or NextDNS reader: `{"enabled", "configured", "provider", "url", "profile", "user", "hasSecret", "insecure", "clientLog": {"on", "path", "gateway", "error", "lines", "archive", "archiveError", "archiveFiles"}, "last": {"at", "provider", "total", "blocked", "percent", "error", "clients": [{"ip", "name", "hostId", "queries", "blocked", "mac", "viaLog"}], "domains": [{"domain", "reason", "count"}], "log": {"gateway", "attributed", "several", "notFound", "before", "capped", "since", "error", "gaps", "archiveError"}}}`. `last` is null until it has read. The password or key is never returned; `hostId` is the device BAMF knows at that address (or, for a NextDNS device with no address, by that name; for a `viaLog` device, by its MAC), or null; `viaLog` marks a device named by the router's own DNS log, and `log` says how its blocks were sorted (null with the log off); `domains` is the names blocked most, with the list or rule NextDNS gave as `reason` |
 | POST | `/api/settings/dns-filter` | Body `{"enabled": true, "provider": "pihole", "url": "http://192.168.2.5", "user": "", "secret": "…", "insecure": false}`, any of them. `provider` is `pihole`, `adguard` or `nextdns`; a trailing `/admin` is dropped; 400 for an address that isn't http or https or carries a login, or for switching on without one. For `nextdns` give `profile` (the ID, or the address of its page on my.nextdns.io) and the API key as `secret`. An empty `url` or `profile` forgets it and switches reading off; an empty `secret` forgets the password. For the router's log give any of `clientLogPath` (the whole path of the file; empty forgets it and switches it off), `clientLogGateway` (the router's name or ID in NextDNS) `clientLogArchive` (the whole path of the folder of the router's older log files; empty forgets it) and `clientLogOn` (400 without a path). Changing the provider forgets the saved password (unless a new one comes in the same request), the last read, and switches reading off, so a Pi-hole password is never sent to NextDNS. Switching on reads at once |
+| GET | `/api/dns-filter/blocks?mac=&ip=` | What one device had blocked, from the router's DNS log (by MAC address, else IP address; 400 with neither): `{"on", "asOf", "blocked", "events": [{"at", "domain", "type", "reason", "more"}]}`, newest first, at most 500. `on` is false, and `events` empty, while the router's log is off. Only lookups that exactly one device asked for. Kept in memory, never stored |
 | POST | `/api/dns-filter/run` | Read now, whatever the schedule and even with the switch off; 409 without an address, 429 if read less than ten seconds ago |
 | GET | `/api/same-device` | `{"enabled", "groups": [{"key", "name", "keepId", "members": [{"id", "mac", "ip", "subnet", "online", "ignored", "firstSeen", "lastSeen"}]}]}`: records with a made-up MAC that share a name, are never online together and aren't combined already. `groups` is empty with the switch off |
 | POST | `/api/same-device/combine` | Body `{"key": "…"}` (a `key` from the list) — combine the group into one device: the others become network cards of `keepId`, the one seen most recently. `{"combined", "error"}`; 400 for a suggestion that isn't on offer any more |
@@ -5852,19 +5853,28 @@ seconds either way). The card then lists those devices under the router, with wh
   it can't unpack or that unpacks to more than 64 million characters. Leave it empty and nothing
   changes. Without it, the card says when it noticed the router start a new file, since some
   questions may be missing.
+- **What each device had blocked.** Click the **blocked count** on a device found through the log to
+  see the lookups it is made of, newest first: when, the name, its type (`A`, `AAAA`, `HTTPS`…) and
+  what blocked it (the first list or setting NextDNS names, with "+N more" when it names several).
+  The same list is in the device's **History**, under "Blocked by your DNS filter". Only lookups that
+  exactly one device asked for are listed, so a device is never given another's; the ones the card
+  puts under "asked for by more than one device", "not in the log" or "older than the log" are not.
+  BAMF keeps the newest 500 of a device's, and says when its count is more than that. It is the
+  same read as the card, so it is as fresh as the card's "Read … ago".
 - **Without older files** BAMF follows the live file as it is written and starts again when the
   router rotates it: after a restart, or on the first day, blocks from before the log's first line
   show as older than the log.
 - **Nothing is saved.** The last day's lookups (at most 200,000, the oldest dropped first) are kept in
-  memory and are read again from the file after a restart. Only the totals per device go into the card.
+  memory and are read again from the file after a restart. Only the totals per device go into the card;
+  the lookups listed for a device are in memory too, made again at each read, and are never stored.
   BAMF asks NextDNS for up to ten pages (10,000) of the day's blocked lookups each time, and the card
   says when there were more than that.
 - If the file is missing, can't be read or isn't a Zeek JSON log, the card says so and carries on as
   it did before. Switching it off puts it back exactly as it was.
 - **Tried so far** against Firewalla samples and stand-ins, not yet on a router running it for days.
 
-The API is `GET /api/dns-filter`, `POST /api/settings/dns-filter` and
-`POST /api/dns-filter/run`.
+The API is `GET /api/dns-filter`, `POST /api/settings/dns-filter`,
+`POST /api/dns-filter/run` and `GET /api/dns-filter/blocks?mac=…&ip=…` (below).
 
 ### Same phone, new address?
 

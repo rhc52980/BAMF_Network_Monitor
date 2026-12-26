@@ -146,6 +146,113 @@ public class DnsClientLogTests : IDisposable
         Assert.Equal(1, old.Count);
     }
 
+    // ---- what each device had blocked, lookup by lookup ----
+
+    [Fact]
+    public void A_device_keeps_the_lookups_it_asked_for_newest_first_with_what_blocked_each_and_only_those_one_device_asked_for()
+    {
+        var a = "AA:00:00:00:00:01"; var b = "AA:00:00:00:00:02";
+        var i = Index(qs: new[]
+        {
+            Q(T0, "one.example.com", a, ip: "192.0.2.1"), Q(T0.AddSeconds(60), "two.example.com", a, "AAAA", ip: "192.0.2.1"), Q(T0.AddSeconds(90), "other.example.com", b, ip: "192.0.2.2"),
+            Q(T0.AddSeconds(120), "both.example.com", a), Q(T0.AddSeconds(120), "both.example.com", b),
+        });
+        var res = i.Attribute(new[]
+        {
+            new BlockedRow(T0.AddMilliseconds(4), "one.example.com", "A", "Denylist"), new BlockedRow(T0.AddSeconds(60), "two.example.com", "AAAA", "Some list", 2),
+            new BlockedRow(T0.AddSeconds(90), "other.example.com", "A"),
+            new BlockedRow(T0.AddSeconds(120), "both.example.com", "A", "x"),            // either device: given to neither
+            new BlockedRow(T0.AddSeconds(200), "nolog.example.com", "A", "x"),            // not in the log
+        });
+        var mine = res.Clients.Single(c => c.Mac == a);
+        Assert.Equal(2, mine.Blocked);
+        Assert.Equal(new[] { "two.example.com", "one.example.com" }, mine.Events!.Select(e => e.Domain));                            // newest first
+        Assert.Equal(("AAAA", "Some list", 2), (mine.Events![0].Type, mine.Events[0].Reason, mine.Events[0].MoreReasons));
+        Assert.Equal("Denylist", mine.Events[1].Reason);
+        Assert.Single(res.Clients.Single(c => c.Mac == b).Events!);                                                                    // its own one, and not "both"
+        Assert.Equal(res.Matched, res.Clients.Sum(c => c.Events!.Count));                                                              // nothing listed that isn't counted
+    }
+
+    [Fact]
+    public void Only_the_newest_lookups_of_a_device_are_listed_but_its_count_is_the_whole_of_it()
+    {
+        var n = Attribution.MostEventsPerDevice + 100;
+        var qs = Enumerable.Range(0, n).Select(k => Q(T0.AddSeconds(k * 5), $"d{k}.example.com", "AA:00:00:00:00:01")).ToArray();
+        var i = Index(max: 10_000, qs: qs);
+        var res = i.Attribute(qs.Select(q => new BlockedRow(q.At, q.Domain, "A", "Denylist")));
+        var c = Assert.Single(res.Clients);
+        Assert.Equal(n, c.Blocked);
+        Assert.Equal(Attribution.MostEventsPerDevice, c.Events!.Count);
+        Assert.Equal($"d{n - 1}.example.com", c.Events[0].Domain);                    // the newest stayed
+        Assert.Equal($"d{n - Attribution.MostEventsPerDevice}.example.com", c.Events[^1].Domain);
+    }
+
+    [Fact]
+    public void What_blocked_a_lookup_is_the_first_list_it_names_and_how_many_more()
+    {
+        static (string, int) R(string json) { using var d = JsonDocument.Parse(json); return DnsFilterReader.FirstReason(d.RootElement); }
+        Assert.Equal(("Steven Black", 2), R("{\"reasons\":[{\"id\":\"sb\",\"name\":\"Steven Black\"},{\"id\":\"x\",\"name\":\"Y\"},{\"id\":\"z\"}]}"));
+        Assert.Equal(("denylist", 0), R("{\"reasons\":[{\"id\":\"denylist\"}]}"));        // no name: its id
+        Assert.Equal(("", 0), R("{\"reasons\":[]}"));
+        Assert.Equal(("", 0), R("{\"domain\":\"a.example.com\"}"));
+        Assert.Equal(120, R("{\"reasons\":[{\"name\":\"" + new string('x', 500) + "\"}]}").Item1.Length);                // a name can't be a page
+    }
+
+    [Fact]
+    public async Task A_devices_blocked_lookups_come_from_the_api_by_mac_or_address_and_go_when_the_log_is_switched_off()
+    {
+        using var app = new BamfApp();
+        var c = app.Client();
+        var (r, store, f, b) = Set(app, logOn: false, gateway: "");
+        store.SetSetting("dnsClientLogPath", "");
+        WriteLog(b);
+        f.Page = n => Page(new[] { Row(b.AddMilliseconds(4), "one.example.com"), Row(b.AddSeconds(60).AddMilliseconds(4), "one.example.com"), Row(b.AddSeconds(30), "two.example.com"), Row(b.AddSeconds(150), "both.example.com") }, null);
+        await c.PostAsJsonAsync("/api/settings/dns-filter", new { enabled = true, clientLogPath = File_(), clientLogGateway = "firewalla" });
+
+        // Off until switched on: nothing is kept or shown.
+        var off = await c.GetFromJsonAsync<JsonElement>("/api/dns-filter/blocks?mac=AA:00:00:00:00:01");
+        Assert.False(off.GetProperty("on").GetBoolean());
+        Assert.Equal(0, off.GetProperty("events").GetArrayLength());
+
+        await c.PostAsJsonAsync("/api/settings/dns-filter", new { clientLogOn = true });
+        var byMac = await c.GetFromJsonAsync<JsonElement>("/api/dns-filter/blocks?mac=aa-00-00-00-00-01");               // any way of writing a MAC
+        Assert.True(byMac.GetProperty("on").GetBoolean());
+        Assert.Equal(2, byMac.GetProperty("blocked").GetInt64());
+        var ev = byMac.GetProperty("events").EnumerateArray().ToList();
+        Assert.Equal(new[] { "one.example.com", "one.example.com" }, ev.Select(e => e.GetProperty("domain").GetString()));
+        Assert.Equal("Denylist", ev[0].GetProperty("reason").GetString());
+        Assert.Equal("A", ev[0].GetProperty("type").GetString());
+        Assert.True(DateTimeOffset.Parse(ev[0].GetProperty("at").GetString()!) > DateTimeOffset.Parse(ev[1].GetProperty("at").GetString()!));
+
+        var byIp = await c.GetFromJsonAsync<JsonElement>("/api/dns-filter/blocks?ip=192.168.2.51");
+        Assert.Equal(1, byIp.GetProperty("events").GetArrayLength());                                                     // the other device's one ("both" is given to neither)
+        var nobody = await c.GetFromJsonAsync<JsonElement>("/api/dns-filter/blocks?mac=AA:00:00:00:00:99");
+        Assert.True(nobody.GetProperty("on").GetBoolean());
+        Assert.Equal(0, nobody.GetProperty("events").GetArrayLength());
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.GetAsync("/api/dns-filter/blocks")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.GetAsync("/api/dns-filter/blocks?mac=nonsense")).StatusCode);
+
+        await c.PostAsJsonAsync("/api/settings/dns-filter", new { clientLogOn = false });
+        var gone = await c.GetFromJsonAsync<JsonElement>("/api/dns-filter/blocks?mac=AA:00:00:00:00:01");
+        Assert.False(gone.GetProperty("on").GetBoolean());
+        Assert.Null(r.Blocks);
+        await c.PostAsJsonAsync("/api/settings/dns-filter", new { clientLogOn = true });                                  // reads at once, so it is back
+        Assert.Equal(2, (await c.GetFromJsonAsync<JsonElement>("/api/dns-filter/blocks?mac=AA:00:00:00:00:01")).GetProperty("blocked").GetInt64());
+    }
+
+    [Fact]
+    public async Task The_lists_of_lookups_are_never_saved_with_the_snapshot()
+    {
+        using var app = new BamfApp();
+        var (r, store, f, b) = Set(app);
+        store.SetSetting("dnsFilterOn", "true");
+        WriteLog(b);
+        f.Page = n => Page(new[] { Row(b.AddMilliseconds(4), "secret-looking.example.com") }, null);
+        await r.Refresh(default);
+        Assert.NotNull(r.Blocks);
+        Assert.DoesNotContain("secret-looking.example.com", store.GetSetting("dnsFilterSnapshot") ?? "");     // what is kept across a restart has no lookups of a device
+    }
+
     [Fact]
     public void The_log_begins_at_the_earliest_question_even_when_that_one_arrived_last()
     {
