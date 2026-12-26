@@ -334,7 +334,7 @@ test("a device's blocked lookups are listed with when, the name, its type and wh
 
 test("a list cut at the newest lookups says how many there are, and an empty or switched-off one says why", () => {
   const p = page(behindRouter);
-  assert.match(draw(p, `dnsBlocksListHtml(${JSON.stringify(blocks({ blocked: 1200 }))})`), /The newest 2 of 1,200\. /);
+  assert.match(draw(p, `dnsBlocksListHtml(${JSON.stringify(blocks({ blocked: 1200 }))})`), /The newest 2 of 1,200 blocked lookups, 2 distinct domains\. /);
   assert.match(draw(p, `dnsBlocksListHtml(${JSON.stringify(blocks({ events: [], blocked: 0 }))})`), /Nothing to list yet\./);
   assert.match(draw(p, `dnsBlocksListHtml(${JSON.stringify(blocks({ on: false, events: [] }))})`), /router's DNS log is off/);
 });
@@ -378,5 +378,144 @@ test("the History and the card both ask for the list with the device's MAC and a
   const dialogs = readFileSync("BAMF/wwwroot/js/dialogs.js", "utf8");
   assert.match(dialogs, /dnsFilterCache\.clientLog && dnsFilterCache\.clientLog\.on[\s\S]*?dnsBlocksUrl\(host\.mac, host\.ip\)/);
   const devices = readFileSync("BAMF/wwwroot/js/devices.js", "utf8");
-  assert.match(devices, /dnsBlocksHistoryHtml\(dnsBlocksCache\[h\.id\]\)/);
+  assert.match(devices, /dnsBlocksHistoryHtml\(dnsBlocksCache\[h\.id\], h\.mac, h\.ip\)/);
+});
+
+
+// ---- by domain, sorting, counts and the CSV ----
+
+// A device that asked for a few names, some in two query types, one spelled in capitals and one with a dot on the end.
+const chatty = () => blocks({ blocked: 7, events: [
+  { at: "2026-12-23T09:50:00Z", domain: "tracker.example.com", type: "A", reason: "Steven Black", more: 0 },
+  { at: "2026-12-23T09:50:00Z", domain: "tracker.example.com", type: "AAAA", reason: "Steven Black", more: 0 },
+  { at: "2026-12-23T09:30:00Z", domain: "Tracker.Example.com.", type: "A", reason: "Denylist", more: 1 },
+  { at: "2026-12-23T09:10:00Z", domain: "tracker.example.com", type: "AAAA", reason: "Steven Black", more: 0 },
+  { at: "2026-12-23T09:55:00Z", domain: "alpha.example.org", type: "A", reason: "", more: 0 },
+  { at: "2026-12-23T08:00:00Z", domain: "zulu.example.net", type: "HTTPS", reason: "Denylist", more: 0 },
+  { at: "2026-12-23T07:00:00Z", domain: "zulu.example.net", type: "HTTPS", reason: "Denylist", more: 0 },
+] });
+const storage = (init = {}) => { const m = new Map(Object.entries(init)); return { getItem: k => m.has(k) ? m.get(k) : null, setItem: (k, v) => m.set(k, String(v)), m }; };
+const withView = (view, sort, extra = {}) => page(behindRouter, undefined, { localStorage: storage({ ...(view ? { "bamf-dns-blocks-view": view } : {}), ...(sort ? { "bamf-dns-blocks-sort": sort } : {}) }), CSS: { escape: s => s }, ...extra });
+
+test("lookups are grouped by name: A and AAAA, capitals and a trailing dot are one name, with counts, types, reasons and first and last seen", () => {
+  const p = withView("domain");
+  const g = JSON.parse(draw(p, `JSON.stringify(groupBlockedByDomain(${JSON.stringify(chatty().events)}, "count").map(g => ({ d: g.domain, n: g.count, first: g.first, last: g.last, types: [...g.types], reasons: [...g.reasons] })))`));
+  assert.equal(g.length, 3);
+  assert.deepEqual(g[0], { d: "tracker.example.com", n: 4, first: "2026-12-23T09:10:00Z", last: "2026-12-23T09:50:00Z", types: [["A", 2], ["AAAA", 2]], reasons: ["Steven Black", "Denylist"] });
+  assert.equal(g[1].d, "zulu.example.net");                                   // 2 lookups beat 1
+  assert.equal(g[2].n, 1);
+});
+
+test("groups sort by lookups, by name, or by the most recent, and a tie is broken the same way every time", () => {
+  const p = withView("domain");
+  const order = sort => JSON.parse(draw(p, `JSON.stringify(groupBlockedByDomain(${JSON.stringify(chatty().events)}, ${JSON.stringify(sort)}).map(g => g.domain))`));
+  assert.deepEqual(order("count"), ["tracker.example.com", "zulu.example.net", "alpha.example.org"]);
+  assert.deepEqual(order("name"), ["alpha.example.org", "tracker.example.com", "zulu.example.net"]);
+  assert.deepEqual(order("recent"), ["alpha.example.org", "tracker.example.com", "zulu.example.net"]);
+  assert.deepEqual(order("nonsense"), order("count"), "a sort it doesn't know is the default");
+});
+
+test("the list is chronological until By domain is chosen, and the choice and the sort are kept by the browser", () => {
+  const chrono = withView(null);
+  const html = draw(chrono, `dnsBlocksListHtml(${JSON.stringify(chatty())}, "AA:00:00:00:00:01", "192.168.2.50")`);
+  assert.match(html, /data-blk-view="time" data-key="blk-view-time" aria-pressed="true"/);
+  assert.match(html, /data-blk-view="domain" data-key="blk-view-domain" aria-pressed="false"/);
+  assert.doesNotMatch(html, /data-blk-sort/, "no sort box until the groups are showing");
+  assert.equal((html.match(/class="blk-row"/g) || []).length, 7);
+  assert.match(html, /aria-label="Blocked lookups, newest first"/);
+
+  const grouped = withView("domain", "name");
+  const g = draw(grouped, `dnsBlocksListHtml(${JSON.stringify(chatty())}, "AA:00:00:00:00:01", "192.168.2.50")`);
+  assert.match(g, /data-blk-view="domain" data-key="blk-view-domain" aria-pressed="true"/);
+  assert.match(g, /<option value="name" selected>Name A\u2013Z<\/option>/);
+  assert.match(g, /<option value="count">Most lookups<\/option>/);
+  assert.equal((g.match(/class="blk-grp"/g) || []).length, 3);
+  assert.equal((g.match(/class="blk-row"/g) || []).length, 0, "the individual lookups are folded away");
+  assert.match(g, /aria-label="Blocked lookups by domain"/);
+  assert.ok(g.indexOf("alpha.example.org") < g.indexOf("tracker.example.com") && g.indexOf("tracker.example.com") < g.indexOf("zulu.example.net"));
+  assert.match(g, /<span class="blk-n">4 lookups<\/span>/);
+  assert.match(g, /<span class="blk-n">1 lookup<\/span>/);
+  assert.match(g, /<span>A \u00d72, AAAA \u00d72<\/span>/, "both types are named with how many of each");
+  assert.match(g, /<span>HTTPS<\/span>/, "one type is not given a count");
+  assert.match(g, /Steven Black, Denylist/);
+  assert.match(g, /<small>no reason given<\/small>/);
+  assert.match(g, /first [^<]+, last [^<]+/);
+});
+
+test("a name's own lookups open under it, the way they were asked, and close again", () => {
+  const p = withView("domain");
+  const list = () => draw(p, `dnsBlocksListHtml(${JSON.stringify(chatty())}, "AA:00:00:00:00:01", "192.168.2.50")`);
+  assert.match(list(), /data-blk-dom="AA:00:00:00:00:01\|zulu\.example\.net" data-key="[^"]*" aria-expanded="false"/);
+  draw(p, `dnsBlocksDomOpen["AA:00:00:00:00:01|zulu.example.net"] = true`);
+  const open = list();
+  assert.match(open, /data-blk-dom="AA:00:00:00:00:01\|zulu\.example\.net" data-key="[^"]*" aria-expanded="true"/);
+  assert.equal((open.match(/class="blk-row"/g) || []).length, 2, "just that name's two lookups");
+  assert.match(open, /class="blk-sub"/);
+  // Another device's list with the same name stays closed: they are told apart by device.
+  assert.match(draw(p, `dnsBlocksListHtml(${JSON.stringify(chatty())}, "AA:00:00:00:00:02", "192.168.2.51")`), /data-blk-dom="AA:00:00:00:00:02\|zulu\.example\.net" data-key="[^"]*" aria-expanded="false"/);
+});
+
+test("the header counts the lookups and the distinct names, and says when it is only the newest of more", () => {
+  const p = withView(null);
+  assert.match(draw(p, `dnsBlocksListHtml(${JSON.stringify(chatty())}, "m", "")`), /7 blocked lookups, 3 distinct domains\. /);
+  assert.match(draw(p, `dnsBlocksListHtml(${JSON.stringify({ ...chatty(), blocked: 186 })}, "m", "")`), /The newest 7 of 186 blocked lookups, 3 distinct domains\./);
+  const same = blocks({ blocked: 4, events: [1, 2, 3, 4].map(i => ({ at: `2026-12-23T09:0${i}:00Z`, domain: "log.samsunghrm.com", type: i % 2 ? "A" : "AAAA", reason: "x", more: 0 })) });
+  assert.match(draw(p, `dnsBlocksListHtml(${JSON.stringify(same)}, "m", "")`), /4 blocked lookups, 1 distinct domain\. /);
+});
+
+test("each list has a CSV link for its own device, and the card has one for every device", () => {
+  const p = withView(null);
+  const html = draw(p, `dnsBlocksListHtml(${JSON.stringify(chatty())}, "AA:00:00:00:00:01", "192.168.2.50")`);
+  assert.match(html, /<a class="blk-csv" href="\/api\/dns-filter\/blocks\/export\?mac=AA%3A00%3A00%3A00%3A00%3A01&amp;ip=192\.168\.2\.50" download/);
+  assert.doesNotMatch(draw(p, `dnsBlocksListHtml(${JSON.stringify(chatty())})`), /blk-csv/, "no device to name, no link");
+  draw(p, "renderDnsFilterCard()");
+  assert.match(p.els.dnsFilterBody.innerHTML, /<a class="blk-csv" href="\/api\/dns-filter\/blocks\/export" download[^>]*>Download all devices as CSV<\/a>/);
+  const history = draw(p, `dnsBlocksHistoryHtml(${JSON.stringify(chatty())}, "AA:00:00:00:00:01", "192.168.2.50")`);
+  assert.match(history, /blk-csv/);
+});
+
+test("a device's row shows how many names its blocked lookups are, with a plus when only the newest are held", () => {
+  const withDomains = (a, b) => ({ ...behindRouter, last: { ...behindRouter.last, clients: behindRouter.last.clients.map(c => c.mac === "AA:00:00:00:00:01" ? { ...c, ...a } : c.mac === "AA:00:00:00:00:02" ? { ...c, ...b } : c) } });
+  const p = page(withDomains({ domains: 12, domainsPartial: true }, { domains: 1, domainsPartial: false }));
+  draw(p, "renderDnsFilterCard()");
+  const body = p.els.dnsFilterBody.innerHTML;
+  assert.match(body, /3 blocked<span class="blk-doms"> \u00b7 12\+ domains<\/span>/);
+  assert.match(body, /1 blocked<span class="blk-doms"> \u00b7 1 domain<\/span>/);
+  const none = page(behindRouter);
+  draw(none, "renderDnsFilterCard()");
+  assert.doesNotMatch(none.els.dnsFilterBody.innerHTML, /blk-doms/, "an older answer without the count shows none");
+});
+
+test("the buttons above the list switch the view, sort, and open a name, keep the choice, and do not open the device behind them", () => {
+  const store = storage();
+  let drawn = 0;
+  const p = withView(null, null, { localStorage: store });
+  p.ctx.__drawn = () => drawn++;
+  draw(p, "renderDnsFilterCard = () => __drawn()");       // what is redrawn is the card's own business; here it is only counted
+  const press = (type, dataset, value) => { let stopped = false; p.ctx.__ev = { type, target: { closest: () => ({ dataset, value }) }, stopPropagation() { stopped = true; } }; draw(p, "dnsBlocksControl(__ev)"); return stopped; };
+  assert.equal(press("click", { blkView: "domain" }), true, "stopped, so the row behind it doesn't open the device");
+  assert.equal(store.m.get("bamf-dns-blocks-view"), "domain");
+  assert.equal(drawn, 1);
+  assert.equal(press("change", { blkSort: "" }, "recent"), true);
+  assert.equal(store.m.get("bamf-dns-blocks-sort"), "recent");
+  assert.equal(press("click", { blkDom: "AA|x.example.com" }), true);
+  assert.equal(draw(p, `dnsBlocksDomOpen["AA|x.example.com"]`), true);
+  press("click", { blkDom: "AA|x.example.com" });
+  assert.equal(draw(p, `dnsBlocksDomOpen["AA|x.example.com"]`), undefined, "a second press closes it");
+  assert.equal(draw(p, "dnsBlocksView()"), "domain");
+  assert.equal(draw(p, "dnsBlocksSort()"), "recent");
+  const bad = withView("sideways", "weirdest");
+  assert.equal(draw(bad, "dnsBlocksView()"), "time");
+  assert.equal(draw(bad, "dnsBlocksSort()"), "count");
+  // Nothing of ours under the pointer: leave the click alone.
+  p.ctx.__ev = { type: "click", target: { closest: () => null }, stopPropagation() { throw new Error("not ours"); } };
+  draw(p, "dnsBlocksControl(__ev)");
+});
+
+test("by-domain names are text, never markup", () => {
+  const p = withView("domain");
+  const evil = blocks({ events: [{ at: "2026-12-23T09:58:05Z", domain: "<img src=x onerror=alert(1)>.example.com", type: "A", reason: "<b>x</b>", more: 0 }] });
+  const html = draw(p, `dnsBlocksListHtml(${JSON.stringify(evil)}, "m", "")`);
+  assert.doesNotMatch(html, /<img|<b>x/);
+  assert.match(html, /&lt;img src=x/);
 });
