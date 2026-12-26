@@ -2,6 +2,14 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.83.0",
+      "date": "2026-12-26",
+      "items": [
+        "New Year theme, on January 1st: at midnight a volley goes up and four rockets burst into the digits of the new year, spelled out in glowing dots. When they fade, a Happy New Year sign with the year drops in under the header and stays all day, with a line saying how many of your devices are online. Close it with the x and it stays closed for the day in that browser. The year comes from the date, so it is 2028 next time, and the background fireworks go up twice as often all day.",
+        "Settings > Appearance has a New Year's Day switch (on by default, for each browser) and Preview New Year's Day, which shows it on any day with the next year, without changing your theme. Reduced motion shows the still sign and no fireworks. It only shows on the New Year theme, which Holiday Spirit puts on from December 26th to January 2nd."
+      ]
+    },
+    {
       "version": "2.82.0",
       "date": "2026-12-26",
       "items": [
