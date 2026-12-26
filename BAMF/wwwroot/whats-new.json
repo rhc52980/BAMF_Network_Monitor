@@ -2,6 +2,13 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.82.0",
+      "date": "2026-12-26",
+      "items": [
+        "NextDNS, router's DNS log: click the blocked count on a device to see the lookups it is made of, newest first: when, the name, its type and what blocked it. The same list is in the device's History, under \"Blocked by your DNS filter\". Only lookups that exactly one device asked for are listed, so a device is never given another's. It is part of the router's DNS log, so it needs no new setting, and nothing is stored: the lookups are kept in memory and made again at each read."
+      ]
+    },
+    {
       "version": "2.81.1",
       "date": "2026-12-25",
       "items": [
