@@ -53,6 +53,43 @@
 
 @keyframes ny-list { 0%, 16%, 32% { opacity: 1; } 8%, 24% { opacity: .2; } 85% { opacity: 1; } 100% { opacity: 0; } }
 
+/* New Year's Day: the digits go up over the page, and the sign stays under the header all day. */
+
+.ny-finale { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+.ny-scrim { position: absolute; border-radius: 16px; background: rgba(5, 8, 20, .9); box-shadow: 0 0 36px 16px rgba(5, 8, 20, .9); opacity: 0; transition: opacity .6s ease-out; }
+
+.ny-banner-page { position: relative; z-index: 1; text-align: center; padding: 8px 48px 8px; color: #f2f0ff;
+  background: linear-gradient(90deg, rgba(6, 9, 22, 0), rgba(6, 9, 22, .94) 7%, rgba(6, 9, 22, .94) 93%, rgba(6, 9, 22, 0)); }
+
+.ny-banner-page.ny-enter { animation: ny-drop .8s ease-out; }
+
+.ny-sign { display: block; width: 100%; max-width: 560px; height: auto; margin: 0 auto; overflow: visible; }
+
+.ny-yr { font: 700 100px "Space Grotesk", sans-serif; letter-spacing: .04em; filter: drop-shadow(0 0 10px rgba(255, 209, 102, .55)); }
+
+.ny-hny { font: 600 17px "Space Grotesk", sans-serif; letter-spacing: .38em; fill: #7ee0ff; }
+
+.ny-sp { fill: var(--c); filter: drop-shadow(0 0 4px var(--c)); transform-box: fill-box; transform-origin: center; animation: ny-twinkle 2.2s ease-in-out infinite; }
+
+.ny-fw line { stroke: var(--c); stroke-width: 2.4; stroke-linecap: round; filter: drop-shadow(0 0 3px var(--c)); }
+
+.ny-fw { transform-box: fill-box; transform-origin: center; animation: ny-twinkle 2.8s ease-in-out infinite; }
+
+.ny-sub { display: block; margin-top: 0; font-size: 15px; color: #d6dbf5; text-shadow: 0 1px 4px rgba(0, 0, 0, .6); }
+
+.ny-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.ny-x { position: absolute; top: 6px; right: 12px; z-index: 1; width: 32px; height: 32px; border: 0; border-radius: 6px; background: transparent; color: #f2f0ff; font-size: 20px; line-height: 1; cursor: pointer; }
+
+.ny-x:hover { background: rgba(255, 255, 255, .15); }
+
+.ny-x:focus-visible { outline: 2px solid #ffd166; outline-offset: 2px; }
+
+@keyframes ny-twinkle { 0%, 100% { opacity: .35; transform: scale(.8); } 50% { opacity: 1; transform: scale(1.1); } }
+
+@keyframes ny-drop { from { transform: translateY(-30px); opacity: 0; } to { transform: none; opacity: 1; } }
+
 @media (prefers-reduced-motion: reduce) {
-  .ny-door .ny-crasher, .ny-list { animation: none !important; }
+  .ny-door .ny-crasher, .ny-list, .ny-banner-page, .ny-banner-page * { animation: none !important; }
 }

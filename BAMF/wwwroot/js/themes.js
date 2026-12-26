@@ -297,6 +297,7 @@ function applyHolidaySpirit() {
 function pickThemeFromMenu(id) {
   // Choosing another theme ends a Christmas Day preview.
   if (id !== "christmas" && xmasPreviewOn()) { try { sessionStorage.removeItem(XMAS.preview); } catch {} renderXmasRows(); }
+  if (id !== "newyear" && nydPreviewOn()) { try { sessionStorage.removeItem(NYD.preview); } catch {} renderNydRows(); }
   const season = holidaySpirit ? holidaySeason() : null;
   if (season && id === season) {
     // Back to the season's theme: Holiday Spirit takes over again.
@@ -339,6 +340,7 @@ function renderHolidayToggle() {
     : "Next up: " + nextHoliday();
   t.title = holidaySpirit ? "Holiday Spirit is on - click to turn off" : "Click to turn on Holiday Spirit";
   renderXmasRows();
+  renderNydRows();
 }
 // Whichever season comes round next, by this browser's date.
 function nextHoliday(d = new Date()) {
@@ -403,11 +405,66 @@ $("xmasPreview").onclick = () => {
     return;
   }
   if (!themeThere("christmas")) { toast("The Christmas theme isn't installed. Add it back under Themes below."); return; }
+  if (nydPreviewOn()) { try { sessionStorage.removeItem(NYD.preview); } catch {} renderNydRows(); }
   try { sessionStorage.setItem(XMAS.preview, "1"); } catch {}
   xmasSet(XMAS.keep + "reveal", null);
   applyTheme("christmas", { holiday: true });
   renderXmasRows();
   toast("Previewing Christmas Day. Close Settings to see it.");
+};
+
+// ---- New Year's Day ----
+// On January 1st, by this browser's date, the New Year theme does a little more: at midnight a volley goes up and four rockets burst
+// into the digits of the new year, and a "Happy New Year" sign with the year stays up under the header all day. It is part of the
+// theme, so it only shows where the New Year theme is on, and the switch is for this browser. "Preview New Year's Day" shows it on
+// any day without changing the theme this browser has picked. It shares Christmas Day's small per-browser memory (ctx.keep).
+const NYD = { off: "bamf-nyd-off", preview: "bamf-nyd-preview" };
+const nydPreviewOn = () => { try { return sessionStorage.getItem(NYD.preview) === "1"; } catch { return false; } };
+// "day" on January 1st, "preview" while it is being previewed, otherwise false.
+function newYearDayMode(d = new Date()) {
+  if (nydPreviewOn()) return "preview";
+  return xmasGet(NYD.off) !== "off" && d.getMonth() === 0 && d.getDate() === 1 ? "day" : false;
+}
+// The year on the sign: the one that begins on January 1st. Any other day (a preview) shows the next one to come.
+const newYearYear = (d = new Date()) => d.getMonth() === 0 && d.getDate() === 1 ? d.getFullYear() : d.getFullYear() + 1;
+function renderNydRows() {
+  const day = $("setNyDay"), btn = $("nydPreview");
+  if (!day) return;
+  setToggleState(day, xmasGet(NYD.off) !== "off");
+  const previewing = nydPreviewOn();
+  btn.textContent = previewing ? "End the preview" : "Preview New Year's Day";
+  $("setNyStatus").textContent = previewing ? "Previewing New Year's Day on the New Year theme. This browser's own theme comes back when you end it."
+    : newYearDayMode() ? "It's New Year's Day: it's on, on the New Year theme."
+    : xmasGet(NYD.off) === "off" ? "Switched off in this browser." : "Waiting for January 1st.";
+}
+// A change to the switch or the preview rebuilds the theme so it takes effect now.
+const nydRebuild = () => { renderNydRows(); if (festiveTheme === "newyear") festive("newyear"); };
+$("setNyDay").onclick = () => {
+  const next = xmasGet(NYD.off) === "off";
+  xmasSet(NYD.off, next ? null : "off");
+  if (next) xmasSet(XMAS.keep + "ny-banner", null);   // switched back on: the sign comes back if it had been closed
+  nydRebuild();
+  toast(next ? "New Year's Day is on: the New Year theme does more on January 1st" : "New Year's Day is off in this browser");
+};
+$("nydPreview").onclick = () => {
+  if (nydPreviewOn()) {
+    try { sessionStorage.removeItem(NYD.preview); } catch {}
+    let own = null;
+    try { own = localStorage.getItem("bamf-theme"); } catch {}
+    applyTheme(own || "dark", { holiday: true });
+    applyHolidaySpirit();
+    renderNydRows();
+    return;
+  }
+  if (!themeThere("newyear")) { toast("The New Year theme isn't installed. Add it back under Themes below."); return; }
+  // One preview at a time.
+  if (xmasPreviewOn()) { try { sessionStorage.removeItem(XMAS.preview); } catch {} renderXmasRows(); }
+  try { sessionStorage.setItem(NYD.preview, "1"); } catch {}
+  xmasSet(XMAS.keep + "ny-reveal", null);
+  xmasSet(XMAS.keep + "ny-banner", null);
+  applyTheme("newyear", { holiday: true });
+  renderNydRows();
+  toast("Previewing New Year's Day. Close Settings to see it.");
 };
 
 // ---- Night mode ----
@@ -780,6 +837,8 @@ function themeContext(root, switched) {
     hosts: () => hosts, view: () => view,
     // Christmas Day: "day", "preview" or false; whether the bells are on; and a small memory per browser for it ("reveal", "card").
     christmasDay: () => christmasDayMode(), xmasBells: () => xmasGet(XMAS.bells) === "on",
+    // New Year's Day: "day", "preview" or false, and the year the sign shows.
+    newYearDay: () => newYearDayMode(), newYearYear: () => newYearYear(),
     keep: (name, value) => value === undefined ? xmasGet(XMAS.keep + name) : xmasSet(XMAS.keep + name, value),
     headerBottom: () => document.querySelector("header")?.getBoundingClientRect().bottom || 60,
     // Devices that went offline since the last time this was asked.
@@ -1023,6 +1082,7 @@ renderNetnameToggle();
   applyNightMode();
   // A reload in the middle of a Christmas Day preview carries on with it.
   if (xmasPreviewOn() && themeThere("christmas")) applyTheme("christmas", { holiday: true });
+  else if (nydPreviewOn() && themeThere("newyear")) applyTheme("newyear", { holiday: true });
   // The clock moves on its own, so look once a minute even between polls.
   setInterval(applyNightMode, 60e3);
 })();
