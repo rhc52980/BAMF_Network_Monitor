@@ -24,7 +24,11 @@ internal static class DnsFilterEndpoints
                     : c.Name == "" ? null : hosts.FirstOrDefault(x => string.Equals(x.CustomName, c.Name, StringComparison.OrdinalIgnoreCase) || string.Equals(x.Hostname, c.Name, StringComparison.OrdinalIgnoreCase));
                 // The name the rest of the dashboard shows: yours, its own, the router's, then what it announced.
                 var name = h is null ? "" : DeviceNames.Own(h, routerNames);
-                return new { ip = c.Ip, name = name != "" ? name : c.Name, hostId = h?.Id, queries = c.Queries, blocked = c.Blocked, mac = c.Mac, viaLog = c.ViaLog };
+                // How many different names the lookups listed under this device are (the newest ones held, so a floor when there are more).
+                var held = !c.ViaLog || r.Blocks is not { } bs ? null
+                    : (c.Mac != "" ? bs.Clients.FirstOrDefault(x => x.Mac == c.Mac) : null) ?? (c.Ip != "" ? bs.Clients.FirstOrDefault(x => x.Ip == c.Ip) : null);
+                int? domains = held?.Events is { Count: > 0 } ev ? DnsClientLog.DistinctDomains(ev) : null;
+                return new { ip = c.Ip, name = name != "" ? name : c.Name, hostId = h?.Id, queries = c.Queries, blocked = c.Blocked, mac = c.Mac, viaLog = c.ViaLog, domains, domainsPartial = held is { Events: { } he } && held.Blocked > he.Count };
             }).ToList(),
             log = last.Log is null ? null : new { gateway = last.Log.Gateway, attributed = last.Log.Attributed, several = last.Log.Several, notFound = last.Log.NotFound, before = last.Log.Before, capped = last.Log.Capped, since = last.Log.Since, error = last.Log.Error, gaps = last.Log.Gaps, archiveError = last.Log.ArchiveError },
             domains = (last.Domains ?? new()).Select(d => new { domain = d.Domain, reason = d.Reason, count = d.Count }).ToList(),
@@ -50,6 +54,35 @@ internal static class DnsFilterEndpoints
             var c = (m != "" ? set.Clients.FirstOrDefault(x => x.Mac == m) : null) ?? (a != "" ? set.Clients.FirstOrDefault(x => x.Ip == a) : null);
             var events = (c?.Events ?? new()).Select(e => new { at = DnsClientLog.Iso(e.At), domain = e.Domain, type = e.Type, reason = e.Reason, more = e.MoreReasons }).ToList();
             return Results.Json(new { on = true, asOf = set.At.ToString("o"), blocked = c?.Blocked ?? 0L, events });
+        });
+
+        // The same lookups as a CSV for a spreadsheet or a script: one device with ?mac= or ?ip=, or every device that has some when neither is given.
+        // Only what the page lists (the newest of each device, never a lookup that more than one device could have asked for), made of what BAMF holds in memory.
+        app.MapGet("/api/dns-filter/blocks/export", (string? mac, string? ip, DnsFilterReader r, HostStore store) =>
+        {
+            var m = ZeekDns.NormalizeMac(mac ?? "");
+            var a = (ip ?? "").Trim();
+            if (a.Length > 64 || ((mac ?? "").Trim() != "" && m == "")) return Results.BadRequest(new { error = "That isn't a MAC address." });
+            var set = r.Blocks;
+            if (set is null) return Results.Conflict(new { error = "The router's DNS log is off in Settings." });
+            var one = m != "" || a != "";
+            // One device is found as the list finds it: by MAC address, else by IP address.
+            var found = (m != "" ? set.Clients.FirstOrDefault(x => x.Mac == m) : null) ?? (a != "" ? set.Clients.FirstOrDefault(x => x.Ip == a) : null);
+            var clients = !one ? set.Clients : found is null ? new List<ClientCount>() : new List<ClientCount> { found };
+            var hosts = store.GetAll();
+            var routerNames = store.GetRouterNames();
+            var sb = new System.Text.StringBuilder();
+            sb.Append(string.Join(",", new[] { "Time (UTC)", "Device", "MAC address", "IP address", "Domain", "Query type", "Blocked by", "More lists" }.Select(CsvText.Cell))).Append("\r\n");
+            foreach (var c in clients.OrderBy(x => x.Mac != "" ? x.Mac : x.Ip, StringComparer.Ordinal))
+            {
+                var h = (c.Mac != "" ? hosts.FirstOrDefault(x => string.Equals(x.Mac, c.Mac, StringComparison.OrdinalIgnoreCase)) : null) ?? (c.Ip != "" ? hosts.FirstOrDefault(x => x.Ip == c.Ip) : null);
+                var name = h is null ? "" : DeviceNames.Own(h, routerNames);
+                foreach (var e in (c.Events ?? new()).OrderByDescending(x => x.At))
+                    sb.Append(string.Join(",", new[] { DnsClientLog.Iso(e.At), name, c.Mac, c.Ip, e.Domain, e.Type, e.Reason, e.MoreReasons > 0 ? e.MoreReasons.ToString() : "" }.Select(CsvText.Cell))).Append("\r\n");
+            }
+            var who = !one ? "all" : (m != "" ? m : a).Replace(":", "").Replace(".", "-");
+            return Results.File(System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray(), "text/csv; charset=utf-8",
+                $"bamf-blocked-lookups-{who}-{DateTime.Now:yyyyMMdd}.csv");
         });
 
         // Any of them can be left out. The password is only ever sent in; "" forgets it. Switching on reads at once, so there is an answer to show.

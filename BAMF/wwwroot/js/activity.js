@@ -791,9 +791,10 @@ function dnsLogHtml(lg, rows) {
     const sub = c.mac && c.name !== c.mac ? c.mac : c.ip && c.name !== c.ip ? c.ip : "";
     const label = c.name || c.mac || c.ip, key = dnsBlocksKey(c.mac, c.ip), open = !!dnsBlocksOpen[key];
     return `<div class="health-row bypass-row dnslog-row"${c.hostId ? ` data-host="${c.hostId}" style="cursor:pointer" title="Show this device"` : ""}><span>${esc(label)}${sub ? `<small> ${esc(sub)}</small>` : ""}</span>` +
-      `<button type="button" class="blk-btn" data-blocks data-key="${esc(key)}" data-mac="${esc(c.mac || "")}" data-ip="${esc(c.ip || "")}" aria-expanded="${open}" title="${open ? "Hide" : "Show"} the blocked lookups of ${esc(label)}">${n(c.blocked)} blocked<i aria-hidden="true">${open ? "\u25be" : "\u25b8"}</i></button></div>` +
+      `<button type="button" class="blk-btn" data-blocks data-key="${esc(key)}" data-mac="${esc(c.mac || "")}" data-ip="${esc(c.ip || "")}" aria-expanded="${open}" title="${open ? "Hide" : "Show"} the blocked lookups of ${esc(label)}">${n(c.blocked)} blocked${c.domains ? `<span class="blk-doms"> \u00b7 ${n(c.domains)}${c.domainsPartial ? "+" : ""} ${c.domains === 1 ? "domain" : "domains"}</span>` : ""}<i aria-hidden="true">${open ? "\u25be" : "\u25b8"}</i></button></div>` +
       dnsBlocksPanelHtml(c.mac || "", c.ip || "", label);
-  }).join("") + (rows.length > shown.length ? `<div class="watch-note">And ${rows.length - shown.length} more.</div>` : "")
+  }).join("") + (rows.length > shown.length ? `<div class="watch-note">And ${rows.length - shown.length} more.</div>` : "") +
+    `<div class="watch-note"><a class="blk-csv" href="/api/dns-filter/blocks/export" download title="Every lookup held for these devices, for a spreadsheet or a script">Download all devices as CSV</a></div>`
     : `<div class="watch-note">None matched yet.</div>`;
   const rest = [], one = (v, a, b) => v === 1 ? a : b;
   if (lg.several) rest.push(`${n(lg.several)} ${one(lg.several, "was", "were")} asked for by more than one device at that moment, so which one is not known`);
@@ -812,18 +813,98 @@ function dnsLogHtml(lg, rows) {
 let dnsBlocksOpen = {};      // client (MAC address, else IP address) -> { state: "loading" | "error" | "ok", data }
 const dnsBlocksKey = (mac, ip) => mac || ip || "";
 const dnsBlocksUrl = (mac, ip) => "/api/dns-filter/blocks?" + new URLSearchParams({ mac: mac || "", ip: ip || "" }).toString();
+const dnsBlocksExportUrl = (mac, ip) => "/api/dns-filter/blocks/export?" + new URLSearchParams({ mac: mac || "", ip: ip || "" }).toString();
 
-// The list itself, for a read BAMF answered. Shared by the Activity card and a device's History.
-function dnsBlocksListHtml(d) {
+// How the list is shown is kept by the browser: the chronological list (the default) or the lookups grouped by domain, and how the groups are sorted.
+const DNS_BLK_VIEW_KEY = "bamf-dns-blocks-view", DNS_BLK_SORT_KEY = "bamf-dns-blocks-sort";
+const DNS_BLK_SORTS = [["count", "Most lookups"], ["name", "Name A\u2013Z"], ["recent", "Most recent"]];
+let dnsBlocksDomOpen = {};   // "device|domain" -> true while a domain's own lookups are showing
+function dnsBlocksView() { try { return localStorage.getItem(DNS_BLK_VIEW_KEY) === "domain" ? "domain" : "time"; } catch { return "time"; } }
+function dnsBlocksSort() { try { const s = localStorage.getItem(DNS_BLK_SORT_KEY); return DNS_BLK_SORTS.some(x => x[0] === s) ? s : "count"; } catch { return "count"; } }
+const dnsDomainKey = name => String(name).trim().replace(/\.$/, "").toLowerCase();   // the server counts names the same way
+
+// The lookups of one device, one entry per name: A and AAAA for a name are one entry that says how many of each. Sorted as asked.
+function groupBlockedByDomain(events, sort) {
+  const by = new Map();
+  for (const e of events) {
+    const k = dnsDomainKey(e.domain), ms = Date.parse(e.at) || 0;
+    let g = by.get(k);
+    if (!g) by.set(k, g = { domain: k, count: 0, firstMs: ms, lastMs: ms, first: e.at, last: e.at, types: new Map(), reasons: new Set(), events: [] });
+    g.count++; g.events.push(e);
+    if (ms < g.firstMs) { g.firstMs = ms; g.first = e.at; }
+    if (ms > g.lastMs) { g.lastMs = ms; g.last = e.at; }
+    const t = e.type || "?"; g.types.set(t, (g.types.get(t) || 0) + 1);
+    if (e.reason) g.reasons.add(e.reason);
+  }
+  const byName = (x, y) => x.domain < y.domain ? -1 : x.domain > y.domain ? 1 : 0;
+  const order = sort === "name" ? byName : sort === "recent" ? (x, y) => y.lastMs - x.lastMs || byName(x, y) : (x, y) => y.count - x.count || y.lastMs - x.lastMs || byName(x, y);
+  return [...by.values()].sort(order);
+}
+
+// The list itself, for a read BAMF answered. Shared by the Activity card and a device's History. mac and ip say which device it is.
+function dnsBlocksListHtml(d, mac, ip) {
   const n = v => Number(v).toLocaleString();
   if (!d.on) return `<div class="watch-note">The router's DNS log is off, so there is nothing to list.</div>`;
   if (!d.events.length) return `<div class="watch-note">Nothing to list yet. BAMF reads the filter every few minutes, and a lookup is listed only when exactly one device asked for it.</div>`;
   const when = iso => new Date(iso).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" });
-  const rows = d.events.map(e => `<div class="blk-row"><span class="blk-when">${esc(when(e.at))}</span><span class="blk-dom">${esc(e.domain)}</span>` +
-    `<span class="blk-type">${esc(e.type || "?")}</span><span class="blk-why">${e.reason ? esc(e.reason) + (e.more ? ` <small>+${n(e.more)} more</small>` : "") : `<small>no reason given</small>`}</span></div>`).join("");
-  return `<div class="blk-note">${d.blocked > d.events.length ? `The newest ${n(d.events.length)} of ${n(d.blocked)}. ` : ""}Only lookups that exactly one device asked for are listed. Read ${esc(fmtAgo(d.asOf))}.</div>` +
-    `<div class="blk-scroll" tabindex="0" role="region" aria-label="Blocked lookups, newest first">${rows}</div>`;
+  const why = e => e.reason ? esc(e.reason) + (e.more ? ` <small>+${n(e.more)} more</small>` : "") : `<small>no reason given</small>`;
+  const lookup = e => `<div class="blk-row"><span class="blk-when">${esc(when(e.at))}</span><span class="blk-dom">${esc(e.domain)}</span><span class="blk-type">${esc(e.type || "?")}</span><span class="blk-why">${why(e)}</span></div>`;
+  const key = dnsBlocksKey(mac, ip), view = dnsBlocksView(), sort = dnsBlocksSort();
+  const groups = groupBlockedByDomain(d.events, sort), doms = groups.length;
+  const one = (v, a, b) => v === 1 ? a : b;
+  const tab = (id, label) => `<button type="button" class="blk-tab" data-blk-view="${id}" data-key="blk-view-${id}" aria-pressed="${view === id}">${label}</button>`;
+  const bar = `<div class="blk-bar"><div class="blk-seg" role="group" aria-label="How to list the lookups">${tab("time", "Newest first")}${tab("domain", "By domain")}</div>` +
+    (view === "domain" ? `<label class="blk-sort">Sort by <select data-blk-sort data-key="blk-sort">${DNS_BLK_SORTS.map(([id, label]) => `<option value="${id}"${id === sort ? " selected" : ""}>${label}</option>`).join("")}</select></label>` : "") +
+    (key ? `<a class="blk-csv" href="${esc(dnsBlocksExportUrl(mac, ip))}" download title="Every lookup listed here, for a spreadsheet or a script">Download CSV</a>` : "") + `</div>`;
+  let body, label;
+  if (view === "domain") {
+    label = "Blocked lookups by domain";
+    body = groups.map(g => {
+      const id = key + "|" + g.domain, open = !!dnsBlocksDomOpen[id];
+      const types = [...g.types].sort((x, y) => y[1] - x[1] || (x[0] < y[0] ? -1 : 1)).map(([t, c]) => `${esc(t)}${g.types.size > 1 ? ` \u00d7${n(c)}` : ""}`).join(", ");
+      const span = g.count === 1 ? esc(when(g.last)) : `first ${esc(when(g.first))}, last ${esc(when(g.last))}`;
+      const reasons = g.reasons.size ? esc([...g.reasons].join(", ")) : `<small>no reason given</small>`;
+      return `<div class="blk-grp"><button type="button" class="blk-gbtn" data-blk-dom="${esc(id)}" data-key="blk-dom-${esc(id)}" aria-expanded="${open}" title="${open ? "Hide" : "Show"} the ${n(g.count)} ${one(g.count, "lookup", "lookups")} of ${esc(g.domain)}">` +
+        `<span class="blk-gdom">${esc(g.domain)}</span><span class="blk-n">${n(g.count)} ${one(g.count, "lookup", "lookups")}</span><i aria-hidden="true">${open ? "\u25be" : "\u25b8"}</i></button>` +
+        `<div class="blk-meta"><span>${types}</span><span>${span}</span><span>${reasons}</span></div>` +
+        (open ? `<div class="blk-sub">${g.events.map(lookup).join("")}</div>` : "") + `</div>`;
+    }).join("");
+  } else {
+    label = "Blocked lookups, newest first";
+    body = d.events.map(lookup).join("");
+  }
+  const count = d.blocked > d.events.length ? `The newest ${n(d.events.length)} of ${n(d.blocked)} blocked lookups` : `${n(d.events.length)} blocked ${one(d.events.length, "lookup", "lookups")}`;
+  return `<div class="blk-note">${count}, ${n(doms)} distinct ${one(doms, "domain", "domains")}. Only lookups that exactly one device asked for are listed. Read ${esc(fmtAgo(d.asOf))}.</div>` + bar +
+    `<div class="blk-scroll" tabindex="0" role="region" aria-label="${label}">${body}</div>`;
 }
+
+// What the buttons above the list do. They are in the Activity card and in a device's History, and both are drawn again from what they already have.
+// Each has a data-key, which is how the card gives the keyboard back to a button after it is redrawn.
+function dnsBlocksRedraw(focus) {
+  renderDnsFilterCard();
+  if (typeof render === "function") render();
+  // The same list can be in the Activity card and in a History at once; the one that can be seen is the one that had the keyboard.
+  if (focus && typeof document !== "undefined" && document.querySelectorAll) { const el = [...document.querySelectorAll(focus)].find(x => x.offsetParent !== null); if (el && el.focus) el.focus(); }
+}
+function dnsBlocksControl(ev) {
+  const t = ev.target && ev.target.closest ? ev.target.closest("[data-blk-view],[data-blk-sort],[data-blk-dom]") : null;
+  if (!t) return;
+  ev.stopPropagation();       // they sit inside rows that open the device
+  if (t.dataset.blkView !== undefined) {
+    if (ev.type !== "click") return;
+    try { localStorage.setItem(DNS_BLK_VIEW_KEY, t.dataset.blkView); } catch { /* private window: it lasts until the page is closed */ }
+    dnsBlocksRedraw(`[data-key="blk-view-${t.dataset.blkView}"]`);
+  } else if (t.dataset.blkDom !== undefined) {
+    if (ev.type !== "click") return;
+    const id = t.dataset.blkDom;
+    if (dnsBlocksDomOpen[id]) delete dnsBlocksDomOpen[id]; else dnsBlocksDomOpen[id] = true;
+    dnsBlocksRedraw(`[data-key="${CSS.escape("blk-dom-" + id)}"]`);
+  } else if (ev.type === "change") {
+    try { localStorage.setItem(DNS_BLK_SORT_KEY, t.value); } catch { /* as above */ }
+    dnsBlocksRedraw('[data-key="blk-sort"]');
+  }
+}
+if (typeof document !== "undefined" && document.addEventListener) { document.addEventListener("click", dnsBlocksControl, true); document.addEventListener("change", dnsBlocksControl, true); }
 
 // One row's open list on the Activity card, with the states it passes through.
 function dnsBlocksPanelHtml(mac, ip, name) {
@@ -832,7 +913,7 @@ function dnsBlocksPanelHtml(mac, ip, name) {
   const retry = `<button type="button" class="toggle" data-blocks-retry data-mac="${esc(mac)}" data-ip="${esc(ip)}">Try again</button>`;
   const inner = st.state === "loading" ? `<div class="watch-note" role="status">Loading what ${esc(name)} had blocked…</div>`
     : st.state === "error" ? `<div class="watch-note" role="alert">Couldn't load that: BAMF didn't answer. ${retry}</div>`
-    : dnsBlocksListHtml(st.data);
+    : dnsBlocksListHtml(st.data, mac, ip);
   return `<div class="blk-list" id="blk-${esc(dnsBlocksKey(mac, ip).replace(/[^A-Za-z0-9]/g, "-"))}">${inner}</div>`;
 }
 
@@ -855,9 +936,9 @@ function toggleDnsBlocks(mac, ip) {
 }
 
 // A device's History: the same list, when the router's log is on and it has had blocks.
-function dnsBlocksHistoryHtml(d) {
+function dnsBlocksHistoryHtml(d, mac, ip) {
   if (!d || !d.on || !d.events || !d.events.length) return "";
-  return `<div class="history-sub">Blocked by your DNS filter<span class="pz-note">${Number(d.blocked).toLocaleString()} in the last day</span></div><div class="blk-hist">${dnsBlocksListHtml(d)}</div>`;
+  return `<div class="history-sub">Blocked by your DNS filter<span class="pz-note">${Number(d.blocked).toLocaleString()} in the last day</span></div><div class="blk-hist">${dnsBlocksListHtml(d, mac, ip)}</div>`;
 }
 
 // ---- Devices that skip your DNS ----

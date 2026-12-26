@@ -241,6 +241,61 @@ public class DnsClientLogTests : IDisposable
     }
 
     [Fact]
+    public async Task The_blocked_lookups_download_as_a_csv_for_one_device_or_all_and_a_name_cannot_run_in_a_spreadsheet()
+    {
+        using var app = new BamfApp();
+        var c = app.Client();
+        var (r, store, f, b) = Set(app, logOn: false, gateway: "");
+        store.SetSetting("dnsClientLogPath", "");
+        WriteLog(b);
+        f.Page = n => Page(new[] { Row(b.AddMilliseconds(4), "one.example.com", reason: "=HYPERLINK(\"x\")"), Row(b.AddSeconds(60).AddMilliseconds(4), "one.example.com"), Row(b.AddSeconds(30), "two.example.com") }, null);
+        await c.PostAsJsonAsync("/api/settings/dns-filter", new { enabled = true, clientLogPath = File_(), clientLogGateway = "firewalla" });
+
+        Assert.Equal(HttpStatusCode.Conflict, (await c.GetAsync("/api/dns-filter/blocks/export")).StatusCode);        // the log is off: nothing is held
+
+        await c.PostAsJsonAsync("/api/settings/dns-filter", new { clientLogOn = true });
+        async Task<(HttpResponseMessage Res, string[] Lines)> Get(string url)
+        {
+            var res = await c.GetAsync(url);
+            var text = System.Text.Encoding.UTF8.GetString(await res.Content.ReadAsByteArrayAsync()).TrimStart('\uFEFF');
+            return (res, text.Split("\r\n", StringSplitOptions.RemoveEmptyEntries));
+        }
+
+        var all = await Get("/api/dns-filter/blocks/export");
+        Assert.Equal(HttpStatusCode.OK, all.Res.StatusCode);
+        Assert.Equal("text/csv", all.Res.Content.Headers.ContentType!.MediaType);
+        Assert.StartsWith("bamf-blocked-lookups-all-", all.Res.Content.Headers.ContentDisposition!.FileName);
+        Assert.Equal("Time (UTC),Device,MAC address,IP address,Domain,Query type,Blocked by,More lists", all.Lines[0]);
+        Assert.Equal(4, all.Lines.Length);                                                                                  // the header and the three lookups one device asked for
+        Assert.Equal(2, all.Lines.Count(l => l.Contains(",AA:00:00:00:00:01,192.168.2.50,one.example.com,")));
+        Assert.Contains(all.Lines, l => l.Contains("\"'=HYPERLINK(\"\"x\"\")\""));                                          // a cell that starts like a formula is made text
+
+        var one = await Get("/api/dns-filter/blocks/export?mac=aa-00-00-00-00-01");                                         // any way of writing a MAC
+        Assert.Equal(3, one.Lines.Length);
+        Assert.All(one.Lines.Skip(1), l => Assert.Contains(",AA:00:00:00:00:01,192.168.2.50,one.example.com,", l));
+        Assert.True(string.CompareOrdinal(one.Lines[1][..24], one.Lines[2][..24]) >= 0, "newest first");
+        Assert.Contains("aa0000000001", one.Res.Content.Headers.ContentDisposition!.FileName!, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(2, (await Get("/api/dns-filter/blocks/export?ip=192.168.2.51")).Lines.Length);                          // by address, as the list finds it
+        Assert.Single((await Get("/api/dns-filter/blocks/export?mac=AA:00:00:00:00:99")).Lines);                              // nobody: the header alone, still a file
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.GetAsync("/api/dns-filter/blocks/export?mac=nonsense")).StatusCode);
+
+        // The card's rows say how many names each device's lookups are.
+        var card = await c.GetFromJsonAsync<JsonElement>("/api/dns-filter");
+        var row = card.GetProperty("last").GetProperty("clients").EnumerateArray().First(x => x.GetProperty("mac").GetString() == "AA:00:00:00:00:01");
+        Assert.Equal(1, row.GetProperty("domains").GetInt32());
+        Assert.False(row.GetProperty("domainsPartial").GetBoolean());
+    }
+
+    [Fact]
+    public void Names_are_told_apart_without_case_or_a_trailing_dot_and_a_type_does_not_make_another()
+    {
+        var at = DateTimeOffset.UtcNow;
+        BlockedEvent E(string d, string t) => new(at, d, t, "", 0);
+        Assert.Equal(2, DnsClientLog.DistinctDomains(new[] { E("a.example.com", "A"), E("A.Example.com.", "AAAA"), E(" a.example.com ", "HTTPS"), E("b.example.com", "A") }));
+        Assert.Equal(0, DnsClientLog.DistinctDomains(Array.Empty<BlockedEvent>()));
+    }
+
+    [Fact]
     public async Task The_lists_of_lookups_are_never_saved_with_the_snapshot()
     {
         using var app = new BamfApp();
@@ -406,9 +461,9 @@ public class DnsClientLogTests : IDisposable
         }
     }
 
-    private static string Row(DateTimeOffset at, string domain, string type = "A", string device = "GW1", string name = "firewalla") =>
+    private static string Row(DateTimeOffset at, string domain, string type = "A", string device = "GW1", string name = "firewalla", string reason = "Denylist") =>
         "{\"timestamp\":\"" + at.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture) + "\",\"domain\":\"" + domain + "\",\"type\":\"" + type + "\",\"status\":\"blocked\","
-        + "\"reasons\":[{\"id\":\"denylist\",\"name\":\"Denylist\"}],\"device\":{\"id\":\"" + device + "\",\"name\":\"" + name + "\"}}";
+        + "\"reasons\":[{\"id\":\"denylist\",\"name\":\"" + reason.Replace("\"", "\\\"") + "\"}],\"device\":{\"id\":\"" + device + "\",\"name\":\"" + name + "\"}}";
 
     private static string Page(string[] rows, string? cursor) => "{\"data\":[" + string.Join(",", rows) + "],\"meta\":{\"pagination\":{\"cursor\":" + (cursor is null ? "null" : "\"" + cursor + "\"") + "}}}";
 

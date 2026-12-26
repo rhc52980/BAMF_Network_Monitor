@@ -528,5 +528,10 @@ public sealed class DnsClientLog
         return why;
     }
 
+    /// <summary>How a name is told from another when counting distinct ones: without case or a trailing dot, and with A and AAAA lookups of it as one.</summary>
+    public static string DomainKey(string domain) => domain.Trim().TrimEnd('.').ToLowerInvariant();
+
+    public static int DistinctDomains(IEnumerable<BlockedEvent> events) => events.Select(e => DomainKey(e.Domain)).Distinct().Count();
+
     public static string Iso(DateTimeOffset t) => t.UtcDateTime.ToString("o", CultureInfo.InvariantCulture);
 }
