@@ -732,7 +732,25 @@
   .same-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0 2px; }
   .bypass-row small { color: var(--text-dim); }
   /* The devices found through the router's own DNS log sit under the router's row, so they are set in a step. */
-  .dnslog-row { padding-left: 12px; }
+  .dnslog-row { padding-left: 12px; align-items: center; }
+  /* The blocked count on such a row opens what it is made of. */
+  .blk-btn { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 0 8px; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--text); font: inherit; cursor: pointer; }
+  .blk-btn:hover { background: var(--panel-2); border-color: var(--line); }
+  .blk-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+  .blk-btn i { font-style: normal; color: var(--text-dim); font-size: 11px; }
+  .blk-list { margin: 0 0 8px 12px; }
+  .blk-note { font-size: 12px; color: var(--text-dim); margin: 4px 0; }
+  .blk-scroll { max-height: 320px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+  .blk-scroll:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+  /* Two lines to a lookup, the name first, so it reads the same in a narrow card as in a wide one. */
+  .blk-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; padding: 6px 8px; font-size: 12.5px; }
+  .blk-row + .blk-row { border-top: 1px solid var(--line); }
+  .blk-dom { order: 0; flex: 1 1 100%; min-width: 0; overflow-wrap: anywhere; }
+  .blk-when, .blk-type, .blk-why { order: 1; color: var(--text-dim); font-size: 12px; }
+  .blk-when { white-space: nowrap; }
+  .blk-type::before { content: "type "; }
+  .blk-why { overflow-wrap: anywhere; min-width: 0; }
+  .blk-hist { margin: 4px 0 8px; }
   .health-vol { margin-top: 6px; }
   .health-bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
   .health-bar i { display: block; height: 100%; background: var(--led-on); }

@@ -1207,6 +1207,7 @@ function render() {
       }
       inner += buildFirewallDays(fwDaysCache[h.id]);
       inner += buildCountryDays(fwCountryDaysCache[h.id]);
+      if (typeof dnsBlocksHistoryHtml === "function") inner += dnsBlocksHistoryHtml(dnsBlocksCache[h.id]);
       if (h.dns && h.dns.length) inner += `<div class="lat-sum">DNS: asks <b>${esc(h.dns[0])}</b>${h.dns.length > 1 ? " (also " + esc(h.dns.slice(1).join(", ")) + ")" : ""}</div>`;
       if (sessions.length === 0) {
         inner += `<div class="history-empty">No history recorded yet. Sessions appear as this host comes and goes.</div>`;

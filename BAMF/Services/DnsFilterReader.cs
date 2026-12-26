@@ -33,6 +33,9 @@ public sealed class DnsFilterReader : BackgroundService
     // for it. Before: older than the log's first line. Capped: there were more blocked lookups than BAMF reads in a round.
     public sealed record ClientLogInfo(string Gateway, long Attributed, long Several, long NotFound, long Before, bool Capped, string? Since, string? Error, bool Gaps = false, string? ArchiveError = null);
 
+    /// <summary>What each device the router's log gave a block to had blocked, as of one read. Kept in memory only: it is made again from the filter's own log at each read.</summary>
+    public sealed record BlockedSet(DateTime At, List<ClientCount> Clients);
+
     public static readonly TimeSpan Every = TimeSpan.FromMinutes(5);
     public const int MostClients = 30;
     public const int MostDomains = 10;
@@ -46,6 +49,13 @@ public sealed class DnsFilterReader : BackgroundService
     private readonly IHttpClientFactory _http;
     private readonly ILogger<DnsFilterReader> _log;
     private readonly SemaphoreSlim _busy = new(1, 1);
+    private volatile BlockedSet? _blocks;
+
+    /// <summary>The blocked lookups of each device found through the router's log, from the last read. Null when that is off, or nothing was read.</summary>
+    public BlockedSet? Blocks => _clientLog.On && Enabled && Provider == "nextdns" ? _blocks : null;
+
+    /// <summary>Forgets them: the router's log was switched off, or what it was reading from was changed.</summary>
+    public void ClearBlocks() => _blocks = null;
 
     /// <summary>Sends a request and returns the status and body. Swapped out by tests.</summary>
     internal Func<HttpRequestMessage, CancellationToken, Task<(int Status, string Body)>>? Send { get; set; }
@@ -298,7 +308,8 @@ public sealed class DnsFilterReader : BackgroundService
     /// </summary>
     private async Task<Snapshot> AttributeBlocks(Snapshot snap, string profile, string gateway, string? gatewayName, CancellationToken ct)
     {
-        ClientLogInfo Note(string why) => new(gateway, 0, 0, 0, 0, false, null, why);
+        // A reason it can't be used: what was kept belonged to a read that could, so it goes. (A blip while paging leaves it: the card keeps its last answer too.)
+        ClientLogInfo Note(string why) { _blocks = null; return new(gateway, 0, 0, 0, 0, false, null, why); }
         if (gateway == "") return snap with { Log = Note("Choose which NextDNS device is your router.") };
         var why = _clientLog.Refresh();
         if (why is not null) return snap with { Log = Note(why) };
@@ -321,7 +332,8 @@ public sealed class DnsFilterReader : BackgroundService
                 if (!DateTimeOffset.TryParse(Str(e, "timestamp"), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var at)) continue;
                 var domain = ZeekDns.NormalizeDomain(Str(e, "domain"));
                 if (domain == "") continue;
-                rows.Add(new BlockedRow(at, domain, Str(e, "type").ToUpperInvariant()));
+                var (reason, more) = FirstReason(e);
+                rows.Add(new BlockedRow(at, domain, Str(e, "type").ToUpperInvariant(), reason, more));
             }
             cursor = doc.RootElement.TryGetProperty("meta", out var meta) && meta.TryGetProperty("pagination", out var pg) && pg.TryGetProperty("cursor", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() : null;
             if (string.IsNullOrEmpty(cursor)) break;
@@ -329,6 +341,7 @@ public sealed class DnsFilterReader : BackgroundService
         }
 
         var result = _clientLog.Index.Attribute(rows);
+        _blocks = new BlockedSet(DateTime.UtcNow, result.Clients);
         var clients = snap.Clients.ToList();
         var gw = clients.FindIndex(c => !c.ViaLog && c.Name == gatewayName);
         // What was given away comes off the gateway's row; the rest (and anything past the page limit) stays there.
@@ -342,6 +355,14 @@ public sealed class DnsFilterReader : BackgroundService
                 // The router replaces its log and no folder of older files is set, so what was asked in between is missing.
                 _clientLog.ArchivePath == "" && _clientLog.Rotations > 0, _clientLog.ArchiveError),
         };
+    }
+
+    /// <summary>What blocked a lookup: the first of the lists or settings NextDNS names for it, and how many more it names.</summary>
+    internal static (string Reason, int More) FirstReason(JsonElement row)
+    {
+        if (!row.TryGetProperty("reasons", out var rs) || rs.ValueKind != JsonValueKind.Array || rs.GetArrayLength() == 0) return ("", 0);
+        var first = Str(rs[0], "name") is { Length: > 0 } n ? n : Str(rs[0], "id");
+        return (first.Length > 120 ? first[..120] : first, rs.GetArrayLength() - 1);
     }
 
     private async Task<JsonDocument> Get(HttpRequestMessage req, string what, CancellationToken ct)
@@ -374,6 +395,7 @@ public sealed class DnsFilterReader : BackgroundService
                 // What it read last time stays, so a blip doesn't blank the card.
                 snap = (Last ?? new Snapshot("", Provider, 0, 0, 0, new(), null)) with { Error = why, At = DateTime.UtcNow.ToString("o"), Provider = Provider };
             }
+            if (snap.Log is null) _blocks = null;       // no router log in this read: whatever was kept belonged to an earlier one
             _store.SetSetting("dnsFilterSnapshot", JsonSerializer.Serialize(snap));
             return snap;
         }

@@ -38,9 +38,26 @@ internal static class DnsFilterEndpoints
     {
         app.MapGet("/api/dns-filter", (DnsFilterReader r, DnsClientLog clog, HostStore store) => Results.Json(Json(r, clog, store)));
 
+        // What one device had blocked, from the router's log: the blocked count on its row, made of the lookups themselves. By MAC address, else by IP address,
+        // as the card finds it. Only lookups that exactly one device asked for are in it, so the device is never given another's.
+        app.MapGet("/api/dns-filter/blocks", (string? mac, string? ip, DnsFilterReader r, DnsClientLog clog) =>
+        {
+            var m = ZeekDns.NormalizeMac(mac ?? "");
+            var a = (ip ?? "").Trim();
+            if ((m == "" && a == "") || a.Length > 64) return Results.BadRequest(new { error = "Give the device's MAC address or IP address." });
+            var set = r.Blocks;
+            if (set is null) return Results.Json(new { on = false, asOf = (string?)null, blocked = 0L, events = Array.Empty<object>() });
+            var c = (m != "" ? set.Clients.FirstOrDefault(x => x.Mac == m) : null) ?? (a != "" ? set.Clients.FirstOrDefault(x => x.Ip == a) : null);
+            var events = (c?.Events ?? new()).Select(e => new { at = DnsClientLog.Iso(e.At), domain = e.Domain, type = e.Type, reason = e.Reason, more = e.MoreReasons }).ToList();
+            return Results.Json(new { on = true, asOf = set.At.ToString("o"), blocked = c?.Blocked ?? 0L, events });
+        });
+
         // Any of them can be left out. The password is only ever sent in; "" forgets it. Switching on reads at once, so there is an answer to show.
         app.MapPost("/api/settings/dns-filter", async (DnsFilterRequest body, HostStore store, DnsFilterReader r, DnsClientLog clog, CancellationToken ct) =>
         {
+            // What was found for the device lists belongs to what was set before; the next read makes it again.
+            if (body.Provider is not null || body.Url is not null || body.Profile is not null || body.ClientLogPath is not null || body.ClientLogGateway is not null || body.ClientLogOn == false || body.Enabled == false)
+                r.ClearBlocks();
             if (body.Provider is { } p)
             {
                 if (p is not ("pihole" or "adguard" or "nextdns")) return Results.BadRequest(new { error = "Pi-hole, AdGuard Home or NextDNS." });

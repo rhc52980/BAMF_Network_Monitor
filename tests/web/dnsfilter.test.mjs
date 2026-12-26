@@ -17,10 +17,10 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;"
 const cardCode = activity.slice(activity.indexOf("function renderDnsFilterCard"), activity.indexOf("// ---- Devices that skip your DNS"));
 const formCode = settings.slice(settings.indexOf("function dnsFilterName"), settings.indexOf("async function postDnsFilter"));
 
-function page(d, kind) {
+function page(d, kind, extra = {}) {
   const els = new Proxy({}, { get(t, id) { return t[id] ??= { id, value: "", hidden: false, textContent: "", innerHTML: "", placeholder: "", attrs: {}, title: "", checked: false,
     setAttribute(k, v) { this.attrs[k] = String(v); }, querySelectorAll: () => [] }; } });
-  const ctx = vm.createContext({ $: id => els[id], esc, fmtAgo: () => "just now", setToggleState() {}, jumpToHost() {}, document: { activeElement: null }, dnsFilterCache: d });
+  const ctx = vm.createContext({ $: id => els[id], esc, fmtAgo: () => "just now", setToggleState() {}, jumpToHost() {}, document: { activeElement: null }, dnsFilterCache: d, URLSearchParams, ...extra });
   vm.runInContext(cardCode + formCode, ctx);
   if (kind) els.setDnsFilterKind.value = kind;
   return { els, ctx };
@@ -144,8 +144,8 @@ test("the devices behind the router are listed apart from the ones NextDNS names
   assert.match(main, /android<\/span>/);
   assert.doesNotMatch(main, /kitchen-tablet/, "a device from the log is not mixed in with the ones NextDNS names");
   assert.match(body, /Behind firewalla, by your router's DNS log \(4 of 10 blocked lookups matched to the device that asked\):/);
-  assert.match(body, /data-host="7"[^>]*><span>kitchen-tablet<small> AA:00:00:00:00:01<\/small><\/span><span>3 blocked<\/span>/);
-  assert.match(body, /<span>AA:00:00:00:00:02<small> 192\.168\.2\.51<\/small><\/span><span>1 blocked<\/span>/);    // a device BAMF has not met is its MAC, with its address beside it, not its MAC twice
+  assert.match(body, /data-host="7"[^>]*><span>kitchen-tablet<small> AA:00:00:00:00:01<\/small><\/span><button [^>]*data-mac="AA:00:00:00:00:01" data-ip="192\.168\.2\.50" aria-expanded="false"[^>]*>3 blocked/);
+  assert.match(body, /<span>AA:00:00:00:00:02<small> 192\.168\.2\.51<\/small><\/span><button [^>]*>1 blocked/);    // a device BAMF has not met is its MAC, with its address beside it, not its MAC twice
   assert.match(body, /The rest stay with firewalla: 1 was asked for by more than one device at that moment, so which one is not known; 2 aren't in the log; 3 are older than the log, which begins just now\./);
   const one = structuredClone(behindRouter); Object.assign(one.last.log, { several: 2, notFound: 1, before: 1 });
   const q = page(one);
@@ -306,4 +306,77 @@ test("the card says when the router replaced its log and there is no folder of o
 test("saving sends the folder of older files with the path and the router's name, and an empty box forgets it", () => {
   const handler = settings.slice(settings.indexOf('$("setClientLogSave").onclick'), settings.indexOf('$("setDnsFilterSave").onclick'));
   assert.match(handler, /clientLogArchive: \$\("setClientLogArchive"\)\.value\.trim\(\)/);
+});
+
+// ---- a device's blocked lookups, one by one ----
+
+const blocks = (over = {}) => ({
+  on: true, asOf: "2026-12-23T10:00:00Z", blocked: 2, ...over,
+  events: over.events ?? [
+    { at: "2026-12-23T09:58:05Z", domain: "telemetry.example.com", type: "A", reason: "Steven Black's List", more: 2 },
+    { at: "2026-12-23T09:40:00Z", domain: "<img src=x onerror=alert(1)>.example.com", type: "AAAA", reason: "", more: 0 },
+  ],
+});
+
+test("a device's blocked lookups are listed with when, the name, its type and what blocked it, and nothing a lookup says is run", () => {
+  const p = page(behindRouter);
+  const html = draw(p, `dnsBlocksListHtml(${JSON.stringify(blocks())})`);
+  assert.match(html, /telemetry\.example\.com/);
+  assert.match(html, /<span class="blk-type">AAAA<\/span>/);
+  assert.match(html, /Steven Black&#39;s List <small>\+2 more<\/small>/);
+  assert.match(html, /<small>no reason given<\/small>/);
+  assert.match(html, /Only lookups that exactly one device asked for are listed\./);
+  assert.doesNotMatch(html, /<img/, "a name in a lookup is text, never markup");
+  assert.match(html, /&lt;img src=x/);
+  assert.doesNotMatch(html, /The newest/, "the whole of it is shown, so it says nothing about a cut");
+  assert.match(html, /role="region" aria-label="Blocked lookups, newest first" tabindex="0"|tabindex="0" role="region" aria-label="Blocked lookups, newest first"/);
+});
+
+test("a list cut at the newest lookups says how many there are, and an empty or switched-off one says why", () => {
+  const p = page(behindRouter);
+  assert.match(draw(p, `dnsBlocksListHtml(${JSON.stringify(blocks({ blocked: 1200 }))})`), /The newest 2 of 1,200\. /);
+  assert.match(draw(p, `dnsBlocksListHtml(${JSON.stringify(blocks({ events: [], blocked: 0 }))})`), /Nothing to list yet\./);
+  assert.match(draw(p, `dnsBlocksListHtml(${JSON.stringify(blocks({ on: false, events: [] }))})`), /router's DNS log is off/);
+});
+
+test("the blocked count opens the list under its row, shows loading, and a second press closes it", async () => {
+  const asked = [];
+  const p = page(behindRouter, undefined, { fetch: url => { asked.push(url); return Promise.resolve({ ok: true, json: async () => blocks() }); } });
+  draw(p, "renderDnsFilterCard()");
+  draw(p, `toggleDnsBlocks("AA:00:00:00:00:01", "192.168.2.50")`);
+  assert.match(p.els.dnsFilterBody.innerHTML, /Loading what kitchen-tablet had blocked/);
+  assert.match(p.els.dnsFilterBody.innerHTML, /aria-expanded="true"/);
+  await new Promise(r => setTimeout(r, 0));
+  const body = p.els.dnsFilterBody.innerHTML;
+  assert.deepEqual(asked, ["/api/dns-filter/blocks?mac=AA%3A00%3A00%3A00%3A00%3A01&ip=192.168.2.50"]);
+  assert.match(body, /telemetry\.example\.com/);
+  assert.ok(body.indexOf("kitchen-tablet") < body.indexOf("telemetry.example.com") && body.indexOf("telemetry.example.com") < body.indexOf("AA:00:00:00:00:02"), "the list sits under its own device's row");
+  draw(p, `toggleDnsBlocks("AA:00:00:00:00:01", "192.168.2.50")`);
+  assert.doesNotMatch(p.els.dnsFilterBody.innerHTML, /telemetry\.example\.com/);
+  assert.match(p.els.dnsFilterBody.innerHTML, /aria-expanded="false"/);
+});
+
+test("when the list can't be loaded the card says so and offers another try", async () => {
+  const p = page(behindRouter, undefined, { fetch: () => Promise.reject(new Error("offline")) });
+  draw(p, "renderDnsFilterCard()");
+  draw(p, `toggleDnsBlocks("AA:00:00:00:00:02", "192.168.2.51")`);
+  await new Promise(r => setTimeout(r, 0));
+  assert.match(p.els.dnsFilterBody.innerHTML, /role="alert">Couldn't load that: BAMF didn't answer\. <button[^>]*data-blocks-retry[^>]*data-mac="AA:00:00:00:00:02"/);
+});
+
+test("a device's History has the section only when the log is on and it has had blocks", () => {
+  const p = page(behindRouter);
+  assert.equal(draw(p, "dnsBlocksHistoryHtml(null)"), "");
+  assert.equal(draw(p, `dnsBlocksHistoryHtml(${JSON.stringify(blocks({ on: false, events: [] }))})`), "");
+  assert.equal(draw(p, `dnsBlocksHistoryHtml(${JSON.stringify(blocks({ events: [], blocked: 0 }))})`), "");
+  const html = draw(p, `dnsBlocksHistoryHtml(${JSON.stringify(blocks())})`);
+  assert.match(html, /Blocked by your DNS filter<span class="pz-note">2 in the last day<\/span>/);
+  assert.match(html, /telemetry\.example\.com/);
+});
+
+test("the History and the card both ask for the list with the device's MAC and address, and only when the router's log is on", () => {
+  const dialogs = readFileSync("BAMF/wwwroot/js/dialogs.js", "utf8");
+  assert.match(dialogs, /dnsFilterCache\.clientLog && dnsFilterCache\.clientLog\.on[\s\S]*?dnsBlocksUrl\(host\.mac, host\.ip\)/);
+  const devices = readFileSync("BAMF/wwwroot/js/devices.js", "utf8");
+  assert.match(devices, /dnsBlocksHistoryHtml\(dnsBlocksCache\[h\.id\]\)/);
 });

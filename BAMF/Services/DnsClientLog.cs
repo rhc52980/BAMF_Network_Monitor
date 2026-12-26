@@ -12,10 +12,19 @@ public sealed record DnsQuestion(DateTimeOffset At, string Domain, string Type, 
     public string Client => Mac != "" ? Mac : Ip;
 }
 
-/// <summary>A lookup the filter blocked, as its own log has it. Type is empty when the filter didn't say.</summary>
-public sealed record BlockedRow(DateTimeOffset At, string Domain, string Type);
+/// <summary>A lookup the filter blocked, as its own log has it. Type is empty when the filter didn't say. Reason is the first blocklist (or setting) that blocked it, MoreReasons how many others did too.</summary>
+public sealed record BlockedRow(DateTimeOffset At, string Domain, string Type, string Reason = "", int MoreReasons = 0);
 
-public sealed record ClientCount(string Mac, string Ip, long Blocked);
+/// <summary>One blocked lookup that a single device asked for: what a device's blocked count is made of.</summary>
+public sealed record BlockedEvent(DateTimeOffset At, string Domain, string Type, string Reason, int MoreReasons);
+
+/// <summary>What the device asked for that was blocked is kept for the newest <see cref="Attribution.MostEventsPerDevice"/> only; Blocked is the whole count.</summary>
+public sealed record ClientCount(string Mac, string Ip, long Blocked, List<BlockedEvent>? Events = null);
+
+public static class Attribution
+{
+    public const int MostEventsPerDevice = 500;
+}
 
 /// <summary>Where a day's blocked lookups went: to the devices that asked, to "more than one device could have", to "not in the log", or to "older than the log".</summary>
 public sealed record AttributionResult(List<ClientCount> Clients, long Several, long NotFound, long Before)
@@ -157,7 +166,7 @@ public sealed class DnsClientIndex
     public AttributionResult Attribute(IEnumerable<BlockedRow> rows)
     {
         var oldest = Oldest;
-        var by = new Dictionary<string, (string Mac, string Ip, long N)>();
+        var by = new Dictionary<string, (string Mac, string Ip, long N, List<BlockedEvent> Events)>();
         long several = 0, notFound = 0, before = 0;
         foreach (var row in rows)
         {
@@ -167,13 +176,16 @@ public sealed class DnsClientIndex
             {
                 case Found.One:
                     by.TryGetValue(who!.Client, out var had);
-                    by[who.Client] = (who.Mac, who.Ip != "" ? who.Ip : had.Ip, had.N + 1);
+                    var events = had.Events ?? new List<BlockedEvent>();
+                    events.Add(new BlockedEvent(row.At, row.Domain, row.Type, row.Reason, row.MoreReasons));
+                    by[who.Client] = (who.Mac, who.Ip != "" ? who.Ip : had.Ip, had.N + 1, events);
                     break;
                 case Found.Several: several++; break;
                 default: notFound++; break;
             }
         }
-        var clients = by.Values.OrderByDescending(v => v.N).ThenBy(v => v.Mac != "" ? v.Mac : v.Ip, StringComparer.Ordinal).Select(v => new ClientCount(v.Mac, v.Ip, v.N)).ToList();
+        var clients = by.Values.OrderByDescending(v => v.N).ThenBy(v => v.Mac != "" ? v.Mac : v.Ip, StringComparer.Ordinal).Select(v => new ClientCount(v.Mac, v.Ip, v.N,
+            v.Events.OrderByDescending(e => e.At).ThenBy(e => e.Domain, StringComparer.Ordinal).Take(Attribution.MostEventsPerDevice).ToList())).ToList();
         return new AttributionResult(clients, several, notFound, before);
     }
 }
