@@ -420,7 +420,7 @@ Everything BAMF initiates on its own, and how it's protected:
 | Cloudflare's speed test (`speed.cloudflare.com`) | **HTTPS** | Only when you press Run now, or on the schedule you choose: daily or every six hours. About 125 MB of test data each time. Cloudflare sees your public address, as any website does, and says it back in its answer, which BAMF shows as your public address |
 | Cloudflare, for your public address (`speed.cloudflare.com`) | **HTTPS** | Only when you press **Look it up** (or **Check now**) on the Network services card. One request for a file of no bytes. Cloudflare sees your public address, as any website does, and says it back |
 | A monitoring service you name (Healthchecks.io, Uptime Kuma, anything that takes a visit) | **whatever scheme your address uses** | Every few minutes, only if you switch on the heartbeat. A plain request to the address you gave, with nothing about your network in it |
-| Cloudflare, for a change of public address (`speed.cloudflare.com`) | **HTTPS** | Every 15 minutes, only if you switch on **Alert when your public IP address changes**. One request for a file of no bytes. Cloudflare sees your public address, as any website does |
+| Cloudflare, for a change of public address (`speed.cloudflare.com`) | **HTTPS** | Every 15 minutes by default (you can choose 30 minutes, 1 hour, 6, 12 or 24 hours), only if you switch on **Alert when your public IP address changes**. One request for a file of no bytes. Cloudflare sees your public address, as any website does |
 | Your DNS server, asked about `dns.google`, `one.one.one.one` and `dns.quad9.net` and one name that doesn't exist | **plain DNS (UDP 53)**, to the server this machine is set to use, which is usually your router and passes it on | Every hour, only if you switch on the DNS watch. Nothing about your network is in the question |
 | Your DNS server, asked for `dns.google` | **plain DNS (UDP 53)** | Once a reading, with the internet watch on and **Internet quality alerts** on, to time a lookup |
 | Firewalla MSP (`<your domain>.firewalla.net`, or `firewalla.net`) | **HTTPS**, and only Firewalla's own addresses | Every one, five or fifteen minutes (your choice), only if you add a Firewalla under **Firewalls** and switch it on. A read-only request for its device list and, with security alarms on, its alarms of the last day, with your token in a header. Firewalla sees BAMF's public address and the token you gave it |
@@ -2341,7 +2341,7 @@ scan, or delete a thing.
 | GET | `/api/greynoise` | The GreyNoise check: `enabled`, and the last `result` (`ip`, `noise`, `riot`, `classification`, `lastSeen`, `message`, `error`, `checkedAt`) |
 | POST | `/api/settings/greynoise` | Body `{"enabled": true}` — turn the daily GreyNoise check on (it checks straight away) or off. Off by default |
 | GET | `/api/dns` | The DNS watch: `enabled`, the `canaries` (names and their fixed addresses), and the last `result`: `{"checkedAt", "servers", "server", "wrongAnswers": [{"name", "got", "expected"}], "inventsAnswers", "invented", "newServers", "error"}` |
-| POST | `/api/settings/address-watch` | Body `{"enabled": true}` — alert when the public IP address changes: checks every 15 minutes, once now when switched on, which also takes today's address as the starting point. Returns `{"enabled", "externalIp", "error"}`. Off by default |
+| POST | `/api/settings/address-watch` | Body `{"enabled": true}` and/or `{"minutes": 1440}` — alert when the public IP address changes: checks every 15 minutes unless `minutes` is 30, 60, 360, 720 or 1440 (anything else is a 400), once now when switched on, which also takes today's address as the starting point. What is left out is left as it was. Returns `{"enabled", "minutes", "externalIp", "error"}`. Off by default |
 | POST | `/api/settings/sign-in-alert` | Body `{"enabled": true}` — a security alert when BAMF is signed into from an address that never has been. Off by default |
 | POST | `/api/settings/dns-watch` | Body `{"enabled": true}` — turn the hourly DNS watch on (it checks straight away) or off. Off by default |
 | POST | `/api/dns/check` | Ask the questions now; 409 while the watch is off |
@@ -2403,6 +2403,8 @@ scan, or delete a thing.
 | POST | `/api/map/positions` | Body `{"subnet": "192.168.1.0/24", "positions": {"s:1": [120, 140], "h:7": null}}` — save where nodes sit on the topology Map for one network. Keys are `h:<host id>`, `s:<switch id>`, `gw`, `self`, `net` and `box`. A null position forgets that node, so it goes back to the automatic layout. `GET /api/hosts` returns them all as `mapPositions` |
 | DELETE | `/api/map/positions?subnet=…` | Arrange → "Reset to automatic": forget every saved position on one network |
 | GET | `/api/connections` | BAMF's own connections: `{"items": [{id, group, name, state, detail, at, section}]}`, where `state` is `ok`, `warn`, `error`, `waiting` or `off`. Status only; no addresses or keys |
+| GET | `/api/externalip/history` | Every public address BAMF has seen, newest first: `{"trackedSince", "now", "changes": {"d30", "d90", "d180", "d365"}, "rows": [{"ip", "firstSeen", "lastSeen", "observedHours", "inUseHours", "current"}]}`. Observed is first to last seen; in use runs to the next address (or now, for the current one). The first address learned is not a change. Kept for good |
+| GET | `/api/externalip/history/export` | The same as a CSV (UTF-8, oldest first, with both durations in hours) |
 | POST | `/api/externalip/lookup` | Finds the public address now, with one request to Cloudflare for a file of no bytes. Answers `{externalIp, changed}`, or 502 with `{error}` if Cloudflare can't be reached or doesn't say. Two calls within five seconds share one answer |
 | GET | `/api/settings/tidy` | The tidy-up: `{"enabled", "days", "would", "wouldNames", "last": {"at", "count", "names"}}` — `would` is how many devices would be forgotten now |
 | POST | `/api/settings/tidy` | Body `{"enabled": true, "days": 60}` — switch the daily tidy-up on or off and set the days (14 to 730) |
@@ -4050,7 +4052,13 @@ What you get for it:
   provider moving you, and it breaks anything that reaches this network by its
   address, such as a port forward, a VPN back home or a dynamic DNS name. A
   change the speed test or the GreyNoise check notices is announced too, and
-  switching the watch on takes today's address as the starting point.
+  switching the watch on takes today's address as the starting point. **How
+  often** it asks is a choice beside the switch: every 15 minutes (the default),
+  30 minutes, 1 hour, 6, 12 or 24 hours. A change takes effect within a minute, and
+  **Check now** on the Network services card always asks at once. A day is plenty for
+  keeping a record of how often the provider moves you, and cuts the requests from
+  35,040 a year to 365. (**Dynamic DNS update** keeps its own 15 minutes, because it
+  has to catch a change quickly.)
 
 - **Dynamic DNS update**, under **Settings → Internet**, goes with it. If a name
   at DuckDNS, No-IP, Dynu or Cloudflare points at this network, give it the update
@@ -4165,6 +4173,18 @@ the network: it draws together what BAMF already knows.
   it came from, so it works without running a speed test. Nothing asks on a
   timer. A Copy button puts the address on the clipboard. If this machine
   reaches the internet over a VPN, it's the VPN's address that's shown.
+  **Click the address** for every address this network has had: when each was first
+  and last seen, how long it was **observed** (first to last time BAMF saw it) and how
+  long it was **in use** (until the next address turned up, so it can be longer: it
+  counts the time between looks; for the current one it is so far), and how many
+  times it changed in the last 30, 90, 180 and 365 days. The first address BAMF learns
+  is not counted as a change. **Download CSV** gives the same list for a spreadsheet.
+  Every address is kept for good, independently of the normal history retention, in a
+  small table (a change happens a few times a year at most). It grows whenever
+  anything learns the address (the speed test, the daily GreyNoise check, a lookup,
+  the address watch), so for a daily record switch the watch on at 24 hours. A server
+  that knew its address before this existed starts the history from that address:
+  older changes were never kept and can't be recovered.
 - **Gateway**: each network's gateway, with the device's name and how fast it
   answers.
 - **DHCP** and **DNS**: the servers the traffic monitor has heard, with how many

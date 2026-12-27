@@ -270,14 +270,33 @@ $("setLatency").onclick = async () => {
 };
 
 // A watched device slow to answer: the switch and the ms it has to reach.
+const ADDRESS_WATCH_CHOICES = [[15, "15 minutes"], [30, "30 minutes"], [60, "1 hour"], [360, "6 hours"], [720, "12 hours"], [1440, "24 hours"]];
 function renderAddressWatch() {
   const t = $("setAddressWatch");
   if (!t) return;
+  const every = $("setAddressWatchEvery");
+  if (every) {
+    if (!every.options.length) for (const [m, label] of ADDRESS_WATCH_CHOICES) { const o = document.createElement("option"); o.value = m; o.textContent = label; every.appendChild(o); }
+    every.value = String(addressWatchMinutes);
+  }
   setToggleState(t, addressWatch);
   t.title = addressWatch ? "A changed public address is reported - click to stop" : "Click to be told when your public IP address changes";
   const x = wanCache && wanCache.externalIp;
   $("setAddressWatchStatus").textContent = !addressWatch ? "Off." : x ? `Now ${x.ip}${x.previous ? `; changed ${fmtAgo(x.changedAt)}, from ${x.previous}` : `, the same since ${fmtAgo(x.since)}`}.` : "On; the address isn't known yet.";
 }
+// How often it asks: saved as soon as it is chosen, used within a minute. The Check now button on the Network services card is always there.
+$("setAddressWatchEvery").onchange = async () => {
+  const minutes = Number($("setAddressWatchEvery").value);
+  try {
+    const r = await fetch("/api/settings/address-watch", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ minutes }) });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const d = await r.json();
+    addressWatchMinutes = d.minutes;
+    renderAddressWatch();
+    const label = (ADDRESS_WATCH_CHOICES.find(c => c[0] === addressWatchMinutes) || [0, addressWatchMinutes + " minutes"])[1];
+    toast(addressWatch ? `The address watch will ask every ${label}` : `Saved: every ${label}, once the watch is on`);
+  } catch (e) { console.error(e); toast("Couldn't save that - see the server log"); renderAddressWatch(); }
+};
 $("setAddressWatch").onclick = async () => {
   const next = !addressWatch;
   $("setAddressWatchStatus").textContent = next ? "Checking\u2026" : "";
@@ -286,6 +305,7 @@ $("setAddressWatch").onclick = async () => {
     if (!r.ok) throw new Error("HTTP " + r.status);
     const d = await r.json();
     addressWatch = d.enabled;
+    if (typeof d.minutes === "number") addressWatchMinutes = d.minutes;
     if (wanCache && d.externalIp) wanCache.externalIp = d.externalIp;
     renderAddressWatch();
     toast(addressWatch ? (d.error ? "The address watch is on, but the first look failed: " + d.error : "The address watch is on") : "The address watch is off");
@@ -1781,6 +1801,7 @@ async function loadSettings() {
   renderTakeoverToggle();
   renderLatencyAlert();
   if (typeof e.addressWatch === "boolean") addressWatch = e.addressWatch;
+  if (typeof e.addressWatchMinutes === "number") addressWatchMinutes = e.addressWatchMinutes;
   if (typeof e.signInAlert === "boolean") signInAlert = e.signInAlert;
   renderFlowToggles();
   renderLatencyAlert();

@@ -643,10 +643,10 @@
         </label>
         <label class="set-row">
           <span class="set-label">Alert when your public IP address changes
-            <span class="set-hint">Off by default. Every 15 minutes BAMF asks Cloudflare, with one request for a file of no bytes (the one the speed test and the Look it up button use), which address this network appears from, and sends a security alert when it differs from the last one. The modem restarting or your provider moving you is the usual cause, and it breaks anything that reaches this network by its address: a port forward, a VPN, a dynamic DNS name. Cloudflare sees your public address, as any website does. A change the speed test or the GreyNoise check notices is announced too. Switching it on takes today's address as the starting point.</span>
+            <span class="set-hint">Off by default. On the schedule beside the switch (every 15 minutes unless you pick another time, up to once a day) BAMF asks Cloudflare, with one request for a file of no bytes (the one the speed test and the Look it up button use), which address this network appears from, and sends a security alert when it differs from the last one. The modem restarting or your provider moving you is the usual cause, and it breaks anything that reaches this network by its address: a port forward, a VPN, a dynamic DNS name. Cloudflare sees your public address, as any website does. A change the speed test or the GreyNoise check notices is announced too. Switching it on takes today's address as the starting point.</span>
             <span class="set-hint" id="setAddressWatchStatus"></span>
           </span>
-          <span class="set-field"><button type="button" class="arp-toggle" id="setAddressWatch" aria-label="Alert when your public IP address changes" aria-pressed="false"><span class="pill"></span><span class="tstate"></span></button></span>
+          <span class="set-field"><button type="button" class="arp-toggle" id="setAddressWatch" aria-label="Alert when your public IP address changes" aria-pressed="false"><span class="pill"></span><span class="tstate"></span></button><span class="set-unit">every</span><select class="modal-input" id="setAddressWatchEvery" aria-label="How often to ask for the public address"></select></span>
         </label>
         <label class="set-row">
           <span class="set-label">Dynamic DNS update

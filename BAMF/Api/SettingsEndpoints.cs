@@ -265,6 +265,7 @@ internal static class SettingsEndpoints
                     arpWatch = scanner.ArpWatchEnabled,
                     certWatch = store.GetSetting("certWatch") != "false",
                     addressWatch = store.GetSetting("addressWatch") == "true",
+                    addressWatchMinutes = PublicAddressWatch.MinutesFrom(store.GetSetting("addressWatchMinutes")),
                     signInAlert = store.GetSetting("signInAlert") == "true",
                     networkScore = store.GetSetting("networkScore") != "false",
                     networkNamesInAlerts = store.NetworkNamesInAlerts,

@@ -71,17 +71,68 @@ function servicesOnDevices() {
   return [...out.values()].sort((a, b) => b.hosts.size - a.hosts.size || a.label.localeCompare(b.label));
 }
 
+// ---- every address this network has had ----
+// The address on the card opens the history BAMF keeps: each address, when it was first and last seen, how long it was observed and how long it stood
+// until the next one, and how often it changed lately. Kept for good, by the server; this only shows it.
+let ipHist = null;     // null while closed, else { state: "loading" | "error" | "ok", data }
+const IP_HIST_URL = "/api/externalip/history", IP_HIST_EXPORT_URL = "/api/externalip/history/export";
+
+function ipHistoryHtml(d) {
+  if (!d.rows.length) return `<div class="watch-note">No address has been recorded yet. Press Look it up.</div>`;
+  const when = iso => new Date(iso).toLocaleString([], { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const dur = h => fmtDur(h * 36e5);
+  const c = d.changes || {};
+  const counts = [[c.d30, "30 days"], [c.d90, "90 days"], [c.d180, "180 days"], [c.d365, "365 days"]]
+    .map(([n, label]) => `<span class="iph-count"><b>${Number(n || 0).toLocaleString()}</b> ${Number(n) === 1 ? "change" : "changes"} in ${label}</span>`).join("");
+  const since = d.trackedSince ? `BAMF has recorded this since ${esc(when(d.trackedSince))}; changes before then can't be counted.` : "";
+  const rows = d.rows.map(r => `<div class="iph-row"><span class="iph-ip mono">${esc(r.ip)}</span>${r.current ? `<span class="iph-cur">current</span>` : ""}` +
+    `<span class="iph-line">First seen ${esc(when(r.firstSeen))} · last seen ${esc(when(r.lastSeen))}</span>` +
+    `<span class="iph-line"><b>Observed for ${esc(dur(r.observedHours))}</b> · <b>in use for ${esc(dur(r.inUseHours))}${r.current ? " so far" : ""}</b></span></div>`).join("");
+  return `<div class="iph-counts" role="group" aria-label="How often the address changed">${counts}</div>` +
+    `<div class="svc-row" style="margin:4px 0"><a class="blk-csv" href="${IP_HIST_EXPORT_URL}" download title="Every address, for a spreadsheet">Download CSV</a></div>` +
+    `<div class="iph-scroll" tabindex="0" role="region" aria-label="Every public address, newest first">${rows}</div>` +
+    `<div class="watch-note">Observed is from the first time BAMF saw the address to the last. In use is until the next address was seen, so it can be longer: it counts the time between looks. ${since}</div>`;
+}
+
+function ipHistPanelHtml() {
+  if (!ipHist) return "";
+  const inner = ipHist.state === "loading" ? `<div class="watch-note" role="status">Loading the history…</div>`
+    : ipHist.state === "error" ? `<div class="watch-note" role="alert">Couldn't load the history: BAMF didn't answer. <button type="button" class="toggle" id="svcIpHistRetry">Try again</button></div>`
+    : ipHistoryHtml(ipHist.data);
+  return `<div class="iph-panel" id="svcIpHist">${inner}</div>`;
+}
+
+// The card is drawn again each time, so the address button gets the keyboard back if it had it.
+const ipButton = () => typeof document !== "undefined" && document.getElementById ? document.getElementById("svcIp") : null;
+const ipButtonHasFocus = () => typeof document !== "undefined" && !!document.activeElement && document.activeElement.id === "svcIp";
+function redrawServices(keepFocus) { renderServices(); const b = keepFocus ? ipButton() : null; if (b && b.focus) b.focus(); }
+
+async function loadIpHist(quiet) {
+  const keep = ipButtonHasFocus();
+  if (!quiet) { ipHist = { state: "loading" }; redrawServices(keep); }
+  try {
+    const r = await fetch(IP_HIST_URL);
+    if (!r.ok) throw new Error(String(r.status));
+    if (ipHist) ipHist = { state: "ok", data: await r.json() };
+  } catch { if (ipHist && !quiet) ipHist = { state: "error" }; }
+  redrawServices(keep);
+}
+
+function toggleIpHist() {
+  if (ipHist) { const keep = ipButtonHasFocus(); ipHist = null; redrawServices(keep); } else loadIpHist(false);
+}
+
 // The public address: what BAMF last learned, where from and how long it has been that, with a button to
 // ask again now. Learned from the speed test, the daily GreyNoise check, or this button.
 const IP_SOURCES = { speedtest: "the speed test", greynoise: "the GreyNoise check", lookup: "a lookup", watch: "the address watch" };
 function externalIpHtml(x) {
   const ask = label => `<button type="button" class="toggle" id="svcLookup" title="Asks Cloudflare which address this network appears from: one request for a file of no bytes">${label}</button>`;
   if (!x) return `<div class="svc-row">${ask("Look it up")}</div><div class="watch-note" style="margin-top:4px">Not known yet. BAMF learns it from the speed test (Settings → Internet), the daily GreyNoise check (Settings → Security) or the button above, which asks Cloudflare once.</div>`;
-  return `<div class="svc-row"><span class="svc-ip mono" id="svcIp">${esc(x.ip)}</span><button type="button" class="toggle" id="svcCopy" title="Copy this address">Copy</button>${ask("Check now")}` +
+  return `<div class="svc-row"><button type="button" class="svc-ip svc-ip-btn mono" id="svcIp" aria-expanded="${!!ipHist}" title="${ipHist ? "Hide" : "Show"} every address this network has had">${esc(x.ip)}</button><button type="button" class="toggle" id="svcCopy" title="Copy this address">Copy</button>${ask("Check now")}` +
     `<span class="meta">from ${esc(IP_SOURCES[x.source] || x.source)}, ${esc(fmtAgo(x.at))}</span></div>` +
     `<div class="watch-note" style="margin-top:2px">${x.previous
       ? `Changed ${esc(fmtAgo(x.changedAt))}; it was ${esc(x.previous)}.`
-      : `The same address since ${esc(fmtAgo(x.since))}, as far as BAMF has seen.`}</div>`;
+      : `The same address since ${esc(fmtAgo(x.since))}, as far as BAMF has seen.`}</div>` + ipHistPanelHtml();
 }
 
 // The DHCP check: what BAMF's own DISCOVER got back on each network. Read with the Network services card, set in Settings → Scanning.
@@ -298,10 +349,13 @@ function renderServices() {
       else {
         if (wanCache) wanCache.externalIp = d.externalIp; else await loadWan(true);
         toast(d.changed ? `Your address changed: it's now ${esc(d.externalIp.ip)}` : `Your address is ${esc(d.externalIp.ip)}`);
+        if (ipHist) loadIpHist(true);       // an open history shows what it just learned
       }
     } catch { toast("Couldn't reach BAMF."); }
     renderServices();
   };
+  const ipBtn = $("svcIp"); if (ipBtn) ipBtn.onclick = toggleIpHist;
+  const ipRetry = $("svcIpHistRetry"); if (ipRetry) ipRetry.onclick = () => loadIpHist(false);
   const copy = $("svcCopy");
   if (copy) copy.onclick = async () => {
     try { await navigator.clipboard.writeText(x.ip); toast("Copied " + esc(x.ip)); } catch { toast("Couldn't copy: select the address and copy it"); }
