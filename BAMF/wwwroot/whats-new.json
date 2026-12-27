@@ -2,6 +2,14 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.85.0",
+      "date": "2026-12-27",
+      "items": [
+        "Public IP history: the address on the Network services card is now a button. It opens every public address BAMF has seen, with when each was first and last seen, how long it was observed (first to last time seen) and how long it was in use (until the next address turned up), and how many times it changed in the last 30, 90, 180 and 365 days. Download CSV gives the same list. Addresses are kept for good, apart from the normal history retention: a change happens a few times a year, so it takes almost no space. Your current address is where the history starts, so older changes can't be counted.",
+        "Settings > Internet: the address watch can now ask every 15 minutes (as before), 30 minutes, 1 hour, 6, 12 or 24 hours, chosen beside the switch. A day is plenty for keeping a record of how often your provider moves you, and means 365 requests to Cloudflare a year instead of 35,040. It takes effect within a minute, and Check now still asks at once. The dynamic DNS update keeps its own 15 minutes."
+      ]
+    },
+    {
       "version": "2.84.0",
       "date": "2026-12-27",
       "items": [
