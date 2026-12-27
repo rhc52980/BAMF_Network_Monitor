@@ -18,16 +18,32 @@ public sealed record BlockedRow(DateTimeOffset At, string Domain, string Type, s
 /// <summary>One blocked lookup that a single device asked for: what a device's blocked count is made of.</summary>
 public sealed record BlockedEvent(DateTimeOffset At, string Domain, string Type, string Reason, int MoreReasons);
 
+/// <summary>A device that asked for a name around the time of a blocked lookup: one of those it could have been.</summary>
+public sealed record Candidate(string Mac, string Ip);
+
+/// <summary>Why a blocked lookup was not given to one device.</summary>
+public static class Why
+{
+    public const string Several = "several";       // more than one device asked for that name around then
+    public const string NotFound = "notfound";     // the router's log has nothing for it
+    public const string Before = "before";         // older than the log's first line
+}
+
+/// <summary>A blocked lookup the log could not give to one device, with the reason. Candidates are the devices that could have asked (only for Several).</summary>
+public sealed record UnattributedRow(DateTimeOffset At, string Domain, string Type, string Reason, int MoreReasons, string Why, List<Candidate> Candidates);
+
 /// <summary>What the device asked for that was blocked is kept for the newest <see cref="Attribution.MostEventsPerDevice"/> only; Blocked is the whole count.</summary>
 public sealed record ClientCount(string Mac, string Ip, long Blocked, List<BlockedEvent>? Events = null);
 
 public static class Attribution
 {
     public const int MostEventsPerDevice = 500;
+    public const int MostUnattributed = 500;
+    public const int MostCandidates = 8;
 }
 
 /// <summary>Where a day's blocked lookups went: to the devices that asked, to "more than one device could have", to "not in the log", or to "older than the log".</summary>
-public sealed record AttributionResult(List<ClientCount> Clients, long Several, long NotFound, long Before)
+public sealed record AttributionResult(List<ClientCount> Clients, long Several, long NotFound, long Before, List<UnattributedRow>? Unattributed = null)
 {
     public long Matched => Clients.Sum(c => c.Blocked);
 }
@@ -137,6 +153,28 @@ public sealed class DnsClientIndex
         }
     }
 
+    /// <summary>The devices that asked for this name near this time, for a lookup that <see cref="Match"/> found several for. The same scan, so it names exactly the ones that made it ambiguous.</summary>
+    public List<Candidate> Candidates(BlockedRow row)
+    {
+        var found = new List<Candidate>();
+        var seen = new HashSet<string>();
+        lock (_lock)
+        {
+            if (!_byDomain.TryGetValue(row.Domain, out var list)) return found;
+            var from = row.At - Tolerance;
+            var to = row.At + Tolerance;
+            int lo = 0, hi = list.Count;
+            while (lo < hi) { var mid = (lo + hi) / 2; if (list[mid].At < from) lo = mid + 1; else hi = mid; }
+            for (var i = lo; i < list.Count && list[i].At <= to && found.Count < Attribution.MostCandidates; i++)
+            {
+                var q = list[i];
+                if (row.Type != "" && q.Type != "" && q.Type != row.Type) continue;
+                if (seen.Add(q.Client)) found.Add(new Candidate(q.Mac, q.Ip));
+            }
+        }
+        return found;
+    }
+
     /// <summary>Who asked for this name, near this time. Several when more than one device did: then it is not known which of them was blocked.</summary>
     public Found Match(BlockedRow row, out DnsQuestion? who)
     {
@@ -168,10 +206,12 @@ public sealed class DnsClientIndex
         var oldest = Oldest;
         var by = new Dictionary<string, (string Mac, string Ip, long N, List<BlockedEvent> Events)>();
         long several = 0, notFound = 0, before = 0;
+        var left = new List<UnattributedRow>();
+        UnattributedRow Left(BlockedRow r, string why, List<Candidate>? who = null) => new(r.At, r.Domain, r.Type, r.Reason, r.MoreReasons, why, who ?? new());
         foreach (var row in rows)
         {
             // From before the log begins: nothing can be said about it, which is different from the log having no record.
-            if (oldest is null || row.At < oldest.Value - Tolerance) { before++; continue; }
+            if (oldest is null || row.At < oldest.Value - Tolerance) { before++; left.Add(Left(row, Why.Before)); continue; }
             switch (Match(row, out var who))
             {
                 case Found.One:
@@ -180,13 +220,15 @@ public sealed class DnsClientIndex
                     events.Add(new BlockedEvent(row.At, row.Domain, row.Type, row.Reason, row.MoreReasons));
                     by[who.Client] = (who.Mac, who.Ip != "" ? who.Ip : had.Ip, had.N + 1, events);
                     break;
-                case Found.Several: several++; break;
-                default: notFound++; break;
+                case Found.Several: several++; left.Add(Left(row, Why.Several, Candidates(row))); break;
+                default: notFound++; left.Add(Left(row, Why.NotFound)); break;
             }
         }
         var clients = by.Values.OrderByDescending(v => v.N).ThenBy(v => v.Mac != "" ? v.Mac : v.Ip, StringComparer.Ordinal).Select(v => new ClientCount(v.Mac, v.Ip, v.N,
             v.Events.OrderByDescending(e => e.At).ThenBy(e => e.Domain, StringComparer.Ordinal).Take(Attribution.MostEventsPerDevice).ToList())).ToList();
-        return new AttributionResult(clients, several, notFound, before);
+        // The newest of the ones that could not be given to a device, so they can be looked at: counted above, listed here.
+        var unattributed = left.OrderByDescending(e => e.At).ThenBy(e => e.Domain, StringComparer.Ordinal).Take(Attribution.MostUnattributed).ToList();
+        return new AttributionResult(clients, several, notFound, before, unattributed);
     }
 }
 

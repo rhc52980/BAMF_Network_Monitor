@@ -34,7 +34,7 @@ public sealed class DnsFilterReader : BackgroundService
     public sealed record ClientLogInfo(string Gateway, long Attributed, long Several, long NotFound, long Before, bool Capped, string? Since, string? Error, bool Gaps = false, string? ArchiveError = null);
 
     /// <summary>What each device the router's log gave a block to had blocked, as of one read. Kept in memory only: it is made again from the filter's own log at each read.</summary>
-    public sealed record BlockedSet(DateTime At, List<ClientCount> Clients);
+    public sealed record BlockedSet(DateTime At, List<ClientCount> Clients, List<UnattributedRow>? Unattributed = null);
 
     public static readonly TimeSpan Every = TimeSpan.FromMinutes(5);
     public const int MostClients = 30;
@@ -341,7 +341,7 @@ public sealed class DnsFilterReader : BackgroundService
         }
 
         var result = _clientLog.Index.Attribute(rows);
-        _blocks = new BlockedSet(DateTime.UtcNow, result.Clients);
+        _blocks = new BlockedSet(DateTime.UtcNow, result.Clients, result.Unattributed);
         var clients = snap.Clients.ToList();
         var gw = clients.FindIndex(c => !c.ViaLog && c.Name == gatewayName);
         // What was given away comes off the gateway's row; the rest (and anything past the page limit) stays there.

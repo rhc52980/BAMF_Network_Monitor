@@ -296,16 +296,106 @@ public class DnsClientLogTests : IDisposable
     }
 
     [Fact]
+    public void The_lookups_that_could_not_be_given_to_a_device_are_kept_with_why_and_who_could_have_asked_and_the_counts_do_not_change()
+    {
+        var i = Index(qs: new[]
+        {
+            Q(T0, "one.example.com", "AA:00:00:00:00:01", ip: "192.168.2.50"),
+            Q(T0, "both.example.com", "AA:00:00:00:00:01", ip: "192.168.2.50"), Q(T0, "both.example.com", "AA:00:00:00:00:02", ip: "192.168.2.51"), Q(T0, "both.example.com", "AA:00:00:00:00:01", ip: "192.168.2.50"),
+        });
+        var rows = new[]
+        {
+            new BlockedRow(T0.AddMilliseconds(4), "one.example.com", "A", "Denylist"),
+            new BlockedRow(T0.AddMilliseconds(4), "both.example.com", "A", "Steven Black", 2),
+            new BlockedRow(T0.AddSeconds(30), "ghost.example.com", "A", "Denylist"),
+            new BlockedRow(T0.AddHours(-2), "old.example.com", "AAAA", ""),
+        };
+        var r = i.Attribute(rows);
+
+        // What was counted is what it was before: one device got one, and the rest are in their buckets.
+        Assert.Equal(1, r.Matched);
+        Assert.Equal((1L, 1L, 1L), (r.Several, r.NotFound, r.Before));
+        // Every one that was not given to a device is listed once, with the reason it was left, so nothing is lost between the count and the list.
+        var left = r.Unattributed!;
+        Assert.Equal(r.Several + r.NotFound + r.Before, left.Count);
+        Assert.Equal(new[] { "ghost.example.com", "both.example.com", "old.example.com" }, left.Select(e => e.Domain));          // newest first
+        var both = left.Single(e => e.Why == Why.Several);
+        Assert.Equal(("Steven Black", 2, "A"), (both.Reason, both.MoreReasons, both.Type));
+        Assert.Equal(new[] { "AA:00:00:00:00:01", "AA:00:00:00:00:02" }, both.Candidates.Select(c => c.Mac));                      // each device once, though one asked twice
+        Assert.Equal(new[] { "192.168.2.50", "192.168.2.51" }, both.Candidates.Select(c => c.Ip));
+        Assert.Empty(left.Single(e => e.Why == Why.NotFound).Candidates);
+        Assert.Equal("old.example.com", left.Single(e => e.Why == Why.Before).Domain);
+    }
+
+    [Fact]
+    public void The_list_of_lookups_not_given_to_a_device_is_the_newest_few_hundred_and_the_candidates_are_few()
+    {
+        var qs = new List<DnsQuestion>();
+        for (var d = 0; d < Attribution.MostCandidates + 4; d++) qs.Add(Q(T0, "busy.example.com", $"AA:00:00:00:01:{d:X2}"));
+        var i = Index(qs: qs.ToArray());
+        Assert.Equal(Attribution.MostCandidates, i.Candidates(new BlockedRow(T0, "busy.example.com", "A")).Count);                 // a name every device asked for does not become a page
+        var many = Enumerable.Range(0, Attribution.MostUnattributed + 25).Select(n => new BlockedRow(T0.AddSeconds(n + 10), $"ghost{n}.example.com", "A")).ToArray();
+        var r = i.Attribute(many);
+        Assert.Equal(many.Length, r.NotFound);                                                                                     // all of them are counted
+        Assert.Equal(Attribution.MostUnattributed, r.Unattributed!.Count);                                                         // the newest are listed
+        Assert.Equal($"ghost{many.Length - 1}.example.com", r.Unattributed[0].Domain);
+    }
+
+    [Fact]
+    public async Task The_lookups_not_given_to_a_device_come_from_the_api_and_as_a_csv_and_go_when_the_log_is_switched_off()
+    {
+        using var app = new BamfApp();
+        var c = app.Client();
+        var (r, store, f, b) = Set(app, logOn: false, gateway: "");
+        store.SetSetting("dnsClientLogPath", "");
+        WriteLog(b);
+        f.Page = n => Page(new[] { Row(b.AddMilliseconds(4), "one.example.com"), Row(b.AddSeconds(150), "both.example.com", reason: "=HYPERLINK(\"x\")"), Row(b.AddSeconds(45), "ghost.example.com"), Row(b.AddHours(-3), "old.example.com") }, null);
+        await c.PostAsJsonAsync("/api/settings/dns-filter", new { enabled = true, clientLogPath = File_(), clientLogGateway = "firewalla" });
+
+        Assert.Equal(HttpStatusCode.Conflict, (await c.GetAsync("/api/dns-filter/blocks/unattributed/export")).StatusCode);          // off: nothing is held
+        var off = await c.GetFromJsonAsync<JsonElement>("/api/dns-filter/blocks/unattributed");
+        Assert.False(off.GetProperty("on").GetBoolean());
+
+        await c.PostAsJsonAsync("/api/settings/dns-filter", new { clientLogOn = true });
+        var d = await c.GetFromJsonAsync<JsonElement>("/api/dns-filter/blocks/unattributed");
+        Assert.True(d.GetProperty("on").GetBoolean());
+        Assert.Equal(3, d.GetProperty("held").GetInt32());
+        var t = d.GetProperty("totals");
+        Assert.Equal((1, 1, 1), (t.GetProperty("several").GetInt32(), t.GetProperty("notFound").GetInt32(), t.GetProperty("before").GetInt32()));
+        var ev = d.GetProperty("events").EnumerateArray().ToList();
+        var both = ev.Single(e => e.GetProperty("why").GetString() == "several");
+        Assert.Equal("both.example.com", both.GetProperty("domain").GetString());
+        Assert.Equal(new[] { "AA:00:00:00:00:01", "AA:00:00:00:00:02" }, both.GetProperty("candidates").EnumerateArray().Select(x => x.GetProperty("mac").GetString()).OrderBy(x => x));
+        Assert.Equal(new[] { "ghost.example.com", "old.example.com" }, ev.Where(e => e.GetProperty("why").GetString() != "several").Select(e => e.GetProperty("domain").GetString()).OrderBy(x => x));
+
+        var res = await c.GetAsync("/api/dns-filter/blocks/unattributed/export");
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        Assert.Equal("text/csv", res.Content.Headers.ContentType!.MediaType);
+        Assert.StartsWith("bamf-unattributed-lookups-", res.Content.Headers.ContentDisposition!.FileName);
+        var lines = System.Text.Encoding.UTF8.GetString(await res.Content.ReadAsByteArrayAsync()).TrimStart('\uFEFF').Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal("Time (UTC),Domain,Query type,Blocked by,More lists,Why it was not given to a device,Could have been", lines[0]);
+        Assert.Equal(4, lines.Length);
+        Assert.Contains(lines, l => l.Contains("both.example.com") && l.Contains("More than one device asked") && l.Contains("AA:00:00:00:00:01, 192.168.2.50; ") && l.Contains("AA:00:00:00:00:02, 192.168.2.51"));
+        Assert.Contains(lines, l => l.Contains("\"'=HYPERLINK(\"\"x\"\")\""));                                                           // a reason that starts like a formula is made text
+        Assert.Contains(lines, l => l.Contains("ghost.example.com") && l.Contains("Not in the router's log"));
+        Assert.Contains(lines, l => l.Contains("old.example.com") && l.Contains("Older than the router's log"));
+
+        await c.PostAsJsonAsync("/api/settings/dns-filter", new { clientLogOn = false });
+        Assert.False((await c.GetFromJsonAsync<JsonElement>("/api/dns-filter/blocks/unattributed")).GetProperty("on").GetBoolean());
+    }
+
+    [Fact]
     public async Task The_lists_of_lookups_are_never_saved_with_the_snapshot()
     {
         using var app = new BamfApp();
         var (r, store, f, b) = Set(app);
         store.SetSetting("dnsFilterOn", "true");
         WriteLog(b);
-        f.Page = n => Page(new[] { Row(b.AddMilliseconds(4), "secret-looking.example.com") }, null);
+        f.Page = n => Page(new[] { Row(b.AddMilliseconds(4), "secret-looking.example.com"), Row(b.AddSeconds(45), "ghost-looking.example.com") }, null);
         await r.Refresh(default);
         Assert.NotNull(r.Blocks);
         Assert.DoesNotContain("secret-looking.example.com", store.GetSetting("dnsFilterSnapshot") ?? "");     // what is kept across a restart has no lookups of a device
+        Assert.DoesNotContain("ghost-looking.example.com", store.GetSetting("dnsFilterSnapshot") ?? "");      // nor the ones no device could be given
     }
 
     [Fact]

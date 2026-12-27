@@ -38,6 +38,20 @@ internal static class DnsFilterEndpoints
         return new { enabled = r.Enabled, configured = r.Configured, provider = r.Provider, url = r.Url, profile = r.Profile, user = r.User, hasSecret = r.Secret != "", insecure = r.Insecure, clientLog, last = shown };
     }
 
+    /// <summary>The name the dashboard shows for a device found in the router's log: by MAC address, else IP address. Empty when BAMF doesn't know it.</summary>
+    private static string NameOf(string mac, string ip, List<HostRecord> hosts, Dictionary<string, string> routerNames)
+    {
+        var h = (mac != "" ? hosts.FirstOrDefault(x => string.Equals(x.Mac, mac, StringComparison.OrdinalIgnoreCase)) : null) ?? (ip != "" ? hosts.FirstOrDefault(x => x.Ip == ip) : null);
+        return h is null ? "" : DeviceNames.Own(h, routerNames);
+    }
+
+    private static string WhyText(string why) => why switch
+    {
+        Why.Several => "More than one device asked for it at that moment",
+        Why.Before => "Older than the router's log",
+        _ => "Not in the router's log",
+    };
+
     public static void Map(WebApplication app)
     {
         app.MapGet("/api/dns-filter", (DnsFilterReader r, DnsClientLog clog, HostStore store) => Results.Json(Json(r, clog, store)));
@@ -83,6 +97,43 @@ internal static class DnsFilterEndpoints
             var who = !one ? "all" : (m != "" ? m : a).Replace(":", "").Replace(".", "-");
             return Results.File(System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray(), "text/csv; charset=utf-8",
                 $"bamf-blocked-lookups-{who}-{DateTime.Now:yyyyMMdd}.csv");
+        });
+
+
+        // The blocked lookups the router's log could not give to one device, so there is something to look at behind the router's own blocked count: why each
+        // was left (several devices asked, nothing in the log, older than the log) and, for the first, who could have asked. Memory only, newest 500.
+        app.MapGet("/api/dns-filter/blocks/unattributed", (DnsFilterReader r, HostStore store) =>
+        {
+            var set = r.Blocks;
+            if (set is null) return Results.Json(new { on = false, asOf = (string?)null, held = 0, totals = new { several = 0L, notFound = 0L, before = 0L }, events = Array.Empty<object>() });
+            var hosts = store.GetAll();
+            var routerNames = store.GetRouterNames();
+            var rows = set.Unattributed ?? new();
+            var log = r.Last?.Log;
+            var events = rows.Select(e => new
+            {
+                at = DnsClientLog.Iso(e.At), domain = e.Domain, type = e.Type, reason = e.Reason, more = e.MoreReasons, why = e.Why,
+                candidates = e.Candidates.Select(c => new { mac = c.Mac, ip = c.Ip, name = NameOf(c.Mac, c.Ip, hosts, routerNames) }).ToList(),
+            }).ToList();
+            return Results.Json(new { on = true, asOf = set.At.ToString("o"), held = events.Count, totals = new { several = log?.Several ?? 0L, notFound = log?.NotFound ?? 0L, before = log?.Before ?? 0L }, events });
+        });
+
+        // The same as a CSV for a spreadsheet or a script.
+        app.MapGet("/api/dns-filter/blocks/unattributed/export", (DnsFilterReader r, HostStore store) =>
+        {
+            var set = r.Blocks;
+            if (set is null) return Results.Conflict(new { error = "The router's DNS log is off in Settings." });
+            var hosts = store.GetAll();
+            var routerNames = store.GetRouterNames();
+            var sb = new System.Text.StringBuilder();
+            sb.Append(string.Join(",", new[] { "Time (UTC)", "Domain", "Query type", "Blocked by", "More lists", "Why it was not given to a device", "Could have been" }.Select(CsvText.Cell))).Append("\r\n");
+            foreach (var e in set.Unattributed ?? new())
+            {
+                var could = string.Join("; ", e.Candidates.Select(c => { var n = NameOf(c.Mac, c.Ip, hosts, routerNames); var id = string.Join(", ", new[] { c.Mac, c.Ip }.Where(x => x != "")); return n != "" && n != c.Mac && n != c.Ip ? $"{n} ({id})" : id; }));
+                sb.Append(string.Join(",", new[] { DnsClientLog.Iso(e.At), e.Domain, e.Type, e.Reason, e.MoreReasons > 0 ? e.MoreReasons.ToString() : "", WhyText(e.Why), could }.Select(CsvText.Cell))).Append("\r\n");
+            }
+            return Results.File(System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray(), "text/csv; charset=utf-8",
+                $"bamf-unattributed-lookups-{DateTime.Now:yyyyMMdd}.csv");
         });
 
         // Any of them can be left out. The password is only ever sent in; "" forgets it. Switching on reads at once, so there is an answer to show.

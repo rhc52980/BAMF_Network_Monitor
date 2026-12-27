@@ -751,6 +751,12 @@
   .blk-type::before { content: "type "; }
   .blk-why { overflow-wrap: anywhere; min-width: 0; }
   .blk-hist { margin: 4px 0 8px; }
+  /* The router's own blocked lookups: why each was left, and who could have asked. */
+  .blk-whybadge { order: 1; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); color: var(--text); font-size: 12px; white-space: nowrap; }
+  .blk-cand { order: 2; flex: 1 1 100%; margin-top: 2px; font-size: 12px; color: var(--text-dim); overflow-wrap: anywhere; }
+  .blk-cand small { color: var(--text-dim); }
+  .blk-expl { margin: 6px 0; }
+  .blk-tab .blk-n { margin-left: 4px; color: var(--text-dim); font-weight: 400; }
   .blk-doms { color: var(--text-dim); font-size: 12px; }
   /* Above the list: chronological or by domain, how the domains are sorted, and the CSV. */
   .blk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0; }
