@@ -519,3 +519,96 @@ test("by-domain names are text, never markup", () => {
   assert.doesNotMatch(html, /<img|<b>x/);
   assert.match(html, /&lt;img src=x/);
 });
+
+
+// ---- the router's own blocked lookups: what no device could be given ----
+
+const leftOver = (over = {}) => ({
+  on: true, asOf: "2026-12-23T10:00:00Z", held: 3, totals: { several: 1, notFound: 1, before: 1 }, ...over,
+  events: over.events ?? [
+    { at: "2026-12-23T09:58:05Z", domain: "both.example.com", type: "A", reason: "Steven Black's List", more: 2, why: "several",
+      candidates: [{ mac: "AA:00:00:00:00:01", ip: "192.168.2.50", name: "kitchen-tablet" }, { mac: "AA:00:00:00:00:02", ip: "192.168.2.51", name: "" }] },
+    { at: "2026-12-23T09:40:00Z", domain: "ghost.example.com", type: "AAAA", reason: "", more: 0, why: "notfound", candidates: [] },
+    { at: "2026-12-23T09:00:00Z", domain: "<img src=x onerror=alert(1)>.example.com", type: "A", reason: "Denylist", more: 0, why: "before", candidates: [] },
+  ],
+});
+
+test("the router's blocked count opens the lookups no device could be given, and only the router's row has one, and only when there are some", () => {
+  const p = page(behindRouter);
+  draw(p, "renderDnsFilterCard()");
+  const body = p.els.dnsFilterBody.innerHTML;
+  assert.match(body, /<button type="button" class="blk-btn" data-unattr data-key="unattr-open" aria-expanded="false"[^>]*>5 blocked<i/);
+  assert.equal((body.match(/data-unattr /g) || []).length, 1, "the other row, android, is not the router");
+  assert.match(body, /android<\/span><span>3,000 lookups \u00b7 3 blocked/);
+  // Nothing left over, or the log off: the count is just a count, as it was.
+  const none = page({ ...behindRouter, last: { ...behindRouter.last, log: { ...behindRouter.last.log, several: 0, notFound: 0, before: 0 } } });
+  draw(none, "renderDnsFilterCard()");
+  assert.doesNotMatch(none.els.dnsFilterBody.innerHTML, /data-unattr/);
+  const off = page({ ...behindRouter, clientLog: { ...behindRouter.clientLog, on: false } });
+  draw(off, "renderDnsFilterCard()");
+  assert.doesNotMatch(off.els.dnsFilterBody.innerHTML, /data-unattr/);
+});
+
+test("the list says why each was left, who could have asked, and what the newest few hundred of the total are, with a CSV link", () => {
+  const p = page(behindRouter);
+  const html = draw(p, `dnsUnattrListHtml(${JSON.stringify(leftOver())})`);
+  assert.match(html, /3 blocked lookups the router's log couldn't give to one device\. They stay with the router\./);
+  assert.match(html, /<span class="blk-whybadge">Several devices asked<\/span>/);
+  assert.match(html, /<span class="blk-whybadge">Not in the router&#39;s log<\/span>/);
+  assert.match(html, /<span class="blk-whybadge">Older than the log<\/span>/);
+  assert.match(html, /Could have been: kitchen-tablet <small>\(AA:00:00:00:00:01 \u00b7 192\.168\.2\.50\)<\/small>, AA:00:00:00:00:02 \u00b7 192\.168\.2\.51/, "a device BAMF has no name for is shown by its MAC address and address");
+  assert.equal((html.match(/Could have been/g) || []).length, 1, "only the several-devices lookup has candidates");
+  assert.match(html, /Steven Black&#39;s List <small>\+2 more<\/small>/);
+  assert.match(html, /<a class="blk-csv" href="\/api\/dns-filter\/blocks\/unattributed\/export" download/);
+  assert.doesNotMatch(html, /<img/, "a name in a lookup is text, never markup");
+  assert.match(html, /aria-label="Blocked lookups not given to a device, newest first"/);
+  assert.match(draw(p, `dnsUnattrListHtml(${JSON.stringify(leftOver({ held: 3, totals: { several: 400, notFound: 100, before: 100 } }))})`), /The newest 3 of 600 blocked lookups/);
+  assert.match(draw(p, `dnsUnattrListHtml(${JSON.stringify(leftOver({ events: [], held: 0 }))})`), /Nothing to list yet\./);
+  assert.match(draw(p, `dnsUnattrListHtml(${JSON.stringify(leftOver({ on: false, events: [] }))})`), /router's DNS log is off/);
+});
+
+test("the filter tabs count each reason, show one at a time with what it means, and a reason with none has no tab", () => {
+  const p = page(behindRouter);
+  draw(p, `dnsUnattrFilter = "all"`);
+  const all = draw(p, `dnsUnattrListHtml(${JSON.stringify(leftOver())})`);
+  assert.match(all, /data-unattr-filter="all" data-key="unattr-filter-all" aria-pressed="true">All <span class="blk-n">3<\/span>/);
+  assert.match(all, /data-unattr-filter="notfound"[^>]*aria-pressed="false">Not in log <span class="blk-n">1<\/span>/);
+  assert.doesNotMatch(all, /blk-expl/, "no explanation while everything is shown");
+  draw(p, `dnsUnattrFilter = "notfound"`);
+  const one = draw(p, `dnsUnattrListHtml(${JSON.stringify(leftOver())})`);
+  assert.equal((one.match(/class="blk-row"/g) || []).length, 1);
+  assert.match(one, /ghost\.example\.com/);
+  assert.doesNotMatch(one, /both\.example\.com/);
+  assert.match(one, /It may have come from the router itself/, "says what it could be");
+  const few = draw(p, `dnsUnattrListHtml(${JSON.stringify(leftOver({ events: leftOver().events.slice(0, 1) }))})`);
+  assert.doesNotMatch(few, /data-unattr-filter="before"/);
+  assert.equal((few.match(/class="blk-row"/g) || []).length, 1, "a filter whose reason is no longer there shows everything");
+  draw(p, `dnsUnattrFilter = "all"`);
+});
+
+test("pressing the router's count loads the list under its row, shows loading and failure, and a second press closes it; a tab press filters", async () => {
+  const asked = [];
+  const p = page(behindRouter, undefined, { fetch: url => { asked.push(url); return Promise.resolve({ ok: true, json: async () => leftOver() }); } });
+  draw(p, "renderDnsFilterCard()");
+  draw(p, "toggleDnsUnattr()");
+  assert.match(p.els.dnsFilterBody.innerHTML, /Loading what firewalla had blocked that no device could be given/);
+  assert.match(p.els.dnsFilterBody.innerHTML, /aria-expanded="true"/);
+  await new Promise(r => setTimeout(r, 0));
+  const body = p.els.dnsFilterBody.innerHTML;
+  assert.deepEqual(asked, ["/api/dns-filter/blocks/unattributed"]);
+  assert.ok(body.indexOf("firewalla") < body.indexOf("both.example.com") && body.indexOf("both.example.com") < body.indexOf("android"), "the list sits under the router's row");
+  // A tab press, through the same handler the by-domain buttons use.
+  const press = dataset => { let stopped = false; p.ctx.__ev = { type: "click", target: { closest: () => ({ dataset }) }, stopPropagation() { stopped = true; } }; draw(p, "dnsBlocksControl(__ev)"); return stopped; };
+  assert.equal(press({ unattrFilter: "before" }), true, "stopped, so the row behind it isn't opened");
+  assert.equal(draw(p, "dnsUnattrFilter"), "before");
+  assert.match(p.els.dnsFilterBody.innerHTML, /Asked before the first line of the log/);
+  draw(p, `dnsUnattrFilter = "all"`);
+  draw(p, "toggleDnsUnattr()");
+  assert.doesNotMatch(p.els.dnsFilterBody.innerHTML, /both\.example\.com/);
+
+  const bad = page(behindRouter, undefined, { fetch: () => Promise.reject(new Error("offline")) });
+  draw(bad, "renderDnsFilterCard()");
+  draw(bad, "toggleDnsUnattr()");
+  await new Promise(r => setTimeout(r, 0));
+  assert.match(bad.els.dnsFilterBody.innerHTML, /role="alert">Couldn't load that: BAMF didn't answer\. <button[^>]*data-unattr-retry/);
+});

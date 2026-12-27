@@ -764,7 +764,14 @@ function renderDnsFilterCard() {
   const shown = clients.slice(0, 12);
   body.innerHTML = shown.length ? shown.map(c => {
     const pct = c.queries ? Math.round(100 * c.blocked / c.queries) : 0;
-    return `<div class="health-row bypass-row"${c.hostId ? ` data-host="${c.hostId}" style="cursor:pointer" title="Show this device"` : ""}><span>${esc(c.name || c.ip)}${c.name && c.ip ? `<small> ${esc(c.ip)}</small>` : ""}</span><span>${Number(c.queries).toLocaleString()} lookups · ${Number(c.blocked).toLocaleString()} blocked${c.queries ? ` (${pct}%)` : ""}</span></div>`;
+    // The router's own row, when the router's log gave some to devices: what is left of its blocked count can be looked at.
+    const lg = l && l.log, left = lg ? (lg.several || 0) + (lg.notFound || 0) + (lg.before || 0) : 0;
+    const isRouter = !!(d.clientLog && d.clientLog.on && lg && !lg.error && left > 0 && c.blocked > 0 && String(c.name).toLowerCase() === String(lg.gateway).toLowerCase());
+    const blocked = isRouter
+      ? `<button type="button" class="blk-btn" data-unattr data-key="unattr-open" aria-expanded="${!!dnsUnattr}" title="${dnsUnattr ? "Hide" : "Show"} the blocked lookups that no device could be given">${Number(c.blocked).toLocaleString()} blocked<i aria-hidden="true">${dnsUnattr ? "\u25be" : "\u25b8"}</i></button>${c.queries ? ` (${pct}%)` : ""}`
+      : `${Number(c.blocked).toLocaleString()} blocked${c.queries ? ` (${pct}%)` : ""}`;
+    return `<div class="health-row bypass-row"${c.hostId ? ` data-host="${c.hostId}" style="cursor:pointer" title="Show this device"` : ""}><span>${esc(c.name || c.ip)}${c.name && c.ip ? `<small> ${esc(c.ip)}</small>` : ""}</span><span>${Number(c.queries).toLocaleString()} lookups · ${blocked}</span></div>` +
+      (isRouter ? dnsUnattrPanelHtml(c.name || c.ip) : "");
   }).join("") + (clients.length > shown.length ? `<div class="watch-note">And ${clients.length - shown.length} more.</div>` : "")
     : `<div class="watch-note">${l ? "It hasn't answered any lookups yet." : ""}</div>`;
   // A count made from a sample of the newest blocks says so, or the devices' blocks would look as if they should add up to the total.
@@ -776,6 +783,8 @@ function renderDnsFilterCard() {
   // Their buttons sit inside a row that opens the device, so they must not also do that.
   body.querySelectorAll("[data-blocks]").forEach(b => b.onclick = e => { e.stopPropagation(); toggleDnsBlocks(b.dataset.mac, b.dataset.ip); });
   body.querySelectorAll("[data-blocks-retry]").forEach(b => b.onclick = e => { e.stopPropagation(); loadDnsBlocks(b.dataset.mac, b.dataset.ip); });
+  body.querySelectorAll("[data-unattr]").forEach(b => b.onclick = e => { e.stopPropagation(); toggleDnsUnattr(); });
+  body.querySelectorAll("[data-unattr-retry]").forEach(b => b.onclick = e => { e.stopPropagation(); loadDnsUnattr(); });
   if (keep && body.querySelector) { const again = body.querySelector(`[data-key="${CSS.escape(keep)}"]`); if (again && again.focus) again.focus(); }
 }
 
@@ -813,6 +822,7 @@ function dnsLogHtml(lg, rows) {
 let dnsBlocksOpen = {};      // client (MAC address, else IP address) -> { state: "loading" | "error" | "ok", data }
 const dnsBlocksKey = (mac, ip) => mac || ip || "";
 const dnsBlocksUrl = (mac, ip) => "/api/dns-filter/blocks?" + new URLSearchParams({ mac: mac || "", ip: ip || "" }).toString();
+const dnsUnattrUrl = "/api/dns-filter/blocks/unattributed", dnsUnattrExportUrl = "/api/dns-filter/blocks/unattributed/export";
 const dnsBlocksExportUrl = (mac, ip) => "/api/dns-filter/blocks/export?" + new URLSearchParams({ mac: mac || "", ip: ip || "" }).toString();
 
 // How the list is shown is kept by the browser: the chronological list (the default) or the lookups grouped by domain, and how the groups are sorted.
@@ -887,10 +897,14 @@ function dnsBlocksRedraw(focus) {
   if (focus && typeof document !== "undefined" && document.querySelectorAll) { const el = [...document.querySelectorAll(focus)].find(x => x.offsetParent !== null); if (el && el.focus) el.focus(); }
 }
 function dnsBlocksControl(ev) {
-  const t = ev.target && ev.target.closest ? ev.target.closest("[data-blk-view],[data-blk-sort],[data-blk-dom]") : null;
+  const t = ev.target && ev.target.closest ? ev.target.closest("[data-blk-view],[data-blk-sort],[data-blk-dom],[data-unattr-filter]") : null;
   if (!t) return;
   ev.stopPropagation();       // they sit inside rows that open the device
-  if (t.dataset.blkView !== undefined) {
+  if (t.dataset.unattrFilter !== undefined) {
+    if (ev.type !== "click") return;
+    dnsUnattrFilter = t.dataset.unattrFilter;
+    dnsBlocksRedraw(`[data-key="unattr-filter-${t.dataset.unattrFilter}"]`);
+  } else if (t.dataset.blkView !== undefined) {
     if (ev.type !== "click") return;
     try { localStorage.setItem(DNS_BLK_VIEW_KEY, t.dataset.blkView); } catch { /* private window: it lasts until the page is closed */ }
     dnsBlocksRedraw(`[data-key="blk-view-${t.dataset.blkView}"]`);
@@ -939,6 +953,70 @@ function toggleDnsBlocks(mac, ip) {
 function dnsBlocksHistoryHtml(d, mac, ip) {
   if (!d || !d.on || !d.events || !d.events.length) return "";
   return `<div class="history-sub">Blocked by your DNS filter<span class="pz-note">${Number(d.blocked).toLocaleString()} in the last day</span></div><div class="blk-hist">${dnsBlocksListHtml(d, mac, ip)}</div>`;
+}
+
+// ---- The blocked lookups the router's log couldn't give to one device ----
+// The router's own blocked count is what is left after the devices were given theirs. This lists it: when, the name, its type, what blocked it, why it
+// wasn't given to a device, and for "several devices asked", which devices could have. Memory only; the same read as the card.
+const DNS_WHY = {
+  several: ["Several devices asked", "More than one device asked for that name at that moment, so which of them was blocked isn't known. The ones that could have asked are named on each line."],
+  notfound: ["Not in the router's log", "The router's log has no question for that name around then. It may have come from the router itself, or from a moment the log is missing."],
+  before: ["Older than the log", "Asked before the first line of the log BAMF has, so nothing can be said about who asked."],
+};
+const DNS_WHY_TAB = { several: "Several devices", notfound: "Not in log", before: "Older than log" };   // short, for the tabs
+let dnsUnattr = null;                // null while closed, else { state: "loading" | "error" | "ok", data }
+let dnsUnattrFilter = "all";         // all, or one of the reasons above
+
+function dnsUnattrListHtml(d) {
+  const n = v => Number(v).toLocaleString();
+  if (!d.on) return `<div class="watch-note">The router's DNS log is off, so there is nothing to list.</div>`;
+  if (!d.events.length) return `<div class="watch-note">Nothing to list yet. BAMF reads the filter every few minutes; this lists the blocked lookups the log couldn't give to one device.</div>`;
+  const when = iso => new Date(iso).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" });
+  const count = { several: 0, notfound: 0, before: 0 };
+  for (const e of d.events) count[e.why] = (count[e.why] || 0) + 1;
+  const filter = dnsUnattrFilter !== "all" && count[dnsUnattrFilter] ? dnsUnattrFilter : "all";
+  const shown = filter === "all" ? d.events : d.events.filter(e => e.why === filter);
+  const tab = (id, label, c) => `<button type="button" class="blk-tab" data-unattr-filter="${id}" data-key="unattr-filter-${id}" aria-pressed="${filter === id}">${label} <span class="blk-n">${n(c)}</span></button>`;
+  const bar = `<div class="blk-bar"><div class="blk-seg" role="group" aria-label="Which of these to show">${tab("all", "All", d.events.length)}` +
+    Object.keys(DNS_WHY).filter(k => count[k]).map(k => tab(k, DNS_WHY_TAB[k], count[k])).join("") + `</div>` +
+    `<a class="blk-csv" href="${dnsUnattrExportUrl}" download title="Every lookup listed here, with why and who could have asked, for a spreadsheet or a script">Download CSV</a></div>`;
+  const total = (d.totals.several || 0) + (d.totals.notFound || 0) + (d.totals.before || 0);
+  const lead = total > d.held ? `The newest ${n(d.held)} of ${n(total)} blocked lookups` : `${n(d.held)} blocked ${d.held === 1 ? "lookup" : "lookups"}`;
+  const rows = shown.map(e => {
+    const cand = e.why === "several" && e.candidates.length
+      ? `<span class="blk-cand">Could have been: ${e.candidates.map(c => { const id = [c.mac, c.ip].filter(Boolean).join(" \u00b7 "); return c.name && c.name !== c.mac && c.name !== c.ip ? `${esc(c.name)} <small>(${esc(id)})</small>` : esc(id); }).join(", ")}</span>` : "";
+    return `<div class="blk-row"><span class="blk-when">${esc(when(e.at))}</span><span class="blk-dom">${esc(e.domain)}</span><span class="blk-type">${esc(e.type || "?")}</span>` +
+      `<span class="blk-why">${e.reason ? esc(e.reason) + (e.more ? ` <small>+${n(e.more)} more</small>` : "") : `<small>no reason given</small>`}</span>` +
+      `<span class="blk-whybadge">${esc((DNS_WHY[e.why] || [e.why])[0])}</span>${cand}</div>`;
+  }).join("");
+  return `<div class="blk-note">${lead} the router's log couldn't give to one device. They stay with the router. Read ${esc(fmtAgo(d.asOf))}.</div>` + bar +
+    (filter !== "all" ? `<div class="blk-note blk-expl">${esc(DNS_WHY[filter][1])}</div>` : "") +
+    `<div class="blk-scroll" tabindex="0" role="region" aria-label="Blocked lookups not given to a device, newest first">${rows}</div>`;
+}
+
+function dnsUnattrPanelHtml(name) {
+  if (!dnsUnattr) return "";
+  const retry = `<button type="button" class="toggle" data-unattr-retry>Try again</button>`;
+  const inner = dnsUnattr.state === "loading" ? `<div class="watch-note" role="status">Loading what ${esc(name)} had blocked that no device could be given…</div>`
+    : dnsUnattr.state === "error" ? `<div class="watch-note" role="alert">Couldn't load that: BAMF didn't answer. ${retry}</div>`
+    : dnsUnattrListHtml(dnsUnattr.data);
+  return `<div class="blk-list" id="blk-unattributed">${inner}</div>`;
+}
+
+async function loadDnsUnattr() {
+  dnsUnattr = { state: "loading" };
+  renderDnsFilterCard();
+  try {
+    const r = await fetch(dnsUnattrUrl);
+    if (!r.ok) throw new Error(String(r.status));
+    if (dnsUnattr) dnsUnattr = { state: "ok", data: await r.json() };
+  } catch { if (dnsUnattr) dnsUnattr = { state: "error" }; }
+  renderDnsFilterCard();
+}
+
+function toggleDnsUnattr() {
+  if (dnsUnattr) { dnsUnattr = null; renderDnsFilterCard(); return; }
+  loadDnsUnattr();
 }
 
 // ---- Devices that skip your DNS ----
