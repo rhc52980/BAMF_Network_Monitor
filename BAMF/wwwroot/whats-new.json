@@ -2,6 +2,14 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.84.0",
+      "date": "2026-12-27",
+      "items": [
+        "NextDNS, router's DNS log: a device's blocked lookups can now be grouped by domain. Above the list, By domain shows each name once with how many lookups it had, its query types (A and AAAA are one name), what blocked it, and when it was first and last asked. Sort by most lookups, name or most recent, and open a name to see its own lookups. The list header and the device's row now say how many distinct domains there are, and Newest first is still the list you start with. Download CSV gives a device's lookups for a spreadsheet or a script, and Download all devices as CSV gives every device's.",
+        "The router's own blocked count on the DNS filter card now opens the lookups no device could be given: when, the name, its type and what blocked it, and why it was left: several devices asked (the ones that could have are named), it isn't in the router's log (it may be the router itself, or a gap in the log), or it is older than the log. Tabs filter by reason and Download CSV gives the same list. Who a lookup is given to has not changed, and nothing is stored: the newest 500 are kept in memory. No new setting."
+      ]
+    },
+    {
       "version": "2.83.0",
       "date": "2026-12-26",
       "items": [
