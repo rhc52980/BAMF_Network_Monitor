@@ -64,6 +64,33 @@ internal static class InternetEndpoints
             finally { lookupGate.Release(); }
         });
 
+
+        // Every address the internet has seen this network at, kept for good: when each was first and last seen, how long it was observed, how long it stood until
+        // the next one, and how many times it changed in the last 30, 90, 180 and 365 days. The first address learned is not counted as a change.
+        app.MapGet("/api/externalip/history", (HostStore store) =>
+        {
+            var h = store.GetExternalIpHistory();
+            return Results.Json(new
+            {
+                trackedSince = h.TrackedSince, now = DateTime.UtcNow.ToString("o"),
+                changes = new { d30 = h.Changes30, d90 = h.Changes90, d180 = h.Changes180, d365 = h.Changes365 },
+                rows = h.Rows.Select(r => new { ip = r.Ip, firstSeen = r.FirstSeen, lastSeen = r.LastSeen, observedHours = Math.Round(r.ObservedHours, 2), inUseHours = Math.Round(r.InUseHours, 2), current = r.Current }),
+            });
+        });
+
+        app.MapGet("/api/externalip/history/export", (HostStore store) =>
+        {
+            var h = store.GetExternalIpHistory();
+            var sb = new System.Text.StringBuilder();
+            sb.Append(string.Join(",", new[] { "Address", "First seen (UTC)", "Last seen (UTC)", "Observed for (hours)", "In use until the next address (hours)", "Current" }.Select(CsvText.Cell))).Append("\r\n");
+            // Oldest first in a file: it reads as a log.
+            foreach (var r in Enumerable.Reverse(h.Rows))
+                sb.Append(string.Join(",", new[] { r.Ip, r.FirstSeen, r.LastSeen, r.ObservedHours.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture),
+                    r.InUseHours.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture), r.Current ? "yes" : "no" }.Select(CsvText.Cell))).Append("\r\n");
+            return Results.File(System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray(), "text/csv; charset=utf-8",
+                $"bamf-public-ip-history-{DateTime.Now:yyyyMMdd}.csv");
+        });
+
         app.MapPost("/api/settings/wanslow",(WanSlowRequest body, HostStore store, WanWatch wan) =>
         {
             var mode = (body.Mode ?? "").Trim().ToLowerInvariant();

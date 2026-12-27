@@ -62,6 +62,9 @@ record PasswordRequest(string? Role, string? Current, string? Password);
 record HttpsRequest(string? Action);
 record ForgetRequest(bool Forgotten);
 record ActiveArpRequest(bool Enabled);
+
+/// <summary>The address watch: its switch, how often it asks, or both. What is left out is left as it was.</summary>
+record AddressWatchRequest(bool? Enabled, int? Minutes);
 record RouterNamesApply(bool Overwrite);
 record FloorPlaceRequest(long HostId, double X, double Y);
 record WanTargetRequest(string? Target);

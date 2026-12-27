@@ -173,6 +173,7 @@ public partial class HostStore
         InitMapPositions(conn);
         InitMapLayouts(conn);
         InitDetails(conn);
+        InitExternalIpHistory(conn);
         InitDeviceTypes(conn);
         InitAddresses(conn);
         InitDrift(conn);

@@ -16,7 +16,7 @@ public partial class HostStore
     /// <summary>The settings that are the same kind of thing at any site.</summary>
     public static readonly string[] TransferKeys =
     {
-        "activeArpScan", "addressWatch", "alertRetry", "allQuiet", "allQuietHour", "arpWatch", "autoIgnoreRandomizedMacs", "backupHour",
+        "activeArpScan", "addressWatch", "addressWatchMinutes", "alertRetry", "allQuiet", "allQuietHour", "arpWatch", "autoIgnoreRandomizedMacs", "backupHour",
         "backupKeep", "backupNightly", "bulkSelect", "cascadeAlert", "certWatch", "clockCheck", "clockMaxSeconds", "clockServer", "dhcpGatewayAlert", "dhcpProbe", "dhcpProbeHours", "dhcpSilentAlert", "diskAlert", "diskAlertPercent", "dnsBypassAlert", "dnsBypassWatch", "dnsWatch",
         "firstWeekReport", "flapAlert", "flapDrops", "flapHold", "flowWatch", "greynoise", "heartbeatEnabled", "heartbeatMinutes",
         "historyRetentionDays", "holidaySpirit", "ipv6Watch", "latencyAlert", "latencyAlertMs", "latencyProbe", "mdnsListen",

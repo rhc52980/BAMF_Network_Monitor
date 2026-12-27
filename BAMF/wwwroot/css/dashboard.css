@@ -706,7 +706,22 @@
   .svc-row.top { align-items: flex-start; padding: 3px 0; }
   .svc-row .meta { color: var(--text-dim); font-size: 11.5px; flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .svc-row .toggle { padding: 2px 8px; font-size: 11px; }
+  #setAddressWatchEvery { min-width: 120px; }
   .svc-ip { font-size: 17px; letter-spacing: .02em; }
+  /* The address is a button that opens every address this network has had. */
+  .svc-ip-btn { background: none; border: 0; border-bottom: 1px dotted var(--text-dim); border-radius: 4px; color: inherit; padding: 4px 2px; min-height: 32px; cursor: pointer; }
+  .svc-ip-btn:hover { background: var(--panel-2); }
+  .svc-ip-btn:focus-visible, .iph-scroll:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+  .iph-panel { margin-top: 8px; }
+  .iph-counts { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 4px 0; font-size: 12.5px; color: var(--text-dim); }
+  .iph-count b { font-size: 17px; color: var(--text); }
+  .iph-scroll { max-height: 320px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; padding: 0 8px; }
+  .iph-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 6px 0; font-size: 12.5px; }
+  .iph-row + .iph-row { border-top: 1px solid var(--line); }
+  .iph-ip { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+  .iph-cur { padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); font-size: 11.5px; }
+  .iph-line { flex: 1 1 100%; color: var(--text-dim); font-size: 12px; }
+  .iph-line b { color: var(--text); font-weight: 600; }
   .svc-name { flex: 0 0 150px; font-weight: 600; }
   .svc-count { flex: 0 0 22px; text-align: right; color: var(--text-dim); font-size: 11.5px; padding-top: 1px; }
   .svc-chips { display: flex; flex-wrap: wrap; gap: 4px 5px; flex: 1; min-width: 0; align-items: center; }

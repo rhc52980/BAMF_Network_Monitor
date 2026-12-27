@@ -8,16 +8,25 @@ internal static class MoreAlertsEndpoints
     public static void Map(WebApplication app)
     {
         // Switching the address watch on takes today's address as its starting point and checks straight away.
-        app.MapPost("/api/settings/address-watch", async (ActiveArpRequest body, HostStore store, PublicAddressWatch watch, CancellationToken ct) =>
+        app.MapPost("/api/settings/address-watch", async (AddressWatchRequest body, HostStore store, PublicAddressWatch watch, CancellationToken ct) =>
         {
-            store.SetSetting("addressWatch", body.Enabled ? "true" : "false");
-            string? error = null;
-            if (body.Enabled)
+            // How often: one of the choices only; it takes effect within a minute, and the Check now button is always there.
+            if (body.Minutes is { } m)
             {
-                watch.Baseline();
-                error = await watch.Check(ct);
+                if (Array.IndexOf(PublicAddressWatch.Choices, m) < 0) return Results.BadRequest(new { error = "Every 15 minutes, 30 minutes, 1 hour, 6, 12 or 24 hours." });
+                store.SetSetting("addressWatchMinutes", m.ToString());
             }
-            return Results.Json(new { enabled = watch.Enabled, externalIp = store.GetExternalIp(), error });
+            string? error = null;
+            if (body.Enabled is { } on)
+            {
+                store.SetSetting("addressWatch", on ? "true" : "false");
+                if (on)
+                {
+                    watch.Baseline();
+                    error = await watch.Check(ct);
+                }
+            }
+            return Results.Json(new { enabled = watch.Enabled, minutes = watch.Minutes, externalIp = store.GetExternalIp(), error });
         });
 
         app.MapPost("/api/settings/sign-in-alert", (ActiveArpRequest body, HostStore store) =>
