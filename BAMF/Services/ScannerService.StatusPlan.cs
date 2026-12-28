@@ -25,7 +25,7 @@ public partial class ScannerService
     private readonly Dictionary<long, DateTime> _flapHeldSince = new();     // devices whose offline alert was held while flapping
     private readonly object _flapLock = new();
 
-    private string NameOf(HostRecord h) => h.CustomName != "" ? h.CustomName : h.Hostname is { Length: > 0 } and not "—" ? h.Hostname : h.Ip;
+    private string NameOf(HostRecord h) => _store.AlertName(h);
 
     /// <summary>Sends the alerts for watched devices that went down (or came back) in one scan.</summary>
     internal async Task SendStatusAlerts(IReadOnlyList<HostRecord> changed, bool up, CancellationToken ct, DateTime? nowUtc = null)
@@ -75,7 +75,7 @@ public partial class ScannerService
                 }
                 if (say)
                     await SendGenericAlert($"{NameOf(h)} keeps dropping: {n} times in the last hour",
-                        $"{NameOf(h)} ({h.Ip}) has gone offline {n} times in the last hour, so it is flapping: a weak signal, a bad cable or a failing power supply do this. " +
+                        $"{_store.AlertLabel(h)} has gone offline {n} times in the last hour, so it is flapping: a weak signal, a bad cable or a failing power supply do this. " +
                         (FlapHold ? $"Its own offline and back-online alerts are held back while it does, and BAMF will say if it is still offline after {FlapStillDown.TotalMinutes:0} minutes."
                                   : "Each drop still alerts."), "status", ct, hostId: h.Id);
                 if (!FlapHold) keep.Add(h);
@@ -107,7 +107,7 @@ public partial class ScannerService
         var all = _store.GetAll().ToDictionary(h => h.Id);
         foreach (var id in due)
             if (all.TryGetValue(id, out var h) && !h.Online && !_store.IsSnoozed(id))
-                await SendGenericAlert($"{NameOf(h)} is still offline", $"{NameOf(h)} ({h.Ip}) was flapping and has now been offline for at least {FlapStillDown.TotalMinutes:0} minutes, so this is not a blip.", "status", ct, hostId: h.Id);
+                await SendGenericAlert($"{NameOf(h)} is still offline", $"{_store.AlertLabel(h)} was flapping and has now been offline for at least {FlapStillDown.TotalMinutes:0} minutes, so this is not a blip.", "status", ct, hostId: h.Id);
     }
 
     /// <summary>Whether a device's alerts are being held back for flapping right now (for the tests).</summary>

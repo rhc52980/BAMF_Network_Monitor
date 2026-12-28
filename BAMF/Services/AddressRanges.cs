@@ -179,10 +179,11 @@ public sealed class AddressRanges
         var found = new List<Finding>();
         if (ranges.Count == 0) return found;
         var details = _store.DeviceDetailsEnabled ? _store.GetAllDetails() : new Dictionary<long, HostStore.DeviceDetails>();
+        var routerNames = _store.GetRouterNames();
         foreach (var h in _store.GetAll().Where(h => !h.Forgotten && !h.Ignored && h.Subnet != ""))
         {
             if (Find(ranges, h.Subnet, h.Ip) is not { } e) continue;
-            var r = e.Range; var name = Cutover.NameOf(h);
+            var r = e.Range; var name = DeviceNames.Name(h, routerNames);
             void Add(string code, string why) => found.Add(new Finding(code, r.Id, r.Name, r.Kind, h.Id, name, h.Ip, h.Subnet, why));
             if (r.Kind is "infrastructure" or "static" && !h.Known)
                 Add("unknown-fixed", $"is not marked known, and sits in {r.Name} ({KindLabel(r.Kind).ToLowerInvariant()}), where only devices you put there belong");

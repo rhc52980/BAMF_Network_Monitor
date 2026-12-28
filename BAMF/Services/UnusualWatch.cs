@@ -48,8 +48,6 @@ public sealed class UnusualWatch : BackgroundService
     private static DateTime? FirstSeen(HostRecord h) =>
         DateTime.TryParse(h.FirstSeen, null, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var f) ? f : null;
 
-    private static string NameOf(HostRecord h) => h.CustomName != "" ? h.CustomName : h.Hostname != "" ? h.Hostname : h.Ip;
-
     /// <summary>One look at every device. Returns the findings that were new.</summary>
     public async Task<List<Unusual.Finding>> Check(DateTime now, TimeZoneInfo tz, CancellationToken ct)
     {
@@ -70,16 +68,17 @@ public sealed class UnusualWatch : BackgroundService
             var open = _store.OpenUnusual();
 
             var found = new List<Unusual.Finding>();
+            var routerNames = _store.GetRouterNames();
             foreach (var h in hosts)
             {
                 if (FirstSeen(h) is not { } first) continue;
-                var d = new Unusual.History(h.Id, NameOf(h), first, h.Online, h.Watched,
+                var d = new Unusual.History(h.Id, DeviceNames.Name(h, routerNames), first, h.Online, h.Watched,
                     events.TryGetValue(h.Id, out var e) ? e : []);
                 if (Unusual.OffTooLong(d, now) is { } off) found.Add(off);
                 if (Unusual.OddHour(d, now, tz) is { } odd) found.Add(odd);
                 var lastFive = recent.TryGetValue(h.Id, out var r) ? r.TakeLast(5).ToList() : [];
                 double? usual = _usualMs.TryGetValue(h.Id, out var u) ? u : null;
-                if (h.Online && Unusual.Slow(h.Id, NameOf(h), usual, lastFive) is { } slow) found.Add(slow);
+                if (h.Online && Unusual.Slow(h.Id, DeviceNames.Name(h, routerNames), usual, lastFive) is { } slow) found.Add(slow);
             }
 
             var fresh = new List<Unusual.Finding>();

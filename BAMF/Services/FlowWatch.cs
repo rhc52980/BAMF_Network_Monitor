@@ -221,7 +221,7 @@ public sealed class FlowWatch : BackgroundService
     private string NameOf(string mac)
     {
         var h = _store.GetAll().FirstOrDefault(x => string.Equals(x.Mac, mac, StringComparison.OrdinalIgnoreCase));
-        return h is null ? mac : $"{(h.CustomName != "" ? h.CustomName : h.Hostname is { Length: > 0 } and not "—" ? h.Hostname : h.Ip)} ({h.Ip})";
+        return h is null ? mac : _store.AlertLabel(h);
     }
 
     private bool Quiet(string mac)
@@ -377,7 +377,7 @@ public sealed class FlowWatch : BackgroundService
             var ports = _store.GetPorts(h.Id).Where(p => p.Open).Select(p => p.Port).ToList();
             int dests; lock (_lock) { if (!_loaded) Load(); dests = _dests.TryGetValue(h.Mac, out var n) ? n.Count : 0; }
             var moved = _store.TrafficTotals(first).TryGetValue(h.Mac, out var t) ? t.Rx + t.Tx : 0;
-            var name = h.CustomName != "" ? h.CustomName : h.Hostname is { Length: > 0 } and not "—" ? h.Hostname : h.Ip;
+            var name = _store.AlertName(h);
             var (title, detail) = FirstWeekText(name, h.Vendor, h.OsGuess, share, ports, dests, moved, !h.Known);
             await _scanner.SendGenericAlert(title, detail, "devices", ct, hostId: h.Id);
             sent++;

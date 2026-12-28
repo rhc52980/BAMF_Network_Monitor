@@ -95,7 +95,7 @@ public partial class ScannerService
     private string DescribeMac(string mac)
     {
         var h = _store.GetAll().FirstOrDefault(x => string.Equals(x.Mac, mac, StringComparison.OrdinalIgnoreCase));
-        var name = h is null ? "" : h.CustomName != "" ? h.CustomName : h.Hostname;
+        var name = h is null ? "" : DeviceNames.Own(h, _store.GetRouterNames());
         var vendor = (h?.Vendor is { Length: > 0 } v ? v : _oui.Lookup(mac)).Trim().Trim('(', ')');
         var bits = new[] { name, vendor }.Where(s => !string.IsNullOrWhiteSpace(s) && s != "—").Distinct().ToList();
         return bits.Count > 0 ? $"{mac} ({string.Join(", ", bits)})" : mac;

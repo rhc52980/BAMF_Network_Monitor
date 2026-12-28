@@ -19,7 +19,7 @@ public partial class ScannerService
             if (!OffHours.Within(w, local)) continue;
             var night = OffHours.StartDate(w, local);
             if (!SecurityDue($"offhours|{id}|{night:yyyy-MM-dd}", TimeSpan.FromHours(30))) continue;
-            var name = h.CustomName != "" ? h.CustomName : h.Hostname != "" ? h.Hostname : h.Ip;
+            var name = _store.AlertName(h);
             var title = $"{name} is on in its off hours";
             var detail = $"It answered at {local:HH:mm}. You said it should be off {OffHours.Describe(w)}. " +
                          "Set or clear a device's off hours from its menu (⋯), under Off hours.";

@@ -511,8 +511,9 @@ public sealed class TrafficMonitor : IDisposable
     {
         var h = _store.GetAll().FirstOrDefault(x => string.Equals(x.Mac, mac, StringComparison.OrdinalIgnoreCase));
         if (h is null) return mac;
-        var name = h.CustomName != "" ? h.CustomName : h.Hostname != "" ? h.Hostname : h.Ip;
-        return $"{name} ({h.Ip}, {mac}{(h.Vendor != "" ? ", " + h.Vendor : "")})";
+        var name = _store.AlertName(h);
+        var bits = new[] { name == h.Ip ? "" : h.Ip, mac, h.Vendor }.Where(b => b != "");
+        return $"{name} ({string.Join(", ", bits)})";
     }
 
     /// <summary>Raises an alert on another watch's behalf (the DHCP check), listed and delivered like the monitor's own, once a day per key.</summary>
