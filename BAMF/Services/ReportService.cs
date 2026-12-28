@@ -114,7 +114,10 @@ public sealed class ReportService : BackgroundService
         var since = now - period;
         var periodName = period.TotalDays >= 28 ? "the last 30 days" : period.TotalDays >= 6 ? "the last 7 days" : "the last 24 hours";
         var all = _store.GetAll().Where(h => !h.Forgotten && !h.Ignored).ToList();
-        string Name(HostRecord h) => h.CustomName != "" ? h.CustomName : h.Hostname != "" ? h.Hostname : h.Ip;
+        var routerNames = _store.GetRouterNames();
+        string Name(HostRecord h) => DeviceNames.Name(h, routerNames);
+        // A new device reads "name (address, vendor)", with no address in brackets when the address is its name.
+        string Described(HostRecord h) { var bits = string.Join(", ", new[] { Name(h) == h.Ip ? "" : h.Ip, h.Vendor }.Where(b => b != "")); return bits == "" ? Name(h) : $"{Name(h)} ({bits})"; }
         DateTime When(string iso) => DateTime.TryParse(iso, null, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var t) ? t : DateTime.MinValue;
 
         var online = all.Count(h => h.Online);
@@ -144,7 +147,7 @@ public sealed class ReportService : BackgroundService
         }
 
         var fresh = all.Where(h => When(h.FirstSeen) >= since).OrderByDescending(h => When(h.FirstSeen)).ToList();
-        var freshText = fresh.Count == 0 ? "None." : string.Join("; ", fresh.Take(8).Select(h => $"{Name(h)} ({h.Ip}{(h.Vendor != "" ? ", " + h.Vendor : "")})")) + (fresh.Count > 8 ? $"; and {fresh.Count - 8} more" : "");
+        var freshText = fresh.Count == 0 ? "None." : string.Join("; ", fresh.Take(8).Select(Described)) + (fresh.Count > 8 ? $"; and {fresh.Count - 8} more" : "");
         sb.AppendLine($"New devices: {freshText}");
         fields.Add(($"New devices ({fresh.Count})", freshText));
 

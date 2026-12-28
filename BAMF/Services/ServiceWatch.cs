@@ -131,7 +131,7 @@ public sealed class ServiceWatch : BackgroundService
 
     private async Task Alerts(HostStore.WatchedService s, HostRecord h, Sample sample, bool deviceOff, DateTime now, CancellationToken ct)
     {
-        var device = h.CustomName != "" ? h.CustomName : h.Hostname is { Length: > 0 } and not "—" ? h.Hostname : h.Ip;
+        var device = _store.AlertName(h);
         var what = $"{s.Name} on {device}";
         Track t;
         lock (_trackLock) { if (!_track.TryGetValue(s.Id, out t!)) _track[s.Id] = t = new Track(); }
@@ -159,7 +159,7 @@ public sealed class ServiceWatch : BackgroundService
             {
                 var mins = DateTime.TryParse(t.FirstFail, null, System.Globalization.DateTimeStyles.RoundtripKind, out var f) ? Math.Max(1, (int)Math.Round((now - f.ToUniversalTime()).TotalMinutes)) : 0;
                 await _scanner.SendGenericAlert($"{what} is answering again",
-                    $"{s.Name} on {device} ({h.Ip}) is back" + (mins > 0 ? $" after about {mins} minute{(mins == 1 ? "" : "s")}." : "."), "status-up", ct, hostId: h.Id);
+                    $"{s.Name} on {DeviceNames.WithAddress(device, h.Ip)} is back" + (mins > 0 ? $" after about {mins} minute{(mins == 1 ? "" : "s")}." : "."), "status-up", ct, hostId: h.Id);
             }
             t.Told = false;
         }

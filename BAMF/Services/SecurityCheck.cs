@@ -168,14 +168,14 @@ public sealed class SecurityCheck
         var row = _store.GetCerts().FirstOrDefault(c => c.HostId == h.Id && c.Port == port);
         if (row is null || row.Alerted == stage) return;
         _store.MarkCertAlerted(h.Id, port, stage);
-        var name = h.CustomName != "" ? h.CustomName : h.Hostname != "" ? h.Hostname : h.Ip;
+        var name = _store.AlertName(h);
         var date = TimeZoneInfo.ConvertTimeFromUtc(notAfter, TimeZoneInfo.Local).ToString("yyyy-MM-dd");
         var what = subject != "" ? $", for {subject}," : "";
         var (title, detail) = stage == "expired"
             ? ($"Certificate expired on {name}:{port}",
-               $"The HTTPS certificate on {name} ({h.Ip}) port {port}{what} expired on {date}. Browsers warn about it, and anything that checks certificates will refuse to connect.")
+               $"The HTTPS certificate on {DeviceNames.WithAddress(name, h.Ip)} port {port}{what} expired on {date}. Browsers warn about it, and anything that checks certificates will refuse to connect.")
             : ($"Certificate on {name}:{port} expires in {Math.Max(1, (int)Math.Ceiling(days))} days",
-               $"The HTTPS certificate on {name} ({h.Ip}) port {port}{what} expires on {date}. Renew it before then.");
+               $"The HTTPS certificate on {DeviceNames.WithAddress(name, h.Ip)} port {port}{what} expires on {date}. Renew it before then.");
         _store.AddAlert("cert", title, detail, h.Id);
         await _scanner.SendGenericAlert(title, detail, "cert", ct, hostId: h.Id);
     }

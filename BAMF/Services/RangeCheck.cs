@@ -46,7 +46,7 @@ public sealed class RangeCheck : BackgroundService
             {
                 var security = fresh.Any(f => f.Code == "unknown-fixed");
                 var title = $"{fresh.Count} devices are not where their address range says";
-                var detail = string.Join("; ", fresh.Take(6).Select(f => $"{f.Name} ({f.Ip}) {f.Why}")) + (fresh.Count > 6 ? $"; and {fresh.Count - 6} more" : "") +
+                var detail = string.Join("; ", fresh.Take(6).Select(f => $"{DeviceNames.WithAddress(f.Name, f.Ip)} {f.Why}")) + (fresh.Count > 6 ? $"; and {fresh.Count - 6} more" : "") +
                              ". Your address ranges are under Settings, Checks on your network.";
                 _store.AddAlert(security ? "security" : "rule", title, detail);
                 await _scanner.SendGenericAlert(title, detail, security ? "security" : "status", ct);
@@ -61,7 +61,7 @@ public sealed class RangeCheck : BackgroundService
         var security = f.Code == "unknown-fixed";
         var title = f.Code switch
         {
-            "unknown-fixed" => $"An unknown device is in {f.RangeName}: {f.Name} ({f.Ip})",
+            "unknown-fixed" => $"An unknown device is in {f.RangeName}: {DeviceNames.WithAddress(f.Name, f.Ip)}",
             "in-unreserved" => $"{f.Name} is in addresses you set aside: {f.Ip}",
             "static-in-pool" => $"{f.Name} has a static address inside the DHCP pool: {f.Ip}",
             _ => $"{f.Name} is on DHCP but inside {f.RangeName}: {f.Ip}",

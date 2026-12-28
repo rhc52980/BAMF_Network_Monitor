@@ -120,6 +120,7 @@ public sealed class RuleService : BackgroundService
         {
             var hosts = _store.GetAll().Where(h => !h.Ignored && !h.Forgotten).ToList();
             var tags = _store.GetTags();
+            var routerNames = _store.GetRouterNames();
             var now = DateTime.UtcNow;
             var local = TimeZoneInfo.ConvertTimeFromUtc(now, TimeZoneInfo.Local);
             var changed = false;
@@ -128,7 +129,7 @@ public sealed class RuleService : BackgroundService
                 foreach (var h in hosts.Where(h => Matches(rule.Target, h, tags)))
                 {
                     var key = rule.Id + ":" + h.Id;
-                    var name = NameOf(h);
+                    var name = DeviceNames.Name(h, routerNames);
                     switch (rule.Kind)
                     {
                         case "offline":
@@ -138,7 +139,7 @@ public sealed class RuleService : BackgroundService
                             if ((now - last).TotalMinutes < rule.Minutes) break;
                             if (_fired.TryGetValue(key, out var f) && f == h.LastSeen) break;   // this outage already alerted
                             _fired[key] = h.LastSeen; changed = true;
-                            await Fire(rule, h, $"{name} has been offline for {Ago(now - last)}", $"{name} ({h.Ip}) was last seen {Ago(now - last)} ago. Rule: {Describe(rule)}.", ct);
+                            await Fire(rule, h, $"{name} has been offline for {Ago(now - last)}", $"{DeviceNames.WithAddress(name, h.Ip)} was last seen {Ago(now - last)} ago. Rule: {Describe(rule)}.", ct);
                             break;
                         }
                         case "online":
@@ -146,7 +147,7 @@ public sealed class RuleService : BackgroundService
                             var was = _online.TryGetValue(key, out var w) ? w : (bool?)null;
                             _online[key] = h.Online;
                             if (was == false && h.Online)
-                                await Fire(rule, h, $"{name} is back online", $"{name} ({h.Ip}) is online again. Rule: {Describe(rule)}.", ct);
+                                await Fire(rule, h, $"{name} is back online", $"{DeviceNames.WithAddress(name, h.Ip)} is online again. Rule: {Describe(rule)}.", ct);
                             break;
                         }
                         case "wake":
@@ -172,7 +173,7 @@ public sealed class RuleService : BackgroundService
                             var day = local.ToString("yyyy-MM-dd");
                             if (_fired.TryGetValue(key, out var f) && f == day) break;
                             _fired[key] = day; changed = true;
-                            await Fire(rule, h, $"{name} is online at {local:HH:mm}", $"{name} ({h.Ip}) is online during {rule.From}–{rule.To}. Rule: {Describe(rule)}.", ct);
+                            await Fire(rule, h, $"{name} is online at {local:HH:mm}", $"{DeviceNames.WithAddress(name, h.Ip)} is online during {rule.From}–{rule.To}. Rule: {Describe(rule)}.", ct);
                             break;
                         }
                     }
@@ -224,12 +225,7 @@ public sealed class RuleService : BackgroundService
     }
 
     /// <summary>A device's name for an alert: its own, its hostname, the router's name for it, or its address.</summary>
-    private string NameOf(HostRecord h)
-    {
-        if (h.CustomName != "") return h.CustomName;
-        if (h.Hostname != "") return h.Hostname;
-        return _store.GetRouterNames().TryGetValue(h.Mac, out var n) && n != "" ? n : h.Ip;
-    }
+    private string NameOf(HostRecord h) => _store.AlertName(h);
 
     /// <summary>The days a wake rule runs on.</summary>
     public static readonly Dictionary<string, DayOfWeek[]> WakeDays = new()
@@ -303,7 +299,7 @@ public sealed class RuleService : BackgroundService
         var name = NameOf(h);
         var list = string.Join(", ", newly.Select(p => p.Service != "" ? $"{p.Port} ({p.Service})" : p.Port.ToString()));
         var title = $"New open port{(newly.Count == 1 ? "" : "s")} on {name}: {list}";
-        var detail = $"{name} ({h.Ip}) is now listening on {list}, which it wasn't the last time BAMF scanned it." +
+        var detail = $"{DeviceNames.WithAddress(name, h.Ip)} is now listening on {list}, which it wasn't the last time BAMF scanned it." +
             (closed.Count > 0 ? $" Closed since then: {string.Join(", ", closed)}." : "");
         if (_store.IsSnoozed(h.Id)) { _store.AddAlert("port", title, detail + " Not sent: it's snoozed.", h.Id); return newly.Count; }
         _store.AddAlert("port", title, detail, h.Id);

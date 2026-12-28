@@ -252,8 +252,7 @@ public partial class ScannerService
     {
         if (!Takes("status")) return;
 
-        var name = host.CustomName != "" ? host.CustomName
-                 : (host.Hostname != "" ? host.Hostname : host.Mac);
+        var name = _store.AlertName(host);
         if (!snoozeOver && _store.IsSnoozed(host.Id))
         {
             _log.LogInformation("{Name} is snoozed: not sending its {State} alert", name, up ? "back online" : "offline");
@@ -274,8 +273,8 @@ public partial class ScannerService
 
         var title = up ? $"{name} is back online" : $"{name} went offline";
         var text = up
-            ? $"BAMF: {name} ({host.Ip}) is back online" + (downFor is not null ? $" after {downFor} down" : "")
-            : $"BAMF: {name} ({host.Ip}) went offline";
+            ? $"BAMF: {DeviceNames.WithAddress(name, host.Ip)} is back online" + (downFor is not null ? $" after {downFor} down" : "")
+            : $"BAMF: {DeviceNames.WithAddress(name, host.Ip)} went offline";
         if (snoozeOver) text += up ? ", seen as its snooze ended" : ", and was still offline when its snooze ended";
 
         HttpRequestMessage Build(string url, string format)

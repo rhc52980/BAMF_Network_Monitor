@@ -81,6 +81,7 @@ public sealed class SegmentationCheck : BackgroundService
         var tags = _store.GetTags();
         var icons = _store.GetDeviceTypes();
         var names = _store.GetTypeNames();
+        var routerNames = _store.GetRouterNames();
         var found = new List<Finding>();
         foreach (var h in _store.GetAll().Where(h => !h.Forgotten && !h.Ignored && h.Subnet != ""))
         {
@@ -88,7 +89,7 @@ public sealed class SegmentationCheck : BackgroundService
             {
                 if (!Matches(r, h, tags.GetValueOrDefault(h.Id), icons.GetValueOrDefault(h.Id), names.GetValueOrDefault(h.Id), out var why)) continue;
                 var wrong = r.Where == "on" ? !h.Subnet.Equals(r.Network, StringComparison.OrdinalIgnoreCase) : h.Subnet.Equals(r.Network, StringComparison.OrdinalIgnoreCase);
-                if (wrong) found.Add(new Finding(r.Id, r.Label, h.Id, Cutover.NameOf(h), h.Ip, h.Subnet, r.Network, r.Where, why));
+                if (wrong) found.Add(new Finding(r.Id, r.Label, h.Id, DeviceNames.Name(h, routerNames), h.Ip, h.Subnet, r.Network, r.Where, why));
             }
         }
         return found.OrderBy(f => f.Rule, StringComparer.OrdinalIgnoreCase).ThenBy(f => f.Ip, StringComparer.Ordinal).ToList();
@@ -130,7 +131,7 @@ public sealed class SegmentationCheck : BackgroundService
     private async Task Raise(Finding f, CancellationToken ct)
     {
         var title = $"{f.Name} is on {_store.AlertNetName(f.Network)}, outside your \"{f.Rule}\" rule";
-        var detail = $"{f.Name} ({f.Ip}) matched your rule \"{f.Rule}\" ({f.Why}) and is on {_store.AlertNetName(f.Network)}, {Wording(f)}. " +
+        var detail = $"{DeviceNames.WithAddress(f.Name, f.Ip)} matched your rule \"{f.Rule}\" ({f.Why}) and is on {_store.AlertNetName(f.Network)}, {Wording(f)}. " +
                      "If it is where it should be, change the rule or give the device a tag the rule doesn't pick; if not, it may be on the wrong Wi-Fi network or switch port.";
         _log.LogWarning("Segmentation: {Title}", title);
         _store.AddAlert("security", title, detail, f.HostId);

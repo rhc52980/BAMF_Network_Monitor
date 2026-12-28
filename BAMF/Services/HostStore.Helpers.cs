@@ -108,6 +108,12 @@ public partial class HostStore
         }
     }
 
+    /// <summary>The name a notification uses for a device, in the dashboard's order, or its address when it has none.</summary>
+    public string AlertName(HostRecord h) => DeviceNames.Name(h, GetRouterNames());
+
+    /// <summary>The name and address a notification uses for a device. The address comes once, not twice, when it is the only name.</summary>
+    public string AlertLabel(HostRecord h) => DeviceNames.Label(h, GetRouterNames());
+
     /// <summary>
     /// Copies router names into BAMF's own names. Only devices with no name of
     /// their own, unless overwrite. Returns how many it named.

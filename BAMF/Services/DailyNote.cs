@@ -40,7 +40,8 @@ public sealed class DailyNote : BackgroundService
         var unusual = _store.RecentUnusual(24).Where(u => u.ResolvedAt is null).ToList();
         var internetDown = _wan.Enabled && _wan.Current is not null;
         var score = _score.Enabled ? _score.Now() : null;
-        string Name(HostRecord h) => h.CustomName != "" ? h.CustomName : h.Hostname is { Length: > 0 } and not "—" ? h.Hostname : h.Ip;
+        var routerNames = _store.GetRouterNames();
+        string Name(HostRecord h) => DeviceNames.Name(h, routerNames);
 
         var fields = new List<(string, string)>();
         var sb = new StringBuilder();
