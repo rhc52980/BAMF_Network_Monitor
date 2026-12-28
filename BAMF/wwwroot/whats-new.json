@@ -2,6 +2,13 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.86.0",
+      "date": "2026-12-28",
+      "items": [
+        "Notifications now name a device the way the dashboard does: the name you gave it, the name it calls itself, the name your router or firewall knows it by (a Firewalla's, for instance), then one it announced over mDNS, with its address after it in brackets. A device with no name shows its address once, where it used to read \"192.168.1.102 (192.168.1.102) started talking to somewhere new\". This covers the new-destination, scan, abnormal-upload, offline and back-online, flapping, slow-ping, service, open-port, certificate, off-hours and unusual-activity alerts, the address-range and segmentation findings, and the weekly report and daily note. An offline or back-online alert for a device with no name used to show its MAC address as the name; it now shows its address."
+      ]
+    },
+    {
       "version": "2.85.0",
       "date": "2026-12-27",
       "items": [
