@@ -312,7 +312,7 @@ function renderServices() {
   html.push(block("On your devices", svc.length
     ? shown.map(s => {
         const list = [...s.hosts.values()].sort((a, b) => dispName(a).localeCompare(dispName(b)));
-        const chips = list.slice(0, 6).map(h => `<button type="button" class="svc-chip${h.online ? "" : " off"}" data-id="${h.id}" title="${esc(h.ip)}">${esc(dispName(h))}</button>`).join("");
+        const chips = list.slice(0, 6).map(h => `<button type="button" class="svc-chip${h.online ? "" : " off"}" data-id="${h.id}" title="${esc(dispName(h) + " · " + h.ip)}">${esc(dispName(h))}</button>`).join("");
         return `<div class="svc-row top"><span class="svc-name">${esc(s.label)}</span><span class="svc-count" title="${esc([...s.how].join(" and "))}">${list.length}</span><span class="svc-chips">${chips}${list.length > 6 ? `<span class="meta">+${list.length - 6} more</span>` : ""}</span></div>`;
       }).join("") + (svc.length > SERVICES_SHOWN ? `<button type="button" class="toggle" id="svcMore" style="margin-top:6px">${servicesAll ? "Show fewer" : `Show all ${svc.length}`}</button>` : "")
     : note("None seen. Ports found open by a scan, and services devices announce over mDNS, are listed here. Scan → Health check scans the common ports of every device that's online.")));

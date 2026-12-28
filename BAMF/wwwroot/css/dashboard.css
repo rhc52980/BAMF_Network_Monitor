@@ -725,7 +725,7 @@
   .svc-name { flex: 0 0 150px; font-weight: 600; }
   .svc-count { flex: 0 0 22px; text-align: right; color: var(--text-dim); font-size: 11.5px; padding-top: 1px; }
   .svc-chips { display: flex; flex-wrap: wrap; gap: 4px 5px; flex: 1; min-width: 0; align-items: center; }
-  .svc-chip { font: inherit; font-size: 11.5px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); cursor: pointer; }
+  .svc-chip { font: inherit; font-size: 11.5px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .svc-chip:hover, .svc-chip:focus-visible { border-color: var(--accent); outline: none; }
   .svc-chip.off { color: var(--text-dim); }
   .svc-part { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }

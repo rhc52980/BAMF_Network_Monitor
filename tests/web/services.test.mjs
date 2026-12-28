@@ -198,3 +198,12 @@ test("pressing the address loads the history under it, shows loading and failure
   await new Promise(r => setTimeout(r, 0));
   assert.match(bad.ipHistPanelHtml(), /role="alert">Couldn't load the history: BAMF didn't answer\. <button[^>]*id="svcIpHistRetry"/);
 });
+
+test("a device chip with a very long name shortens instead of widening the page, and its tooltip has the whole name", () => {
+  // Names like "amzn.dmgr:B9218205B42D4529C8AB6D86C0505EC3:xnVDMM+4u1:863999" have no spaces to wrap at, and made the Activity page scroll sideways on a phone.
+  const css = readFileSync("BAMF/wwwroot/css/dashboard.css", "utf8");
+  const rule = css.match(/\.svc-chip \{([^}]*)\}/)[1];
+  for (const want of ["max-width: 100%", "overflow: hidden", "text-overflow: ellipsis", "white-space: nowrap"]) assert.ok(rule.includes(want), `.svc-chip needs ${want}`);
+  const js = readFileSync("BAMF/wwwroot/js/services.js", "utf8");
+  assert.ok(js.includes('title="${esc(dispName(h) + " \u00b7 " + h.ip)}"'), "the chip's tooltip is its name, then its address");
+});
