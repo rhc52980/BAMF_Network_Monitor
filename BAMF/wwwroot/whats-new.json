@@ -2,6 +2,14 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.88.0",
+      "date": "2026-12-29",
+      "items": [
+        "New: watchlists. Make a list of domain names (example.com, or *.example.com for everything under it), choose which devices it applies to, and BAMF tells you when one of them looks a name up, naming the device the way every other alert does. It reads your router's DNS log, the same Zeek dns.log the DNS filter card uses, at the path already set under Settings > Scanning, and keeps only what matched, for 90 days.",
+        "A catch is a lookup, not a connection: it shows a device asked for the name, not that it got there, and the alert says so. Each list waits (a day, unless you choose 1 hour to a week) before repeating itself for the same device and name, a snoozed device is recorded but not alerted, and a restart doesn't repeat what was already said. Off by default: Settings > Alerts > Watch for these names. Addresses and ranges aren't supported yet."
+      ]
+    },
+    {
       "version": "2.87.0",
       "date": "2026-12-28",
       "items": [
