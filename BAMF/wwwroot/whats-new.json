@@ -2,6 +2,13 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.87.0",
+      "date": "2026-12-28",
+      "items": [
+        "Fixed the Activity page scrolling sideways on a phone. The device chips under Network services > On your devices couldn't shorten a long name with no spaces in it (some smart speakers announce names like \"amzn.dmgr:B9218205...\"), so one of them could make the whole page wider than the screen. A long name now ends in \"...\", and hovering the chip shows the whole name and its address."
+      ]
+    },
+    {
       "version": "2.86.0",
       "date": "2026-12-28",
       "items": [
