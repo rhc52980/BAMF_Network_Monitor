@@ -1022,6 +1022,24 @@
           <span class="set-field"><button type="button" class="arp-toggle" id="setServiceWatch" aria-label="Watch services" aria-pressed="false"><span class="pill"></span><span class="tstate"></span></button></span>
         </label>
       </div>
+      <div class="set-card" id="watchlistSetCard">
+        <div class="set-card-title">Destination watchlists</div>
+        <p class="modal-help">
+          Hear about it when a device looks up a name you picked, such as the hosts a gadget talks to behind your back. Lists are made on the Activity tab:
+          domain names (<code>example.com</code>, or <code>*.example.com</code> for everything under it), the devices they apply to, and how long to wait before telling you about the same
+          device and name again (a day, unless you choose otherwise). BAMF reads your router's own DNS log, at the path you gave under <strong>The router's DNS log</strong> in the Scanning
+          settings, read only, and keeps only what matched, for 90 days.
+          <strong>A match is a lookup, not a connection:</strong> it shows the device asked for the name, not that it got there.
+          Alerts go to the destinations with <strong>Security</strong> ticked under <strong>Sends</strong>, and quiet hours hold them like any other.
+          Off by default; lists you add while it's off start working when it's switched on.
+        </p>
+        <label class="set-row">
+          <span class="set-label">Watch for these names
+            <span class="set-hint" id="watchlistStatus"></span>
+          </span>
+          <span class="set-field"><button type="button" class="arp-toggle" id="setWatchlists" aria-label="Watch for these names" aria-pressed="false"><span class="pill"></span><span class="tstate"></span></button></span>
+        </label>
+      </div>
       <div class="set-card" id="rulesCard">
         <div class="set-card-title">Alert rules and quiet hours</div>
         <p class="modal-help">
@@ -2038,6 +2056,53 @@
         </div>
       </div>
     </div>
+    <div class="act-card wl-card" id="wlCard">
+      <h3>Watchlists</h3>
+      <div class="sub" id="wlSub"></div>
+      <div class="wl-warn" id="wlWarn" role="status" hidden></div>
+      <div id="wlBody"></div>
+      <div class="svw-foot">
+        <span class="sub" id="wlNote"></span>
+        <button type="button" class="toggle" id="wlAddBtn">Add a list</button>
+      </div>
+      <div class="svw-add" id="wlEdit" hidden>
+        <div class="svw-add-title" id="wlEditTitle">Add a list</div>
+        <div class="wl-form">
+          <label>Name <input class="tl-in" id="wlName" maxlength="60" autocomplete="off" placeholder="Amazon Sidewalk" aria-label="Name of the list"></label>
+          <label>Domain names
+            <textarea class="tl-in wl-names" id="wlPatterns" rows="5" spellcheck="false" autocomplete="off" aria-describedby="wlPatHelp" placeholder="example.com&#10;*.example.com"></textarea>
+          </label>
+          <div class="sub" id="wlPatHelp">One name per line. <code>example.com</code> is only that name. <code>*.example.com</code> is every name under it, such as <code>www.example.com</code>, but not <code>example.com</code> itself. Addresses and ranges aren't supported yet.</div>
+          <fieldset class="wl-scope">
+            <legend>Applies to</legend>
+            <label class="wl-radio"><input type="radio" name="wlScope" value="all" checked> All devices</label>
+            <label class="wl-radio"><input type="radio" name="wlScope" value="some"> Only these devices</label>
+          </fieldset>
+          <div id="wlSomeWrap" hidden>
+            <input class="tl-in wl-filter" id="wlSomeFilter" type="search" autocomplete="off" placeholder="Filter devices" aria-label="Filter the devices this list applies to">
+            <div class="wl-devs" id="wlSomeList" role="group" aria-label="Devices this list applies to"></div>
+          </div>
+          <details class="wl-except" id="wlExceptWrap">
+            <summary id="wlExceptSum">Leave some devices out</summary>
+            <input class="tl-in wl-filter" id="wlExceptFilter" type="search" autocomplete="off" placeholder="Filter devices" aria-label="Filter the devices to leave out">
+            <div class="wl-devs" id="wlExceptList" role="group" aria-label="Devices this list never applies to"></div>
+          </details>
+          <label>Say it again for the same device and name after
+            <span class="svw-ms"><input class="tl-in wl-hours" id="wlCooldown" type="number" min="1" max="168" step="1" value="24" aria-label="Hours before the same device and name is told again"> hours</span>
+          </label>
+          <label class="wl-radio"><input type="checkbox" id="wlOn" checked> This list is on</label>
+        </div>
+        <div class="svw-actions">
+          <button type="button" class="toggle" id="wlSave">Save list</button>
+          <button type="button" class="toggle" id="wlCancel">Cancel</button>
+          <span class="svw-result" id="wlResult" role="status"></span>
+        </div>
+      </div>
+      <details class="wl-history" id="wlHistory">
+        <summary id="wlHistSum">Recent catches</summary>
+        <div id="wlHits"></div>
+      </details>
+    </div>
     <!-- After Network services, so the Internet card keeps a row of its own height: a card shares its row's height,
          and the score card at the front of the tab moved this one up beside the tall services card. -->
     <div class="act-card" id="setLogCard">
@@ -2653,6 +2718,7 @@
 <script src="js/internet.js"></script>
 <script src="js/services.js"></script>
 <script src="js/servicewatch.js"></script>
+<script src="js/watchlists.js"></script>
 <script src="js/sites.js"></script>
 <script src="js/settings.js"></script>
 <script src="js/view3d.js"></script>

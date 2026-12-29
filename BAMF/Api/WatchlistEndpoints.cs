@@ -1,0 +1,84 @@
+using LanWatch.Services;
+
+namespace LanWatch.Api;
+
+/// <summary>Destination watchlists: the lists, what each has caught, the devices to choose from, and the switch. Names only; a lookup is not a connection.</summary>
+internal static class WatchlistEndpoints
+{
+    private static object Row(Watchlist w, HostStore store, DateTime now)
+    {
+        var (count, last) = store.WatchlistHitSummary(w.Id, now.AddDays(-7));
+        return new
+        {
+            id = w.Id, name = w.Name, on = w.On, patterns = w.Patterns, scope = w.Scope, devices = w.Devices, except = w.Except,
+            cooldownHours = w.CooldownHours, hits7d = count, lastHit = last,
+        };
+    }
+
+    private static object HitRow(HostStore.WatchlistHit h) =>
+        new { id = h.Id, at = h.At, listId = h.ListId, list = h.ListName, mac = h.Mac, ip = h.Ip, device = h.Device, domain = h.Domain, pattern = h.Pattern, alerted = h.Alerted };
+
+    public static void Map(WebApplication app)
+    {
+        app.MapGet("/api/watchlists", (HostStore store, WatchlistWatch watch, DnsClientLog log) =>
+        {
+            var now = DateTime.UtcNow;
+            var names = store.GetRouterNames();
+            var state = watch.Snapshot();
+            return Results.Json(new
+            {
+                enabled = store.WatchlistsOn,
+                max = Watchlists.Max, maxPatterns = Watchlists.MaxPatterns, defaultCooldownHours = Watchlists.DefaultCooldownHours,
+                minCooldownHours = Watchlists.MinCooldownHours, maxCooldownHours = Watchlists.MaxCooldownHours, keepDays = HostStore.WatchlistKeepDays,
+                log = new { path = log.Path, set = log.Path != "", reading = state.Reading, error = state.Error, archiveError = state.ArchiveError, lastRead = state.LastRead },
+                lists = store.GetWatchlists().Select(w => Row(w, store, now)),
+                devices = store.GetAll().Where(h => !h.Forgotten && !h.Ignored && ZeekDns.NormalizeMac(h.Mac) != "")
+                    .OrderBy(h => DeviceNames.Name(h, names), StringComparer.OrdinalIgnoreCase)
+                    .Select(h => new { mac = ZeekDns.NormalizeMac(h.Mac), name = DeviceNames.Name(h, names), ip = h.Ip }),
+                recent = store.GetWatchlistHits(null, 50).Select(HitRow),
+            });
+        });
+
+        app.MapGet("/api/watchlists/hits", (string? list, int? limit, HostStore store) =>
+            Results.Json(store.GetWatchlistHits(string.IsNullOrWhiteSpace(list) ? null : list, limit ?? 200).Select(HitRow)));
+
+        app.MapPost("/api/settings/watchlists", (ActiveArpRequest body, HostStore store) =>
+        {
+            store.SetSetting("watchlistsOn", body.Enabled ? "true" : "false");
+            return Results.Json(new { enabled = body.Enabled });
+        });
+
+        app.MapPost("/api/watchlists", (WatchlistInput body, HostStore store) =>
+        {
+            var lists = store.GetWatchlists();
+            if (lists.Count >= Watchlists.Max) return Results.Conflict(new { error = $"BAMF keeps at most {Watchlists.Max} watchlists." });
+            var bad = Watchlists.Build(body, lists, null, out var list);
+            if (bad is not null) return Results.BadRequest(new { error = bad });
+            list.Id = Guid.NewGuid().ToString("N")[..8];
+            lists.Add(list);
+            store.SaveWatchlists(lists);
+            return Results.Json(new { id = list.Id });
+        });
+
+        app.MapPut("/api/watchlists/{id}", (string id, WatchlistInput body, HostStore store) =>
+        {
+            var lists = store.GetWatchlists();
+            var at = lists.FindIndex(l => l.Id == id);
+            if (at < 0) return Results.NotFound(new { error = "That list is gone. Reload the page." });
+            var bad = Watchlists.Build(body, lists, lists[at], out var list);
+            if (bad is not null) return Results.BadRequest(new { error = bad });
+            lists[at] = list;
+            store.SaveWatchlists(lists);
+            return Results.Json(new { id });
+        });
+
+        app.MapDelete("/api/watchlists/{id}", (string id, HostStore store) =>
+        {
+            var lists = store.GetWatchlists();
+            if (lists.RemoveAll(l => l.Id == id) == 0) return Results.NotFound();
+            store.SaveWatchlists(lists);
+            store.DeleteWatchlistHits(id);
+            return Results.Ok();
+        });
+    }
+}
