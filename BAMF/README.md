@@ -246,6 +246,7 @@ step:
 | `js/activity.js` | The Activity tab: the feed, alerts, settings changes, top talkers, network hygiene, what changed |
 | `js/cardlayout.js` | Arranging the Activity cards (their order, which are folded and which are hidden) and each Settings section's (order and folded), kept in the browser |
 | `js/servicewatch.js` | The service watch card on Activity: what is watched, its last day, the add panel, and its Settings switch |
+| `js/watchlists.js` | The watchlists card on Activity: the lists, the editor, the recent catches, and the Settings switch |
 | `js/map.js` | The network map, and printing it |
 | `js/dialogs.js` | The device dialogs, the scan panel, Find port and switch counters |
 | `js/themes.js` | Themes, Holiday Spirit, Night mode, compact rows and the intruders |
@@ -2283,6 +2284,12 @@ scan, or delete a thing.
 | POST | `/api/service-watch/try` | The same body; checks once without saving and answers `{"ok", "ms", "slow", "error", "url", "summary"}` |
 | DELETE | `/api/service-watch/{id}` | Stop watching a service, and drop its readings |
 | POST | `/api/settings/service-watch` | Body `{"enabled": false}` — switch the service watch off, or back on |
+| GET | `/api/watchlists` | The watchlists: `{"enabled", "max", "maxPatterns", "defaultCooldownHours", "minCooldownHours", "maxCooldownHours", "keepDays", "log": {"path", "set", "reading", "error", "archiveError", "lastRead"}, "lists": [{"id", "name", "on", "patterns", "scope", "devices", "except", "cooldownHours", "hits7d", "lastHit"}], "devices": [{"mac", "name", "ip"}], "recent": [{"id", "at", "listId", "list", "mac", "ip", "device", "domain", "pattern", "alerted"}]}`. `scope` is `all` or `some`; `devices` and `except` are MAC addresses |
+| GET | `/api/watchlists/hits` | The history, newest first: `?list=` one list's id, `?limit=` up to 1000, default 200. The same rows as `recent` |
+| POST | `/api/watchlists` | Body `{"name", "patterns": "one name per line", "scope", "devices": [mac], "except": [mac], "cooldownHours", "on"}` — make a list. 400 with `{"error"}` in plain words when something is wrong; 409 at 20 lists |
+| PUT | `/api/watchlists/{id}` | The same body — change a list |
+| DELETE | `/api/watchlists/{id}` | Delete a list and its history |
+| POST | `/api/settings/watchlists` | Body `{"enabled": true}` — switch the watchlists on, or back off. Off by default |
 | GET | `/api/dhcp-probe` | The DHCP check: `{"enabled", "hours", "alertOnSilence", "nextDue", "clientMac", "last": {"at", "error", "networks": [{"subnet", "selfIp", "error", "offers": [{"server", "mac", "offered", "mask", "gateways", "dns", "domain", "leaseSeconds", "ntp"}]}]}}` |
 | POST | `/api/settings/dhcp-probe` | Body `{"enabled": true, "hours": 24, "alertOnSilence": true, "alertOnGateway": true}`, any of them — on or off, how often (1 to 168 hours, 24 by default), whether to alert when a network's DHCP goes quiet, and whether to alert when an offer names a different gateway |
 | GET | `/api/off-hours` | `{"enabled", "devices": [{"hostId", "from", "to", "days", "text"}]}`: every device with hours it should be off. `GET /api/hosts` gives each host's `offHours` (the same, or null) |
@@ -4297,6 +4304,56 @@ services are watched. A service that is down takes 4 points off the network scor
 up to 12. **Settings → Alerts → Watch services** switches the whole thing off.
 It's on by default, but it does nothing until a service is added, and each check
 is one small request to a device on your own network.
+
+### Destination watchlists: who looked up what?
+
+Some things on a network talk to places you'd like to know about: the hosts a
+gadget calls home to, a service you've blocked in your head but not on the
+router. A **watchlist** is a short list of domain names, and BAMF tells you
+when a device looks one up.
+
+It reads your router's own DNS log, the Zeek `dns.log` that a Firewalla keeps,
+at the path you gave under **Settings → Scanning → The router's DNS log** (the
+same file the DNS filter card uses, and it is read the same way: read only, with
+the folder of finished log files too if you gave one). It follows the log as it
+grows, checks each line against your lists, and keeps nothing but the matches.
+
+**A match is a lookup, not a connection.** It shows that a device asked for the
+name. It doesn't show that the device connected, and the alert and the history
+both say so. Telling the two apart needs the router's connection logs, which
+BAMF doesn't read yet.
+
+A list has:
+
+- **Domain names**, one per line. `example.com` is only that name.
+  `*.example.com` is every name under it, at any depth (`a.b.example.com`), but
+  not `example.com` itself; write both to catch both. Addresses and ranges aren't
+  supported yet. Up to 100 names a list, and up to 20 lists.
+- **Which devices.** All of them, or only the ones you tick, and a short list of
+  devices to leave out whatever else it says. Devices are held by their MAC
+  address, so a list still applies when one changes address.
+- **A wait**, one hour to a week, a day unless you choose otherwise. After a device
+  has been caught on a name, BAMF stays quiet about that device and that name for
+  the wait. Another device, or another name, is told straight away.
+- **A switch of its own**, so a list can be kept without listening.
+
+The alert names the device the way every other alert does (its name, its address
+once), the name it looked up, and the list. It's a **Security** alert, so it goes
+to the destinations that take those, and quiet hours hold it. A snoozed device is
+recorded but not alerted about, and an ignored device is skipped. If more than ten
+match in one round (a list of names that a device suddenly asks for all at once),
+ten alerts go out and one more says how many were left.
+
+**Recent catches** on the card is the history: when, the device, the name, the
+list, kept for 90 days. A list that is deleted takes its history with it. A
+lookup from before BAMF began following the log is never alerted, so a restart
+doesn't read out the last day (a few minutes of grace aside), and the history
+remembers what was said, so a restart doesn't say it again.
+
+It's **off by default**: **Settings → Alerts → Watch for these names** switches
+it on, and lists made while it's off start working then. Nothing else about BAMF
+changes when it's off. If the log's path isn't set or can't be read, the card says
+so and what to check, in plain words.
 
 ### Unusual activity
 

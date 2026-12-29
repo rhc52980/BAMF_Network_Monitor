@@ -723,6 +723,7 @@ function render() {
     loadScore();
     loadFlows();
     loadServiceWatch();
+    loadWatchlists();
     loadDhcpProbe();
     loadSecurity().then(() => { renderHygiene(); renderServices(); });
     loadGreyNoise().then(() => { renderHygiene(); renderServices(); });
