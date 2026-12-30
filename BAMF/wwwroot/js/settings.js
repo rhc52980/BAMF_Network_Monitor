@@ -1947,6 +1947,7 @@ async function loadSettings() {
   loadUnusualSetting();
   loadServiceWatch();
   loadWatchlists();
+  loadSyslog();
   loadDhcpProbe();
 
   const roEl = $("setReadOnly");

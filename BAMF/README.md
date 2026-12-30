@@ -247,6 +247,7 @@ step:
 | `js/cardlayout.js` | Arranging the Activity cards (their order, which are folded and which are hidden) and each Settings section's (order and folded), kept in the browser |
 | `js/servicewatch.js` | The service watch card on Activity: what is watched, its last day, the add panel, and its Settings switch |
 | `js/watchlists.js` | The watchlists card on Activity: the lists, the editor, the recent catches, and the Settings switch |
+| `js/syslog.js` | The Firewall events card in Settings → Alerts: the switch, port and senders, the counts, the recent blocks and the lines BAMF didn't understand |
 | `js/map.js` | The network map, and printing it |
 | `js/dialogs.js` | The device dialogs, the scan panel, Find port and switch counters |
 | `js/themes.js` | Themes, Holiday Spirit, Night mode, compact rows and the intruders |
@@ -2290,6 +2291,10 @@ scan, or delete a thing.
 | PUT | `/api/watchlists/{id}` | The same body — change a list |
 | DELETE | `/api/watchlists/{id}` | Delete a list and its history |
 | POST | `/api/settings/watchlists` | Body `{"enabled": true}` — switch the watchlists on, or back off. Off by default |
+| GET | `/api/syslog` | Firewall events: `{"enabled", "port", "defaultPort", "allow": [ip], "mostAllowed", "alertBlocks", "keepDays", "alertWaitHours", "listening", "error", "since", "stats": {"received", "refused", "lastRefused", "rateLimited", "notUnderstood", "passed", "blocks", "noDevice", "overflow"}, "unrecognised": [{"at", "from", "text"}], "recent": [{"hour", "last", "mac", "ip", "device", "dst", "port", "proto", "iface", "count"}]}`. The counts and `unrecognised` are in memory since it was switched on |
+| GET | `/api/syslog/blocks` | What the firewall blocked, newest first: `?device=` a device's MAC (or its address when it has none), `?limit=` up to 1000, default 200. The same rows as `recent` |
+| GET | `/api/syslog/summary` | For a script or an assistant to read: `?hours=` (1 to 336, default 24) gives `{"hours", "since", "devices": [{"device", "mac", "ip", "blocks", "last", "top": [{"dst", "port", "proto", "count", "last"}]}]}`, busiest device first, its five busiest destinations each |
+| POST | `/api/settings/syslog` | Body any of `{"enabled", "port", "allow": "one IPv4 address per line", "alertBlocks"}`; what is left out is kept. The answer is the same as `GET /api/syslog`, so it says whether the port opened. 400 with `{"error"}` in plain words for a bad port or address |
 | GET | `/api/dhcp-probe` | The DHCP check: `{"enabled", "hours", "alertOnSilence", "nextDue", "clientMac", "last": {"at", "error", "networks": [{"subnet", "selfIp", "error", "offers": [{"server", "mac", "offered", "mask", "gateways", "dns", "domain", "leaseSeconds", "ntp"}]}]}}` |
 | POST | `/api/settings/dhcp-probe` | Body `{"enabled": true, "hours": 24, "alertOnSilence": true, "alertOnGateway": true}`, any of them — on or off, how often (1 to 168 hours, 24 by default), whether to alert when a network's DHCP goes quiet, and whether to alert when an offer names a different gateway |
 | GET | `/api/off-hours` | `{"enabled", "devices": [{"hostId", "from", "to", "days", "text"}]}`: every device with hours it should be off. `GET /api/hosts` gives each host's `offHours` (the same, or null) |
@@ -4378,6 +4383,60 @@ it on, and lists made while it's off start working then. Nothing else about BAMF
 changes when it's off. If the log's path isn't set or can't be read, or the
 `ssl.log` isn't beside it for a list that wants connections, the card says so and
 what to check, in plain words.
+
+### Firewall events: what did the firewall stop?
+
+A firewall that keeps a filter log (OPNsense and pfSense do, and write it the same
+way) can send it to another machine over syslog. BAMF can be that machine, for one
+purpose: to tell you when the firewall **blocked** something one of your devices
+sent. It is not a log store. It keeps no log lines, and it isn't a replacement for
+the log server you may already run.
+
+What it keeps is one row for each device, destination and hour: the device, where it
+was going (the address, the port and TCP, UDP or whatever it was), how many times,
+and when last. That is **Recent blocks** on the card, for 14 days, and it's what the
+summary endpoint gives a script or an assistant. A block of a packet that came *from*
+the internet (a scan) is not kept, since it says nothing about a device, and neither
+is anything that isn't a block. IPv6 blocks are counted but not yet matched to a
+device, which BAMF finds by its IPv4 address.
+
+**Settings → Alerts → Firewall events (syslog)** is the card, and it is **off by
+default**. While the switch is off BAMF opens no port. Switching it on opens a UDP
+port (5514 unless you choose another; ports below 1024 need extra rights), switching
+it off closes it again straight away, and neither needs a restart. A listening port is
+a door, so it's narrow:
+
+- **Only the senders you list.** Give it the firewall's own address, such as
+  `192.168.1.1`. A datagram from any other address is counted, dropped without
+  being read, and the last such address is shown so you can see a mistake. With no sender
+  listed, everything is refused. Up to 20 IPv4 addresses.
+- **A rate limit.** At most 1,000 lines a second, from all senders together, and at most
+  5,000 different blocks held at once; what is over is counted and dropped.
+- **Written once a minute**, not as lines come, so a small SD card isn't written to for
+  every packet.
+
+On the firewall, add BAMF as a remote syslog destination: under **System → Settings →
+Logging** on OPNsense (a *target*; older versions call it *Remote*), under **Status → System
+Logs → Settings → Remote Logging Options** on pfSense. The menu names change a little between
+versions. Send the **firewall** (filter) events, over **UDP**, to BAMF's address and port. Both syslog formats (RFC 3164 and 5424) are read. The time the line
+arrived is used, not the firewall's own clock. In Docker, BAMF's compose file already uses
+host networking, so the port is open on the machine; on a plain bridged container
+publish it with `-p 5514:5514/udp`. The Home Assistant add-on doesn't expose it yet.
+
+**Lines BAMF didn't understand.** Anything the firewall sends that isn't a filter
+log line (DHCP leases, logins, other services) is counted, and the last 50 are shown
+under **Lines BAMF didn't understand**, newest first, so BAMF can be taught to read a new kind of line from a
+real one. They're held in memory only, never written, and gone when the switch is turned off or BAMF
+restarts. They can contain names and addresses from your network, as logs do, so look at
+them with the dashboard's login in mind.
+
+**Alert when a device is blocked** is a second switch, off by default. With it on,
+the first block of a device to a destination sends one **Security** alert ("the
+camera was blocked from reaching 203.0.113.9"), and BAMF doesn't say it again for that
+device and destination for 6 hours, even across a restart. A snoozed device is recorded
+and not alerted about, an ignored device isn't recorded, quiet hours hold the alert,
+and more than five new blocks in a minute become five alerts and one saying how many
+were left.
 
 ### Unusual activity
 

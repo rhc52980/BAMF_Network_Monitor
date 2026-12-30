@@ -1040,6 +1040,48 @@
           <span class="set-field"><button type="button" class="arp-toggle" id="setWatchlists" aria-label="Watch for these names" aria-pressed="false"><span class="pill"></span><span class="tstate"></span></button></span>
         </label>
       </div>
+      <div class="set-card" id="syslogSetCard">
+        <div class="set-card-title">Firewall events (syslog)</div>
+        <p class="modal-help">
+          Hear about it when your firewall blocks one of your devices from reaching something. A firewall that keeps a filter log (OPNsense, pfSense) can send it to BAMF over
+          UDP; BAMF keeps only the packets it <strong>blocked</strong> that one of your devices sent, grouped by device, destination and hour, for 14 days. It keeps no log lines.
+          Point the firewall's remote logging at this computer, on the port below. Only the addresses you list can send: anything else is counted and thrown away unread.
+          BAMF listens only while this is on. Blocks from the internet (scans) are not kept, and IPv6 blocks aren't matched to a device yet. Off by default.
+        </p>
+        <label class="set-row">
+          <span class="set-label">Listen for firewall events
+            <span class="set-hint" id="syslogStatus"></span>
+          </span>
+          <span class="set-field"><button type="button" class="arp-toggle" id="setSyslog" aria-label="Listen for firewall events" aria-pressed="false"><span class="pill"></span><span class="tstate"></span></button></span>
+        </label>
+        <div class="wl-warn" id="syslogWarn" role="status" hidden></div>
+        <div class="set-row set-stack">
+          <span class="set-label">Port and senders
+            <span class="set-hint">The port is UDP. Ports below 1024 need extra rights, so the default is 5514. Senders are the firewall's own address (such as <code>192.168.1.1</code>), one per line; up to 20.</span>
+          </span>
+          <span class="set-field">
+            <input class="modal-input" id="syslogPort" type="number" min="1" max="65535" step="1" inputmode="numeric" aria-label="UDP port to listen on">
+            <textarea class="tl-in wl-names" id="syslogAllow" rows="3" spellcheck="false" autocomplete="off" aria-label="Addresses allowed to send" placeholder="192.168.1.1"></textarea>
+            <button type="button" class="export-btn" id="syslogSave">Save</button>
+          </span>
+        </div>
+        <label class="set-row">
+          <span class="set-label">Alert when a device is blocked
+            <span class="set-hint" id="syslogAlertHint">Off by default. One alert for each device and destination, and not again for 6 hours; held during quiet hours like any other.</span>
+          </span>
+          <span class="set-field"><button type="button" class="arp-toggle" id="setSyslogAlert" aria-label="Alert when a device is blocked" aria-pressed="false"><span class="pill"></span><span class="tstate"></span></button></span>
+        </label>
+        <div class="svw-line" id="syslogStats"></div>
+        <details class="wl-history" id="syslogBlocksBox">
+          <summary id="syslogBlocksSum">Recent blocks</summary>
+          <div id="syslogBlocks"></div>
+        </details>
+        <details class="wl-history" id="syslogOddBox">
+          <summary id="syslogOddSum">Lines BAMF didn't understand</summary>
+          <div class="tl-note">BAMF reads the firewall's filter log. Anything else the firewall sends (logins, DHCP, and so on) lands here, newest first, so BAMF can be taught to read it. These are kept in memory only, the last 50, and are gone when this is switched off or BAMF restarts.</div>
+          <div id="syslogOdd"></div>
+        </details>
+      </div>
       <div class="set-card" id="rulesCard">
         <div class="set-card-title">Alert rules and quiet hours</div>
         <p class="modal-help">
@@ -2727,6 +2769,7 @@
 <script src="js/services.js"></script>
 <script src="js/servicewatch.js"></script>
 <script src="js/watchlists.js"></script>
+<script src="js/syslog.js"></script>
 <script src="js/sites.js"></script>
 <script src="js/settings.js"></script>
 <script src="js/view3d.js"></script>
