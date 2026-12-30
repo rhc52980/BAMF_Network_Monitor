@@ -2,6 +2,14 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.90.0",
+      "date": "2026-12-30",
+      "items": [
+        "New: firewall events. If your firewall is OPNsense or pfSense, it can send its filter log to BAMF over syslog, and BAMF keeps what it blocked that one of your devices sent: one row for each device, destination and hour, for 14 days, with no log lines kept. Settings > Alerts > Firewall events has the switch, the port (5514 unless you change it) and the addresses allowed to send; anything from another address is counted and thrown away unread. BAMF listens only while it is on, and switching it off closes the port straight away.",
+        "A second switch sends one alert when a device is blocked from a destination, and not again for that device and destination for 6 hours. Lines that aren't filter log entries (DHCP, logins) are counted and the last 50 are shown on the card, kept in memory only, so BAMF can be taught to read them. Off by default. Not yet tried against a real OPNsense or pfSense, and the Home Assistant add-on doesn't expose the port yet."
+      ]
+    },
+    {
       "version": "2.89.0",
       "date": "2026-12-30",
       "items": [
