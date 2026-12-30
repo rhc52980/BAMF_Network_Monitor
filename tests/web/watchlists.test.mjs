@@ -35,9 +35,9 @@ test("the script is loaded after the service watch's, and the card and the switc
   assert.match(readFileSync("BAMF/wwwroot/js/settings.js", "utf8"), /loadWatchlists\(\);/);
 });
 
-test("a name is never read as a connection: the page says a catch is a lookup", () => {
-  assert.match(js, /A catch is a lookup: the device asked for the name, not that it connected/);
-  assert.match(html, /A match is a lookup, not a connection/);
+test("a name is never read as a connection: the page says a lookup is not a connection", () => {
+  assert.match(js, /A lookup means the device asked for the name, not that it connected/);
+  assert.match(html, /A lookup is not a connection/);
   assert.match(html, /aren't supported yet/);
 });
 
@@ -51,6 +51,42 @@ test("the warning says what to do when the log isn't set, and passes on what BAM
   assert.equal(f(on({ set: true, error: null })), "");
   assert.match(f(on({ set: false })), /doesn't know where your router's DNS log is.*Settings → Scanning/);
   assert.equal(f(on({ set: true, error: "There is no file at /dns-log/dns.log." })), "There is no file at /dns-log/dns.log.");
+});
+
+test("a missing ssl.log is only a problem for a list that wants connections", () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(take("function wlLogProblem"), ctx);
+  const f = d => vm.runInContext("wlLogProblem", ctx)(d);
+  const log = { set: true, error: null, connectionsError: "There is no ssl.log beside the DNS log." };
+  assert.equal(f({ enabled: true, lists: [{ on: true, alert: "lookups" }], log }), "");
+  assert.equal(f({ enabled: true, lists: [{ on: false, alert: "both" }], log }), "");
+  assert.match(f({ enabled: true, lists: [{ on: true, alert: "both" }], log }), /no ssl\.log beside/);
+  assert.match(f({ enabled: true, lists: [{ on: true, alert: "connections" }], log: { ...log, error: "No dns.log." } }), /No dns\.log\. There is no ssl\.log/);
+});
+
+test("each row of the history says in words what it was, and says why there was no alert", () => {
+  const ctx = vm.createContext({ esc: s => String(s) });
+  vm.runInContext(`${take("const wlKindText")}\n${take("function wlHitWhat")}\n${take("function wlHitNote")}`, ctx);
+  const what = k => vm.runInContext("wlHitWhat", ctx)({ kind: k, device: "Garage", domain: "x.example.com" });
+  assert.match(what("lookup"), /Garage<\/b> looked up/);
+  assert.match(what("connected"), /Garage<\/b> connected to/);
+  assert.match(what("incomplete"), /started a connection to .*didn't complete/);
+  assert.match(what("sinkholed"), /answered 0\.0\.0\.0/);
+  assert.match(what(undefined), /looked up/);                      // a row from before connections existed
+  const note = (k, alerted) => vm.runInContext("wlHitNote", ctx)({ kind: k, alerted });
+  assert.equal(note("connected", true), "");
+  assert.match(note("connected", false), /snoozed/);
+  assert.match(note("sinkholed", false), /history only/);
+  assert.match(note("incomplete", false), /history only/);
+  assert.deepEqual(Object.keys(vm.runInContext("wlKindText", ctx)), ["lookup", "connected", "incomplete", "sinkholed"]);
+});
+
+test("the editor offers lookups, connections or both, with a label and help, and saves the choice", () => {
+  assert.match(html, /<select[^>]*id="wlAlert"[^>]*aria-describedby="wlAlertHelp"/);
+  for (const v of ["lookups", "connections", "both"]) assert.match(html, new RegExp(`<option value="${v}"`));
+  assert.match(html, /<label>Tell me about\s*<select/);
+  assert.match(js, /alert: \$\("wlAlert"\)\.value/);
+  assert.match(js, /\$\("wlAlert"\)\.value = l \? l\.alert \|\| "lookups" : "lookups"/);          // a list from before connections existed opens as lookups
 });
 
 test("counts read as a person would say them", () => {
