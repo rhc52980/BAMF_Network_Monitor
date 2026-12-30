@@ -2,6 +2,14 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.89.0",
+      "date": "2026-12-30",
+      "items": [
+        "Watchlists can now tell you about connections, not just lookups. Each list has a Tell me about choice: lookups (what it did before), connections, or both. A connection is read from the Zeek ssl.log beside your DNS log, and the alert says a device completed a secure connection to the name. BAMF can see that it was made, not what was sent over it. A connection that never completes is kept in the history only, as Didn't complete.",
+        "A lookup your DNS filter answered with 0.0.0.0 is now recorded in the history as Answer blocked and no longer sends an alert, on every list. Connections need the ssl.log file to be reachable by BAMF; if it isn't, the card says where it looked. Connections made over QUIC, or with the name hidden, can't be seen. Still off by default."
+      ]
+    },
+    {
       "version": "2.88.0",
       "date": "2026-12-29",
       "items": [
