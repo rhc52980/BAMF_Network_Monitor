@@ -124,6 +124,7 @@ public partial class ScannerService
         "status-up" => ("✅ ", 0x3FDB7F, "BAMF watch alert", "green_circle", 3),
         "devices" => ("\U0001F4CB ", 0x5B9BD5, "BAMF device report", "clipboard", 3),
         "watchlist" => ("\U0001F441 ", 0x9A7CE8, "BAMF watchlist", "eyes", 3),
+        "firewall" => ("\U0001F9F1 ", 0xE8483B, "BAMF firewall events", "bricks", 3),
         _ => ("⏰ ", 0xB58AF0, "BAMF alert rule", "alarm_clock", 4),
     };
 
