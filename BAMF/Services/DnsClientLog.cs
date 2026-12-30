@@ -6,7 +6,7 @@ using System.Text.Json;
 namespace LanWatch.Services;
 
 /// <summary>One DNS question as a gateway's own log recorded it: who asked, for what, and when.</summary>
-public sealed record DnsQuestion(DateTimeOffset At, string Domain, string Type, string Mac, string Ip)
+public sealed record DnsQuestion(DateTimeOffset At, string Domain, string Type, string Mac, string Ip, bool Sinkholed = false)
 {
     /// <summary>What tells one asker from another: the MAC address when the log has one, otherwise the IP address.</summary>
     public string Client => Mac != "" ? Mac : Ip;
@@ -71,9 +71,26 @@ public static class ZeekDns
             var ip = Str(r, "id.orig_h");
             if (ip == "" && r.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.Object) ip = Str(id, "orig_h");
             if (mac == "" && ip == "") return null;
-            return new DnsQuestion(DateTimeOffset.FromUnixTimeMilliseconds((long)Math.Round(secs * 1000)), domain, Str(r, "qtype_name").ToUpperInvariant(), mac, ip);
+            return new DnsQuestion(DateTimeOffset.FromUnixTimeMilliseconds((long)Math.Round(secs * 1000)), domain, Str(r, "qtype_name").ToUpperInvariant(), mac, ip, IsSinkholed(r));
         }
         catch (JsonException) { return null; }
+    }
+
+    /// <summary>
+    /// Whether the answer was a filter's "nowhere": a lookup that came back with addresses, all of them 0.0.0.0 or ::. A name that does not resolve
+    /// (NXDOMAIN, no answers) is not this. Other answers in the same reply (a CNAME on the way) are ignored.
+    /// </summary>
+    private static bool IsSinkholed(JsonElement r)
+    {
+        if (!r.TryGetProperty("answers", out var answers) || answers.ValueKind != JsonValueKind.Array) return false;
+        var addresses = 0;
+        foreach (var a in answers.EnumerateArray())
+        {
+            if (a.ValueKind != JsonValueKind.String || !System.Net.IPAddress.TryParse(a.GetString(), out var ip)) continue;
+            if (!ip.Equals(System.Net.IPAddress.Any) && !ip.Equals(System.Net.IPAddress.IPv6Any)) return false;
+            addresses++;
+        }
+        return addresses > 0;
     }
 
     private static string Str(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
@@ -349,9 +366,13 @@ public sealed class DnsLogArchive
     /// <summary>How many could not be unpacked, the last time.</summary>
     public int Bad { get; private set; }
 
-    public DnsLogArchive(string folder, Func<DateTimeOffset>? now = null)
+    /// <summary>The start of the file names this reads: "dns" for the lookups, "ssl" for the secure connections the same router logs beside them.</summary>
+    public string Prefix { get; }
+
+    public DnsLogArchive(string folder, Func<DateTimeOffset>? now = null, string prefix = "dns")
     {
         Folder = folder;
+        Prefix = prefix;
         _now = now ?? (() => DateTimeOffset.UtcNow);
     }
 
@@ -371,7 +392,7 @@ public sealed class DnsLogArchive
             foreach (var path in Directory.EnumerateFiles(dir))
             {
                 var name = System.IO.Path.GetFileName(path);
-                if (!name.StartsWith("dns", StringComparison.OrdinalIgnoreCase) || !name.EndsWith(".gz", StringComparison.OrdinalIgnoreCase)) continue;
+                if (!name.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase) || !name.EndsWith(".gz", StringComparison.OrdinalIgnoreCase)) continue;
                 FileInfo fi;
                 try { fi = new FileInfo(path); if (!fi.Exists) continue; }
                 catch (IOException) { continue; }

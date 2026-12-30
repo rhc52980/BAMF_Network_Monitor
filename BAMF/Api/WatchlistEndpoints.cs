@@ -2,7 +2,7 @@ using LanWatch.Services;
 
 namespace LanWatch.Api;
 
-/// <summary>Destination watchlists: the lists, what each has caught, the devices to choose from, and the switch. Names only; a lookup is not a connection.</summary>
+/// <summary>Destination watchlists: the lists, what each has caught, the devices to choose from, and the switch. A lookup is not a connection, and the history says which each catch was.</summary>
 internal static class WatchlistEndpoints
 {
     private static object Row(Watchlist w, HostStore store, DateTime now)
@@ -11,12 +11,12 @@ internal static class WatchlistEndpoints
         return new
         {
             id = w.Id, name = w.Name, on = w.On, patterns = w.Patterns, scope = w.Scope, devices = w.Devices, except = w.Except,
-            cooldownHours = w.CooldownHours, hits7d = count, lastHit = last,
+            cooldownHours = w.CooldownHours, alert = w.Alert, hits7d = count, lastHit = last,
         };
     }
 
     private static object HitRow(HostStore.WatchlistHit h) =>
-        new { id = h.Id, at = h.At, listId = h.ListId, list = h.ListName, mac = h.Mac, ip = h.Ip, device = h.Device, domain = h.Domain, pattern = h.Pattern, alerted = h.Alerted };
+        new { id = h.Id, at = h.At, listId = h.ListId, list = h.ListName, mac = h.Mac, ip = h.Ip, device = h.Device, domain = h.Domain, pattern = h.Pattern, alerted = h.Alerted, kind = h.Kind };
 
     public static void Map(WebApplication app)
     {
@@ -30,7 +30,8 @@ internal static class WatchlistEndpoints
                 enabled = store.WatchlistsOn,
                 max = Watchlists.Max, maxPatterns = Watchlists.MaxPatterns, defaultCooldownHours = Watchlists.DefaultCooldownHours,
                 minCooldownHours = Watchlists.MinCooldownHours, maxCooldownHours = Watchlists.MaxCooldownHours, keepDays = HostStore.WatchlistKeepDays,
-                log = new { path = log.Path, set = log.Path != "", reading = state.Reading, error = state.Error, archiveError = state.ArchiveError, lastRead = state.LastRead },
+                log = new { path = log.Path, set = log.Path != "", reading = state.Reading, error = state.Error, archiveError = state.ArchiveError, lastRead = state.LastRead,
+                    connectionsReading = state.ConnectionsReading, connectionsError = state.ConnectionsError },
                 lists = store.GetWatchlists().Select(w => Row(w, store, now)),
                 devices = store.GetAll().Where(h => !h.Forgotten && !h.Ignored && ZeekDns.NormalizeMac(h.Mac) != "")
                     .OrderBy(h => DeviceNames.Name(h, names), StringComparer.OrdinalIgnoreCase)

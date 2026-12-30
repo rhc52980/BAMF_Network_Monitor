@@ -19,16 +19,26 @@ public sealed class Watchlist
     /// <summary>Devices the list never applies to, whatever the scope.</summary>
     public List<string> Except { get; set; } = new();
     public int CooldownHours { get; set; } = Watchlists.DefaultCooldownHours;
+    /// <summary>What the list tells you about: "lookups" (a device asked for the name), "connections" (it finished a secure connection to it) or "both". Lists made before connections existed read as "lookups".</summary>
+    public string Alert { get; set; } = Watchlists.AlertLookups;
+
+    public bool TellsLookups => Alert != Watchlists.AlertConnections;
+    public bool TellsConnections => Alert != Watchlists.AlertLookups;
 }
 
 /// <summary>What the person typed for a list, before it is checked. Patterns is one per line (commas and spaces work too).</summary>
-public sealed record WatchlistInput(string? Name, bool? On, string? Patterns, string? Scope, List<string>? Devices, List<string>? Except, int? CooldownHours);
+public sealed record WatchlistInput(string? Name, bool? On, string? Patterns, string? Scope, List<string>? Devices, List<string>? Except, int? CooldownHours, string? Alert = null);
 
 /// <summary>Checking what a list says and finding which lists a lookup belongs to. Names only: a lookup shows that a device asked for something, not that it got there.</summary>
 public static partial class Watchlists
 {
     public const int Max = 20, MaxPatterns = 100, MaxNameLength = 60, MaxDevices = 200;
     public const int DefaultCooldownHours = 24, MinCooldownHours = 1, MaxCooldownHours = 168;
+
+    public const string AlertLookups = "lookups", AlertConnections = "connections", AlertBoth = "both";
+
+    /// <summary>What a row in the history is: the device asked for the name, the filter answered "nowhere" (0.0.0.0), a secure connection was made, or one started and never finished.</summary>
+    public const string KindLookup = "lookup", KindSinkholed = "sinkholed", KindConnected = "connected", KindIncomplete = "incomplete";
 
     [GeneratedRegex("^[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?$")]
     private static partial Regex LabelRx();
@@ -125,6 +135,10 @@ public static partial class Watchlists
         var cd = input.CooldownHours ?? existing?.CooldownHours ?? DefaultCooldownHours;
         if (cd < MinCooldownHours || cd > MaxCooldownHours) return $"Repeat an alert no sooner than every {MinCooldownHours} hour, and no later than every {MaxCooldownHours} hours (a week).";
         list.CooldownHours = cd;
+
+        var alert = (input.Alert ?? existing?.Alert ?? AlertLookups).Trim().ToLowerInvariant();
+        if (alert is not (AlertLookups or AlertConnections or AlertBoth)) return "Choose lookups, connections or both.";
+        list.Alert = alert;
         return null;
     }
 
@@ -142,9 +156,13 @@ public static partial class Watchlists
     }
 
     /// <summary>The query in a Zeek dns.log line, found without reading the whole line as JSON: most lines are not about any watched name. Null when there isn't one.</summary>
-    public static string? ExtractQuery(string line)
+    public static string? ExtractQuery(string line) => ExtractName(line, "\"query\":\"");
+
+    /// <summary>The server name (the hostname a device asked a server for) in a Zeek ssl.log line, found the same way. Null when there isn't one.</summary>
+    public static string? ExtractServerName(string line) => ExtractName(line, "\"server_name\":\"");
+
+    private static string? ExtractName(string line, string key)
     {
-        const string key = "\"query\":\"";
         var at = line.IndexOf(key, StringComparison.Ordinal);
         if (at < 0) return null;
         var start = at + key.Length;

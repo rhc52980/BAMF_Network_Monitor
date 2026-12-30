@@ -231,8 +231,8 @@ every minute, with the last 24 hours drawn as a strip, an uptime and how fast
 it answers. BAMF suggests the ones it already knows are listening, an alert
 goes out when one fails twice running and when it's back, and it can call a
 service slow above a limit you set. **Watchlists** tell you when a device looks up a
-name you picked, from your router's DNS log (a lookup, not a connection), off
-by default. **What changed** lists the devices that arrived and the ones that left, today,
+name you picked, or finish a secure connection to it, from your router's logs (a lookup
+is not a connection, and each says which it was), off by default. **What changed** lists the devices that arrived and the ones that left, today,
 this week or this month. **Settings changes** lists every change made in
 Settings, with which password and from where; only the name of each setting is
 kept, never what it was set to. Beside them are the alerts BAMF raised, the

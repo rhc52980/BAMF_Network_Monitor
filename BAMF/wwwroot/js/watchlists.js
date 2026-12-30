@@ -1,5 +1,6 @@
-// Destination watchlists: names you want to hear about, checked against your router's DNS log. The card on Activity lists the lists with what each caught
-// and has the editor and the recent catches; Settings → Alerts has the switch. A catch is a LOOKUP: the device asked for the name, not that it connected.
+// Destination watchlists: names you want to hear about, checked against your router's DNS log and (for connections) the ssl.log beside it. The card on
+// Activity lists the lists with what each caught and has the editor and the recent catches; Settings → Alerts has the switch. A LOOKUP is the device asking
+// for the name; a CONNECTION is a secure handshake that finished. A lookup is not a connection, and each catch in the history says which it was.
 let wlCache = null;
 let wlEditing = null;                       // null, "new", or the id of the list being edited
 let wlSome = new Set(), wlExcept = new Set();
@@ -37,7 +38,25 @@ function renderWatchlistSetting() {
 function wlLogProblem(d) {
   if (!d.enabled || !d.lists.some(l => l.on)) return "";
   if (!d.log.set) return "BAMF doesn't know where your router's DNS log is yet, so nothing is being watched. Set it under Settings → Scanning, in The router's DNS log: the path of dns.log as BAMF sees it, such as /dns-log/dns.log.";
-  return d.log.error || "";
+  const wantsConnections = d.lists.some(l => l.on && l.alert !== "lookups");
+  return [d.log.error, wantsConnections ? d.log.connectionsError : ""].filter(Boolean).join(" ");
+}
+
+// What a list tells you about, and what each row in the history was. Always words: colour never carries it alone.
+const wlAlertText = { lookups: "tells you about lookups", connections: "tells you about connections", both: "tells you about lookups and connections" };
+const wlKindText = {
+  lookup: "Looked up", connected: "Connected", incomplete: "Didn't complete", sinkholed: "Answer blocked",
+};
+function wlHitWhat(h) {
+  const dom = `<span class="wl-dom">${esc(h.domain)}</span>`, who = `<b>${esc(h.device)}</b>`;
+  if (h.kind === "connected") return `${who} connected to ${dom}`;
+  if (h.kind === "incomplete") return `${who} started a connection to ${dom}, but it didn't complete`;
+  if (h.kind === "sinkholed") return `${who} looked up ${dom}, and the filter answered 0.0.0.0`;
+  return `${who} looked up ${dom}`;
+}
+function wlHitNote(h) {
+  if (h.alerted) return "";
+  return h.kind === "lookup" || h.kind === "connected" ? " · no alert (snoozed)" : " · history only";
 }
 
 function renderWatchlists() {
@@ -46,11 +65,11 @@ function renderWatchlists() {
   const lists = d.lists || [];
   $("wlSub").textContent = !d.enabled ? "Off. Settings → Alerts switches it on; lists you add now start working then."
     : !lists.length ? "Hear about it when a device looks up a name you picked. Add a list to start."
-    : `${wlCount(lists.length, "list", "lists")}, ${lists.filter(l => l.on).length} on. Checked against your router's DNS log about every 30 seconds.`;
+    : `${wlCount(lists.length, "list", "lists")}, ${lists.filter(l => l.on).length} on. Checked against your router's logs about every 30 seconds.`;
   const problem = wlLogProblem(d) + (d.enabled && d.log.archiveError ? " " + d.log.archiveError : "");
   $("wlWarn").hidden = !problem.trim();
   $("wlWarn").textContent = problem.trim();
-  $("wlNote").textContent = "A catch is a lookup: the device asked for the name, not that it connected. Quiet hours apply.";
+  $("wlNote").textContent = "A lookup means the device asked for the name, not that it connected. A connection means a secure handshake finished. Quiet hours apply.";
   $("wlAddBtn").style.display = lists.length >= d.max ? "none" : "";
   const body = $("wlBody");
   body.innerHTML = "";
@@ -70,7 +89,7 @@ function renderWatchlists() {
     el.innerHTML = `<div class="svw-head"><span class="wan-dot ${l.on ? "up" : ""}" role="img" aria-label="${l.on ? "On" : "Off"}"></span><span class="svw-name">${esc(l.name)}</span>` +
       `<span class="svw-stat" title="Catches in the last 7 days">${l.hits7d} in 7 days</span></div>` +
       `<div class="svw-line">${esc(shown)}</div>` +
-      `<div class="svw-line">${esc(who)}${esc(except)} · again after ${l.cooldownHours} ${wlHours(l.cooldownHours)} · ${esc(caught)}</div>` +
+      `<div class="svw-line">${esc(who)}${esc(except)} · ${esc(wlAlertText[l.alert] || wlAlertText.lookups)} · again after ${l.cooldownHours} ${wlHours(l.cooldownHours)} · ${esc(caught)}</div>` +
       `<div class="wl-actions"><button type="button" class="toggle wl-edit" aria-label="Edit ${esc(l.name)}">Edit</button>` +
       `<button type="button" class="toggle wl-del" aria-label="Delete ${esc(l.name)}">Delete</button></div>`;
     el.querySelector(".wl-edit").onclick = () => wlOpen(l.id);
@@ -98,16 +117,16 @@ function renderWatchlistHits() {
   if (!hits.length) {
     const e = document.createElement("div");
     e.className = "svw-line wl-empty";
-    e.textContent = "Nothing caught yet. Each time a device looks up a name on one of your lists, it shows here for 90 days.";
+    e.textContent = "Nothing caught yet. Each time a device looks up or connects to a name on one of your lists, it shows here for 90 days.";
     box.appendChild(e);
     return;
   }
   for (const h of hits) {
     const e = document.createElement("div");
     e.className = "wl-hit";
-    e.innerHTML = `<span class="wl-when">${esc(wlWhen(h.at))}</span>` +
-      `<span class="wl-what"><b>${esc(h.device)}</b> looked up <span class="wl-dom">${esc(h.domain)}</span></span>` +
-      `<span class="wl-list">${esc(h.list)}${h.alerted ? "" : " · no alert (snoozed)"}</span>`;
+    e.innerHTML = `<span class="wl-when">${esc(wlWhen(h.at))} · <span class="wl-kind">${esc(wlKindText[h.kind] || wlKindText.lookup)}</span></span>` +
+      `<span class="wl-what">${wlHitWhat(h)}</span>` +
+      `<span class="wl-list">${esc(h.list)}${wlHitNote(h)}</span>`;
     box.appendChild(e);
   }
 }
@@ -165,6 +184,7 @@ function wlOpen(id) {
   wlExcept = new Set(l ? l.except : []);
   $("wlSomeFilter").value = ""; $("wlExceptFilter").value = "";
   $("wlExceptWrap").open = wlExcept.size > 0;
+  $("wlAlert").value = l ? l.alert || "lookups" : "lookups";
   $("wlCooldown").value = l ? l.cooldownHours : d.defaultCooldownHours;
   $("wlOn").checked = l ? l.on : true;
   wlSay("");
@@ -183,7 +203,7 @@ $("wlExceptFilter").oninput = wlRenderDevs;
 $("wlSave").onclick = async () => {
   const body = {
     name: $("wlName").value.trim(), patterns: $("wlPatterns").value, scope: wlScope(), on: $("wlOn").checked,
-    devices: [...wlSome], except: [...wlExcept], cooldownHours: $("wlCooldown").value === "" ? null : +$("wlCooldown").value,
+    devices: [...wlSome], except: [...wlExcept], alert: $("wlAlert").value, cooldownHours: $("wlCooldown").value === "" ? null : +$("wlCooldown").value,
   };
   if (!body.name) { wlSay("Give the list a name.", "bad"); $("wlName").focus(); return; }
   if (!body.patterns.trim()) { wlSay("Add at least one domain name, like example.com or *.example.com.", "bad"); $("wlPatterns").focus(); return; }

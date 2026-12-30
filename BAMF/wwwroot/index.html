@@ -1025,11 +1025,11 @@
       <div class="set-card" id="watchlistSetCard">
         <div class="set-card-title">Destination watchlists</div>
         <p class="modal-help">
-          Hear about it when a device looks up a name you picked, such as the hosts a gadget talks to behind your back. Lists are made on the Activity tab:
+          Hear about it when a device looks up, or finishes a secure connection to, a name you picked, such as the hosts a gadget talks to behind your back. Lists are made on the Activity tab:
           domain names (<code>example.com</code>, or <code>*.example.com</code> for everything under it), the devices they apply to, and how long to wait before telling you about the same
           device and name again (a day, unless you choose otherwise). BAMF reads your router's own DNS log, at the path you gave under <strong>The router's DNS log</strong> in the Scanning
-          settings, read only, and keeps only what matched, for 90 days.
-          <strong>A match is a lookup, not a connection:</strong> it shows the device asked for the name, not that it got there.
+          settings (and the <code>ssl.log</code> beside it, for connections), read only, and keeps only what matched, for 90 days.
+          <strong>A lookup is not a connection:</strong> it shows the device asked for the name, not that it got there. A connection is a secure handshake that finished; BAMF can't see what was sent over it.
           Alerts go to the destinations with <strong>Security</strong> ticked under <strong>Sends</strong>, and quiet hours hold them like any other.
           Off by default; lists you add while it's off start working when it's switched on.
         </p>
@@ -2087,6 +2087,14 @@
             <input class="tl-in wl-filter" id="wlExceptFilter" type="search" autocomplete="off" placeholder="Filter devices" aria-label="Filter the devices to leave out">
             <div class="wl-devs" id="wlExceptList" role="group" aria-label="Devices this list never applies to"></div>
           </details>
+          <label>Tell me about
+            <select class="tl-in" id="wlAlert" aria-describedby="wlAlertHelp">
+              <option value="lookups">Lookups</option>
+              <option value="connections">Connections</option>
+              <option value="both">Lookups and connections</option>
+            </select>
+          </label>
+          <div class="sub" id="wlAlertHelp">A lookup means the device asked for the name; it doesn't mean it connected. A connection means the secure handshake finished; BAMF can't see what was sent. Connections come from the <code>ssl.log</code> that sits beside your router's DNS log. A lookup the filter answered with 0.0.0.0 is kept in the history and never alerted.</div>
           <label>Say it again for the same device and name after
             <span class="svw-ms"><input class="tl-in wl-hours" id="wlCooldown" type="number" min="1" max="168" step="1" value="24" aria-label="Hours before the same device and name is told again"> hours</span>
           </label>

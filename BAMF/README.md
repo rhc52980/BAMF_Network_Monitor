@@ -2284,9 +2284,9 @@ scan, or delete a thing.
 | POST | `/api/service-watch/try` | The same body; checks once without saving and answers `{"ok", "ms", "slow", "error", "url", "summary"}` |
 | DELETE | `/api/service-watch/{id}` | Stop watching a service, and drop its readings |
 | POST | `/api/settings/service-watch` | Body `{"enabled": false}` — switch the service watch off, or back on |
-| GET | `/api/watchlists` | The watchlists: `{"enabled", "max", "maxPatterns", "defaultCooldownHours", "minCooldownHours", "maxCooldownHours", "keepDays", "log": {"path", "set", "reading", "error", "archiveError", "lastRead"}, "lists": [{"id", "name", "on", "patterns", "scope", "devices", "except", "cooldownHours", "hits7d", "lastHit"}], "devices": [{"mac", "name", "ip"}], "recent": [{"id", "at", "listId", "list", "mac", "ip", "device", "domain", "pattern", "alerted"}]}`. `scope` is `all` or `some`; `devices` and `except` are MAC addresses |
+| GET | `/api/watchlists` | The watchlists: `{"enabled", "max", "maxPatterns", "defaultCooldownHours", "minCooldownHours", "maxCooldownHours", "keepDays", "log": {"path", "set", "reading", "error", "archiveError", "lastRead", "connectionsReading", "connectionsError"}, "lists": [{"id", "name", "on", "patterns", "scope", "devices", "except", "cooldownHours", "alert", "hits7d", "lastHit"}], "devices": [{"mac", "name", "ip"}], "recent": [{"id", "at", "listId", "list", "mac", "ip", "device", "domain", "pattern", "alerted", "kind"}]}`. `scope` is `all` or `some`; `devices` and `except` are MAC addresses; `alert` is `lookups`, `connections` or `both`; `kind` is `lookup`, `connected`, `incomplete` or `sinkholed` |
 | GET | `/api/watchlists/hits` | The history, newest first: `?list=` one list's id, `?limit=` up to 1000, default 200. The same rows as `recent` |
-| POST | `/api/watchlists` | Body `{"name", "patterns": "one name per line", "scope", "devices": [mac], "except": [mac], "cooldownHours", "on"}` — make a list. 400 with `{"error"}` in plain words when something is wrong; 409 at 20 lists |
+| POST | `/api/watchlists` | Body `{"name", "patterns": "one name per line", "scope", "devices": [mac], "except": [mac], "cooldownHours", "alert", "on"}` — make a list. 400 with `{"error"}` in plain words when something is wrong; 409 at 20 lists |
 | PUT | `/api/watchlists/{id}` | The same body — change a list |
 | DELETE | `/api/watchlists/{id}` | Delete a list and its history |
 | POST | `/api/settings/watchlists` | Body `{"enabled": true}` — switch the watchlists on, or back off. Off by default |
@@ -4310,18 +4310,40 @@ is one small request to a device on your own network.
 Some things on a network talk to places you'd like to know about: the hosts a
 gadget calls home to, a service you've blocked in your head but not on the
 router. A **watchlist** is a short list of domain names, and BAMF tells you
-when a device looks one up.
+when a device looks one up, or when it finishes a secure connection to one.
 
-It reads your router's own DNS log, the Zeek `dns.log` that a Firewalla keeps,
-at the path you gave under **Settings → Scanning → The router's DNS log** (the
-same file the DNS filter card uses, and it is read the same way: read only, with
-the folder of finished log files too if you gave one). It follows the log as it
-grows, checks each line against your lists, and keeps nothing but the matches.
+It reads your router's own logs, the Zeek files that a Firewalla keeps: the
+`dns.log` at the path you gave under **Settings → Scanning → The router's DNS
+log** (the same file the DNS filter card uses), and the `ssl.log` that sits in
+the same folder. They are read the same way: read only, with the folder of
+finished log files too if you gave one. BAMF follows each log as it grows,
+checks each line against your lists, and keeps nothing but the matches.
 
-**A match is a lookup, not a connection.** It shows that a device asked for the
+**A lookup is not a connection.** A lookup shows that a device asked for the
 name. It doesn't show that the device connected, and the alert and the history
-both say so. Telling the two apart needs the router's connection logs, which
-BAMF doesn't read yet.
+both say so. A **connection** is a line in `ssl.log` where the device started
+a secure (TLS) connection to a server of that name and the handshake finished.
+BAMF can see that it was made, and when, and by which device. It can't see what
+was sent over it.
+
+Each list says what it tells you about: **lookups** (the default, and what every
+list made before this did), **connections**, or **both**. A lookup and a
+connection to the same name each have their own wait. Each shows in the history
+with a label: **Looked up**, **Connected**, **Didn't complete** or **Answer
+blocked**.
+
+- **Answer blocked.** A lookup the filter answered with `0.0.0.0` (or `::`) went
+  nowhere. Every list keeps it in the history and none alerts about it.
+- **Didn't complete.** A secure connection that began and, after two minutes,
+  still hadn't finished. It's kept in the history and never alerted. BAMF can't
+  tell from the log why it stopped, so it never says "blocked".
+
+What the connections can't see: only TLS over TCP that names the server (QUIC
+and HTTP/3 aren't in `ssl.log`, and neither is a connection that hides its
+server name), and a connection the router drops before the handshake leaves no
+line at all. The `ssl.log` has the device's address and not its MAC, so the device
+is found by its address in BAMF's list; one BAMF doesn't know shows as its
+address only, and can't be matched by a list that names devices.
 
 A list has:
 
@@ -4332,28 +4354,30 @@ A list has:
 - **Which devices.** All of them, or only the ones you tick, and a short list of
   devices to leave out whatever else it says. Devices are held by their MAC
   address, so a list still applies when one changes address.
+- **What it tells you about:** lookups, connections or both.
 - **A wait**, one hour to a week, a day unless you choose otherwise. After a device
   has been caught on a name, BAMF stays quiet about that device and that name for
   the wait. Another device, or another name, is told straight away.
 - **A switch of its own**, so a list can be kept without listening.
 
 The alert names the device the way every other alert does (its name, its address
-once), the name it looked up, and the list. It's a **Security** alert, so it goes
+once), the name it looked up or connected to, and the list. It's a **Security** alert, so it goes
 to the destinations that take those, and quiet hours hold it. A snoozed device is
 recorded but not alerted about, and an ignored device is skipped. If more than ten
 match in one round (a list of names that a device suddenly asks for all at once),
 ten alerts go out and one more says how many were left.
 
-**Recent catches** on the card is the history: when, the device, the name, the
-list, kept for 90 days. A list that is deleted takes its history with it. A
+**Recent catches** on the card is the history: when, what it was (looked up,
+connected and so on), the device, the name, the list, kept for 90 days. A list that is deleted takes its history with it. A
 lookup from before BAMF began following the log is never alerted, so a restart
 doesn't read out the last day (a few minutes of grace aside), and the history
 remembers what was said, so a restart doesn't say it again.
 
 It's **off by default**: **Settings → Alerts → Watch for these names** switches
 it on, and lists made while it's off start working then. Nothing else about BAMF
-changes when it's off. If the log's path isn't set or can't be read, the card says
-so and what to check, in plain words.
+changes when it's off. If the log's path isn't set or can't be read, or the
+`ssl.log` isn't beside it for a list that wants connections, the card says so and
+what to check, in plain words.
 
 ### Unusual activity
 

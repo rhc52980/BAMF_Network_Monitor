@@ -10,7 +10,8 @@ public partial class HostStore
 {
     public const int WatchlistKeepDays = 90;
 
-    public sealed record WatchlistHit(long Id, string At, string ListId, string ListName, string Mac, string Ip, string Device, string Domain, string Pattern, bool Alerted);
+    /// <summary>Kind is one of <see cref="Watchlists.KindLookup"/>, KindSinkholed, KindConnected or KindIncomplete.</summary>
+    public sealed record WatchlistHit(long Id, string At, string ListId, string ListName, string Mac, string Ip, string Device, string Domain, string Pattern, bool Alerted, string Kind = Watchlists.KindLookup);
 
     private static void InitWatchlists(SqliteConnection conn)
     {
@@ -33,6 +34,18 @@ public partial class HostStore
             CREATE INDEX IF NOT EXISTS ix_watchlist_hits_last ON watchlist_hits (list_id, client, domain, at);
             """;
         cmd.ExecuteNonQuery();
+
+        // What the row is (a lookup, a connection and so on) came with 2.89.0; rows from before are lookups.
+        using var cols = conn.CreateCommand();
+        cols.CommandText = "PRAGMA table_info(watchlist_hits)";
+        var hasKind = false;
+        using (var r = cols.ExecuteReader()) while (r.Read()) if (r.GetString(1) == "kind") hasKind = true;
+        if (!hasKind)
+        {
+            using var alter = conn.CreateCommand();
+            alter.CommandText = "ALTER TABLE watchlist_hits ADD COLUMN kind TEXT NOT NULL DEFAULT 'lookup'";
+            alter.ExecuteNonQuery();
+        }
     }
 
     public List<Watchlist> GetWatchlists() => GetJsonList<Watchlist>("watchlists");
@@ -41,16 +54,17 @@ public partial class HostStore
 
     public bool WatchlistsOn => GetSetting("watchlistsOn") == "true";
 
-    public void AddWatchlistHit(DateTimeOffset at, Watchlist list, string mac, string ip, string device, string domain, string pattern, bool alerted)
+    public void AddWatchlistHit(DateTimeOffset at, Watchlist list, string mac, string ip, string device, string domain, string pattern, bool alerted, string kind = Watchlists.KindLookup)
     {
         lock (_lock)
         {
             using var conn = Open();
             using var cmd = conn.CreateCommand();
             cmd.CommandText = """
-                INSERT INTO watchlist_hits (at, list_id, list_name, client, mac, ip, device, domain, pattern, alerted)
-                VALUES ($at, $l, $ln, $c, $m, $ip, $d, $dom, $p, $a)
+                INSERT INTO watchlist_hits (at, list_id, list_name, client, mac, ip, device, domain, pattern, alerted, kind)
+                VALUES ($at, $l, $ln, $c, $m, $ip, $d, $dom, $p, $a, $k)
                 """;
+            cmd.Parameters.AddWithValue("$k", kind);
             cmd.Parameters.AddWithValue("$at", at.UtcDateTime.ToString("o"));
             cmd.Parameters.AddWithValue("$l", list.Id);
             cmd.Parameters.AddWithValue("$ln", list.Name);
@@ -65,14 +79,15 @@ public partial class HostStore
         }
     }
 
-    /// <summary>When this device last caught this list on this name, or null if it never has.</summary>
-    public DateTimeOffset? LastWatchlistHit(string listId, string client, string domain)
+    /// <summary>When this device last caught this list on this name in this way (a lookup, a connection...), or null if it never has.</summary>
+    public DateTimeOffset? LastWatchlistHit(string listId, string client, string domain, string kind = Watchlists.KindLookup)
     {
         lock (_lock)
         {
             using var conn = Open();
             using var cmd = conn.CreateCommand();
-            cmd.CommandText = "SELECT MAX(at) FROM watchlist_hits WHERE list_id = $l AND client = $c AND domain = $d";
+            cmd.CommandText = "SELECT MAX(at) FROM watchlist_hits WHERE list_id = $l AND client = $c AND domain = $d AND kind = $k";
+            cmd.Parameters.AddWithValue("$k", kind);
             cmd.Parameters.AddWithValue("$l", listId);
             cmd.Parameters.AddWithValue("$c", client);
             cmd.Parameters.AddWithValue("$d", domain);
@@ -87,7 +102,7 @@ public partial class HostStore
         {
             using var conn = Open();
             using var cmd = conn.CreateCommand();
-            cmd.CommandText = "SELECT id, at, list_id, list_name, mac, ip, device, domain, pattern, alerted FROM watchlist_hits "
+            cmd.CommandText = "SELECT id, at, list_id, list_name, mac, ip, device, domain, pattern, alerted, kind FROM watchlist_hits "
                 + (listId is null ? "" : "WHERE list_id = $l ")
                 + "ORDER BY at DESC, id DESC LIMIT $n";
             if (listId is not null) cmd.Parameters.AddWithValue("$l", listId);
@@ -95,7 +110,7 @@ public partial class HostStore
             using var r = cmd.ExecuteReader();
             var list = new List<WatchlistHit>();
             while (r.Read())
-                list.Add(new WatchlistHit(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5), r.GetString(6), r.GetString(7), r.GetString(8), r.GetInt32(9) != 0));
+                list.Add(new WatchlistHit(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5), r.GetString(6), r.GetString(7), r.GetString(8), r.GetInt32(9) != 0, r.GetString(10)));
             return list;
         }
     }
