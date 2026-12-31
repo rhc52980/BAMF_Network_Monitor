@@ -110,3 +110,29 @@ test("the delete button names the list it deletes, and so does the question", ()
   assert.match(js, /aria-label="Delete \$\{esc\(l\.name\)\}"/);
   assert.match(js, /confirm\(`Delete the list "\$\{l\.name\}"\? Its history goes too\.`\)/);
 });
+
+test("each log's newest entry is shown with its age, and one quiet for over an hour is marked", () => {
+  const ctx = vm.createContext({ fmtAgo: iso => "ago:" + iso.slice(11, 16), Date });
+  vm.runInContext(`${take("function wlLogTimes").replace(/^/, "const wlQuietAfter = 3600 * 1000;\n")}`, ctx);
+  const now = Date.parse("2026-12-30T12:00:00Z");
+  const f = d => JSON.parse(JSON.stringify(vm.runInContext("wlLogTimes", ctx)(d, now)));
+  const log = { set: true, error: null, connectionsError: null, newestDns: "2026-12-30T11:58:00Z", newestSsl: "2026-12-30T10:00:00Z" };
+  const on = (alert, l = log, enabled = true, listOn = true) => ({ enabled, lists: [{ on: listOn, alert }], log: l });
+  assert.deepEqual(f(on("both")), [{ text: "DNS log ago:11:58", quiet: false }, { text: "SSL log ago:10:00", quiet: true }]);
+  assert.deepEqual(f(on("connections")).length, 2);
+  assert.deepEqual(f(on("lookups")), [{ text: "DNS log ago:11:58", quiet: false }]);            // no list wants connections
+  assert.deepEqual(f(on("both", log, false)), []);                                              // switched off
+  assert.deepEqual(f(on("both", log, true, false)), []);                                        // every list off
+  assert.deepEqual(f(on("both", { ...log, set: false })), []);
+  assert.deepEqual(f(on("both", { ...log, error: "No dns.log." })).map(p => p.text), ["SSL log ago:10:00"]);   // the warning says it
+  assert.deepEqual(f(on("both", { ...log, connectionsError: "No ssl.log." })).map(p => p.text), ["DNS log ago:11:58"]);
+  assert.deepEqual(f(on("lookups", { ...log, newestDns: null })), [{ text: "DNS log: no entry read yet", quiet: false }]);
+});
+
+test("the history offers the CSV only when there is something in it, and a quiet log is said in words", () => {
+  assert.match(html, /<div class="wl-export" id="wlExport" hidden><a class="blk-csv" href="\/api\/watchlists\/hits\.csv" download/);
+  assert.match(js, /\$\("wlExport"\)\.hidden = !hits\.length/);
+  assert.match(js, /nothing new for over an hour: check the router is still logging/);
+  assert.match(css, /\.wl-times\[hidden\], \.wl-export\[hidden\] \{ display: none; \}/);
+  assert.match(css, /pointer: coarse\) \{ \.wl-export \.blk-csv \{ min-height: 44px; \} \}/);
+});

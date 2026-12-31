@@ -25,7 +25,7 @@ public sealed class WatchlistWatch : BackgroundService
     public const string NoPath = "BAMF doesn't know where your router's DNS log is yet. Set it under Settings → Scanning, in The router's DNS log: the path of dns.log as BAMF sees it, such as /dns-log/dns.log.";
     private const int RememberMost = 5000;
 
-    public sealed record State(bool Reading, string? Error, string? ArchiveError, string? LastRead, long Lines, bool ConnectionsReading = false, string? ConnectionsError = null);
+    public sealed record State(bool Reading, string? Error, string? ArchiveError, string? LastRead, long Lines, bool ConnectionsReading = false, string? ConnectionsError = null, string? NewestDns = null, string? NewestSsl = null);
     /// <summary>One thing the logs said that a list cares about. Kind is a <c>Watchlists.Kind…</c>; Mac is empty for a connection (the ssl.log has only the address).</summary>
     private sealed record Found(DateTimeOffset At, string Domain, string Mac, string Ip, string Kind, List<Watchlists.Matcher.Match> Matches);
     private sealed record Pending(string Title, string Detail, long? HostId, string Kind);
@@ -50,6 +50,8 @@ public sealed class WatchlistWatch : BackgroundService
     private DateTimeOffset _since;
     private DateTime _pruned = DateTime.MinValue;
     private string? _error, _archiveError, _lastRead;
+    /// <summary>The time inside the newest line read from each log, so a log that has gone quiet can be seen. The file's own date would not do: a router starts a new file every few minutes.</summary>
+    private DateTimeOffset? _newestDns, _newestSsl;
     private long _lines;
 
     internal Func<DateTimeOffset> Now { get; set; } = () => DateTimeOffset.UtcNow;
@@ -64,19 +66,28 @@ public sealed class WatchlistWatch : BackgroundService
 
     public bool Enabled => _store.WatchlistsOn;
 
-    public State Snapshot() => new(_tail is not null && _error is null, _error, _archiveError, _lastRead, _lines, _sslTail is not null && _sslError is null, _sslError ?? _sslArchiveError);
+    public State Snapshot() => new(_tail is not null && _error is null, _error, _archiveError, _lastRead, _lines, _sslTail is not null && _sslError is null, _sslError ?? _sslArchiveError,
+        _newestDns?.UtcDateTime.ToString("o"), _newestSsl?.UtcDateTime.ToString("o"));
+
+    /// <summary>The later of what was already newest and this line's time. A router clock that is ahead counts as now, so one odd line can't pin it in the future.</summary>
+    private static DateTimeOffset? Newest(DateTimeOffset? newest, string? line, DateTimeOffset now)
+    {
+        if (line is null || Watchlists.ExtractTime(line) is not { } at) return newest;
+        if (at > now) at = now;
+        return newest is { } n && n >= at ? n : at;
+    }
 
     /// <summary>Forgets the position in the log, so the next time it starts again from the log's end.</summary>
     private void Reset()
     {
-        _tail = null; _archive = null; _tailPath = ""; _archivePath = ""; _lines = 0; _lastRead = null; _archiveError = null;
+        _tail = null; _archive = null; _tailPath = ""; _archivePath = ""; _lines = 0; _lastRead = null; _archiveError = null; _newestDns = null;
         _last.Clear();
         ResetConnections();
     }
 
     private void ResetConnections()
     {
-        _sslTail = null; _sslArchive = null; _sslPath = ""; _sslArchivePath = ""; _sslError = null; _sslArchiveError = null;
+        _sslTail = null; _sslArchive = null; _sslPath = ""; _sslArchivePath = ""; _sslError = null; _sslArchiveError = null; _newestSsl = null;
         _unfinished.Clear(); _connected.Clear();
     }
 
@@ -114,9 +125,11 @@ public sealed class WatchlistWatch : BackgroundService
             if (key != _matcherKey) { _matcher = new Watchlists.Matcher(lists); _matcherKey = key; }
 
             var found = new List<Found>();
+            string? lastDns = null;     // only the last line's time is read, once a round
             void TakeDns(string line)
             {
                 _lines++;
+                if (line.StartsWith('{')) lastDns = line;
                 var domain = Watchlists.ExtractQuery(line);
                 if (domain is null) return;
                 var matches = _matcher.Find(domain);
@@ -132,6 +145,7 @@ public sealed class WatchlistWatch : BackgroundService
             _archiveError = ReadArchive(_archive, TakeDns);
             var err = ReadLive(_tail!, TakeDns, $"There is no file at {_tailPath}. In Docker, check that the log's folder is mounted into BAMF's container, and that the path is the one inside it.");
             _error = err;
+            _newestDns = Newest(_newestDns, lastDns, now);
             var ok = err is null;
             if (ok) _lastRead = now.UtcDateTime.ToString("o");
 
@@ -192,8 +206,10 @@ public sealed class WatchlistWatch : BackgroundService
         if (archive == "") { _sslArchive = null; _sslArchivePath = ""; }
         else if (_sslArchive is null || _sslArchivePath != archive) { _sslArchive = new DnsLogArchive(archive, null, "ssl"); _sslArchivePath = archive; }
 
+        string? lastSsl = null;
         void TakeTls(string line)
         {
+            if (line.StartsWith('{')) lastSsl = line;
             var domain = Watchlists.ExtractServerName(line);
             if (domain is null) return;
             var matches = _matcher.Find(domain).Where(m => m.List.TellsConnections).ToList();
@@ -212,6 +228,7 @@ public sealed class WatchlistWatch : BackgroundService
         _sslArchiveError = ReadArchive(_sslArchive, TakeTls);
         _sslError = ReadLive(_sslTail, TakeTls,
             $"There is no ssl.log beside the DNS log: BAMF looked for {path}. Lookups still work; connections need that file. In Docker, check that the folder it is in is mounted into BAMF's container.");
+        _newestSsl = Newest(_newestSsl, lastSsl, now);
 
         foreach (var (uid, u) in _unfinished.ToList())
         {

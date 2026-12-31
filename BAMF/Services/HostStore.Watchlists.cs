@@ -95,8 +95,16 @@ public partial class HostStore
         }
     }
 
+    /// <summary>The most rows a download holds. A row is one per list, device, name and kind in each wait, so 90 days stays far under it.</summary>
+    public const int WatchlistExportMost = 100_000;
+
     /// <summary>The newest catches first, for one list or all of them.</summary>
-    public List<WatchlistHit> GetWatchlistHits(string? listId, int limit)
+    public List<WatchlistHit> GetWatchlistHits(string? listId, int limit) => ReadWatchlistHits(listId, Math.Clamp(limit, 1, 1000));
+
+    /// <summary>Everything kept, newest first, for the download.</summary>
+    public List<WatchlistHit> GetAllWatchlistHits() => ReadWatchlistHits(null, WatchlistExportMost);
+
+    private List<WatchlistHit> ReadWatchlistHits(string? listId, int limit)
     {
         lock (_lock)
         {
@@ -106,7 +114,7 @@ public partial class HostStore
                 + (listId is null ? "" : "WHERE list_id = $l ")
                 + "ORDER BY at DESC, id DESC LIMIT $n";
             if (listId is not null) cmd.Parameters.AddWithValue("$l", listId);
-            cmd.Parameters.AddWithValue("$n", Math.Clamp(limit, 1, 1000));
+            cmd.Parameters.AddWithValue("$n", limit);
             using var r = cmd.ExecuteReader();
             var list = new List<WatchlistHit>();
             while (r.Read())

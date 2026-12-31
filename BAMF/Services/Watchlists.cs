@@ -2,6 +2,8 @@ using System.Globalization;
 using System.Net;
 using System.Text.RegularExpressions;
 
+using System.Text.Json;
+
 namespace LanWatch.Services;
 
 /// <summary>One watchlist: names to listen for, which devices it applies to, and how often to repeat itself. Kept as JSON in the "watchlists" setting.</summary>
@@ -160,6 +162,19 @@ public static partial class Watchlists
 
     /// <summary>The server name (the hostname a device asked a server for) in a Zeek ssl.log line, found the same way. Null when there isn't one.</summary>
     public static string? ExtractServerName(string line) => ExtractName(line, "\"server_name\":\"");
+
+    /// <summary>When a Zeek log line says it happened (its <c>ts</c>, seconds since 1970 by the router's clock). Null when the line doesn't say.</summary>
+    public static DateTimeOffset? ExtractTime(string line)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(line);
+            var r = doc.RootElement;
+            if (r.ValueKind != JsonValueKind.Object || !r.TryGetProperty("ts", out var ts) || ts.ValueKind != JsonValueKind.Number) return null;
+            return ts.TryGetDouble(out var secs) && secs >= 1e9 && secs <= 4e9 ? DateTimeOffset.FromUnixTimeMilliseconds((long)Math.Round(secs * 1000)) : null;
+        }
+        catch (JsonException) { return null; }
+    }
 
     private static string? ExtractName(string line, string key)
     {

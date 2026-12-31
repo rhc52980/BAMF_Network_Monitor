@@ -42,6 +42,28 @@ function wlLogProblem(d) {
   return [d.log.error, wantsConnections ? d.log.connectionsError : ""].filter(Boolean).join(" ");
 }
 
+// How old each log's newest line is, so a log the router has stopped writing shows. An hour without one lookup or connection doesn't happen on a
+// working network. A log with a problem is left to the warning above.
+const wlQuietAfter = 3600 * 1000;
+function wlLogTimes(d, now) {
+  const on = d.lists.filter(l => l.on);
+  if (!d.enabled || !on.length || !d.log.set) return [];
+  const part = (name, at) => at
+    ? { text: `${name} ${fmtAgo(at)}`, quiet: now - new Date(at) > wlQuietAfter }
+    : { text: `${name}: no entry read yet`, quiet: false };
+  const out = [];
+  if (!d.log.error) out.push(part("DNS log", d.log.newestDns));
+  if (on.some(l => l.alert === "connections" || l.alert === "both") && !d.log.connectionsError) out.push(part("SSL log", d.log.newestSsl));
+  return out;
+}
+function renderWatchlistTimes() {
+  const box = $("wlTimes"), parts = wlLogTimes(wlCache, Date.now());
+  box.hidden = !parts.length;
+  box.innerHTML = parts.length
+    ? "Newest entry: " + parts.map(p => p.quiet ? `<span class="wl-quiet">${esc(p.text)} (nothing new for over an hour: check the router is still logging)</span>` : `<span>${esc(p.text)}</span>`).join(" · ")
+    : "";
+}
+
 // What a list tells you about, and what each row in the history was. Always words: colour never carries it alone.
 const wlAlertText = { lookups: "tells you about lookups", connections: "tells you about connections", both: "tells you about lookups and connections" };
 const wlKindText = {
@@ -71,6 +93,7 @@ function renderWatchlists() {
   $("wlWarn").textContent = problem.trim();
   $("wlNote").textContent = "A lookup means the device asked for the name, not that it connected. A connection means a secure handshake finished. Quiet hours apply.";
   $("wlAddBtn").style.display = lists.length >= d.max ? "none" : "";
+  renderWatchlistTimes();
   const body = $("wlBody");
   body.innerHTML = "";
   if (!lists.length) {
@@ -114,6 +137,7 @@ function renderWatchlistHits() {
   const hits = d.recent || [];
   $("wlHistSum").textContent = hits.length ? `Recent catches (${hits.length}${hits.length >= 50 ? "+" : ""})` : "Recent catches";
   box.innerHTML = "";
+  $("wlExport").hidden = !hits.length;
   if (!hits.length) {
     const e = document.createElement("div");
     e.className = "svw-line wl-empty";
