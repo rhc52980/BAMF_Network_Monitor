@@ -27,7 +27,7 @@ public sealed class WatchlistWatch : BackgroundService
 
     public sealed record State(bool Reading, string? Error, string? ArchiveError, string? LastRead, long Lines, bool ConnectionsReading = false, string? ConnectionsError = null, string? NewestDns = null, string? NewestSsl = null);
     /// <summary>One thing the logs said that a list cares about. Kind is a <c>Watchlists.Kind…</c>; Mac is empty for a connection (the ssl.log has only the address).</summary>
-    private sealed record Found(DateTimeOffset At, string Domain, string Mac, string Ip, string Kind, List<Watchlists.Matcher.Match> Matches);
+    private sealed record Found(DateTimeOffset At, string Domain, string Mac, string Ip, string Kind, List<Watchlists.Matcher.Match> Matches, TlsHandshake? Tls = null);
     private sealed record Pending(string Title, string Detail, long? HostId, string Kind);
     /// <summary>A secure connection seen starting but not (yet) finishing, and when BAMF first saw it.</summary>
     private sealed record Unfinished(TlsHandshake Hello, List<Watchlists.Matcher.Match> Matches, DateTimeOffset Seen);
@@ -220,7 +220,7 @@ public sealed class WatchlistWatch : BackgroundService
             {
                 _unfinished.Remove(hello.Uid);
                 _connected.Add(hello.Uid);
-                found.Add(new Found(hello.At, hello.Domain, "", hello.Ip, Watchlists.KindConnected, matches));
+                found.Add(new Found(hello.At, hello.Domain, "", hello.Ip, Watchlists.KindConnected, matches, hello));
             }
             else _unfinished.TryAdd(hello.Uid, new Unfinished(hello, matches, now));
         }
@@ -234,7 +234,7 @@ public sealed class WatchlistWatch : BackgroundService
         {
             if (now - u.Seen < TlsGrace) continue;
             _unfinished.Remove(uid);
-            found.Add(new Found(u.Hello.At, u.Hello.Domain, "", u.Hello.Ip, Watchlists.KindIncomplete, u.Matches));
+            found.Add(new Found(u.Hello.At, u.Hello.Domain, "", u.Hello.Ip, Watchlists.KindIncomplete, u.Matches, u.Hello));
         }
         if (_unfinished.Count > RememberMost) _unfinished.Clear();      // it only holds what happened in the last couple of minutes
         if (_connected.Count > RememberMost * 4) _connected.Clear();    // and the cooldown stops a repeat that slips through
@@ -245,6 +245,16 @@ public sealed class WatchlistWatch : BackgroundService
         Watchlists.KindConnected => "connected to",
         _ => "looked up",
     };
+
+    /// <summary>Where a connection went, as a sentence for the alert (with a space before it), or nothing when the log didn't say.</summary>
+    private static string Where(TlsHandshake? t)
+    {
+        if (t is null) return "";
+        var port = t.DestPort > 0 ? $"port {t.DestPort}" : "";
+        var to = t.DestIp != "" ? $"went to {t.DestIp}" + (port != "" ? $" on {port}" : "") : port != "" ? $"was on {port}" : "";
+        if (to == "") return t.Version == "" ? "" : $" The connection used {t.Version}.";
+        return $" The connection {to}" + (t.Version == "" ? "." : $", using {t.Version}.");
+    }
 
     /// <summary>Turns what matched into history rows and alerts: the devices a list applies to, and not a repeat inside the list's wait.</summary>
     private async Task<int> Process(List<Found> found, CancellationToken ct)
@@ -280,13 +290,13 @@ public sealed class WatchlistWatch : BackgroundService
                 var quiet = h is not null && _store.IsSnoozed(h.Id);
                 var label = h is not null ? _store.AlertLabel(h) : address != "" ? address : mac;
                 var who = h is not null ? _store.AlertName(h) : label;
-                _store.AddWatchlistHit(f.At, m.List, mac, address, label, f.Domain, m.Pattern, tells && !quiet, f.Kind);
+                _store.AddWatchlistHit(f.At, m.List, mac, address, label, f.Domain, m.Pattern, tells && !quiet, f.Kind, f.Tls);
                 if (!tells || quiet) continue;
                 var via = m.Pattern.StartsWith("*.", StringComparison.Ordinal) ? $" (it matches {m.Pattern})" : "";
                 var hours = m.List.CooldownHours;
                 var again = $"BAMF won't say it again for this device and name for {hours} hour{(hours == 1 ? "" : "s")}.";
                 var detail = f.Kind == Watchlists.KindConnected
-                    ? $"{label} completed a secure connection to {f.Domain}, which is on your watchlist \"{m.List.Name}\"{via}. BAMF can see that the connection was made, not what was sent over it. {again}"
+                    ? $"{label} completed a secure connection to {f.Domain}, which is on your watchlist \"{m.List.Name}\"{via}.{Where(f.Tls)} BAMF can see that the connection was made, not what was sent over it. {again}"
                     : $"{label} looked up {f.Domain}, which is on your watchlist \"{m.List.Name}\"{via}. A lookup means it asked for the address; it doesn't mean it connected. {again}";
                 pending.Add(new Pending($"{who} {Word(f.Kind)} {f.Domain}", detail, h?.Id, f.Kind));
             }

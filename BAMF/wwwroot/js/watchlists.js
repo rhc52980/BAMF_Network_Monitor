@@ -76,6 +76,10 @@ function wlHitWhat(h) {
   if (h.kind === "sinkholed") return `${who} looked up ${dom}, and the filter answered 0.0.0.0`;
   return `${who} looked up ${dom}`;
 }
+// Where a connection went. Lookups have none, and neither do connections caught before BAMF recorded it.
+function wlHitTo(h) {
+  return [h.destIp ? `To ${h.destIp}` : "", h.destPort ? `port ${h.destPort}` : "", h.tls || ""].filter(Boolean).join(" · ");
+}
 function wlHitNote(h) {
   if (h.alerted) return "";
   return h.kind === "lookup" || h.kind === "connected" ? " · no alert (snoozed)" : " · history only";
@@ -148,8 +152,10 @@ function renderWatchlistHits() {
   for (const h of hits) {
     const e = document.createElement("div");
     e.className = "wl-hit";
+    const to = wlHitTo(h);
     e.innerHTML = `<span class="wl-when">${esc(wlWhen(h.at))} · <span class="wl-kind">${esc(wlKindText[h.kind] || wlKindText.lookup)}</span></span>` +
       `<span class="wl-what">${wlHitWhat(h)}</span>` +
+      (to ? `<span class="wl-to">${esc(to)}</span>` : "") +
       `<span class="wl-list">${esc(h.list)}${wlHitNote(h)}</span>`;
     box.appendChild(e);
   }

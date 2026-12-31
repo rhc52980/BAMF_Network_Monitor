@@ -22,9 +22,9 @@ public class WatchlistConnectionTests
 
     private static string Secs(DateTimeOffset at) => (at.ToUnixTimeMilliseconds() / 1000.0).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
 
-    internal static string Ssl(DateTimeOffset at, string uid, string name, string ip, bool established) =>
+    internal static string Ssl(DateTimeOffset at, string uid, string name, string ip, bool established, string version = "") =>
         "{\"ts\":" + Secs(at) + ",\"uid\":\"" + uid + "\",\"id.orig_h\":\"" + ip + "\",\"id.orig_p\":58508,\"id.resp_h\":\"203.0.113.11\",\"id.resp_p\":443,\"proto\":\"tcp\"" +
-        (name == "" ? "" : ",\"server_name\":\"" + name + "\"") + ",\"resumed\":false,\"established\":" + (established ? "true" : "false") + ",\"orig_alpn\":[\"h2\",\"http/1.1\"]}";
+        (name == "" ? "" : ",\"server_name\":\"" + name + "\"") + ",\"resumed\":false" + (version == "" ? "" : ",\"version\":\"" + version + "\"") + ",\"established\":" + (established ? "true" : "false") + ",\"orig_alpn\":[\"h2\",\"http/1.1\"]}";
 
     internal static string Dns(DateTimeOffset at, string query, string ip, string mac, string answers = "[\"203.0.113.7\"]") =>
         "{\"ts\":" + Secs(at) + ",\"uid\":\"CZ1\",\"id.orig_h\":\"" + ip + "\",\"id.orig_p\":5353,\"id.resp_h\":\"192.168.1.1\",\"id.resp_p\":53,\"proto\":\"udp\",\"query\":\"" + query +

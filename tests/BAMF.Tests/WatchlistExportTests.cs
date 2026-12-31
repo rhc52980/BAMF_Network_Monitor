@@ -47,11 +47,11 @@ public class WatchlistExportTests
         Assert.Equal("text/csv", response.Content.Headers.ContentType!.MediaType);
         Assert.Matches(@"^bamf-watchlist-history-\d{8}\.csv$", response.Content.Headers.ContentDisposition!.FileName!.Trim('"'));
         var lines = text.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
-        Assert.Equal("Time (UTC),List,Device,IP address,MAC address,Domain,Matched,What,Alerted", lines[0]);
-        Assert.Equal("2026-12-30T11:00:00.0000000Z,\"Sidewalk, \"\"Ring\"\"\",'=cmd(),192.168.1.11,AA:BB:CC:00:01:11,x.example.com,*.example.com,Answer blocked,no", lines[1]);
-        Assert.EndsWith(",Didn't complete,no", lines[2]);
-        Assert.EndsWith(",Connected,yes", lines[3]);
-        Assert.EndsWith(",Looked up,yes", lines[4]);
+        Assert.Equal("Time (UTC),List,Device,IP address,MAC address,Domain,Matched,What,Alerted,Destination IP,Port,TLS version", lines[0]);
+        Assert.Equal("2026-12-30T11:00:00.0000000Z,\"Sidewalk, \"\"Ring\"\"\",'=cmd(),192.168.1.11,AA:BB:CC:00:01:11,x.example.com,*.example.com,Answer blocked,no,,,", lines[1]);
+        Assert.EndsWith(",Didn't complete,no,,,", lines[2]);
+        Assert.EndsWith(",Connected,yes,,,", lines[3]);
+        Assert.EndsWith(",Looked up,yes,,,", lines[4]);
         Assert.Equal(5, lines.Length);
     }
 

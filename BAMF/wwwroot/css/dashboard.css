@@ -2327,7 +2327,8 @@
   .wl-hit { display: flex; flex-direction: column; gap: 2px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 12.5px; }
   .wl-hit:first-of-type { border-top: 0; }
   .wl-when { color: var(--text-dim); font-family: "IBM Plex Mono", monospace; font-size: 11.5px; }
-  .wl-what, .wl-list { overflow-wrap: anywhere; }
+  .wl-what, .wl-list, .wl-to { overflow-wrap: anywhere; }
+  .wl-to { color: var(--text-dim); font-family: "IBM Plex Mono", monospace; font-size: 11.5px; }
   .wl-list { color: var(--text-dim); font-size: 11.5px; }
   .wl-kind { color: var(--text); font-family: inherit; font-weight: 600; }
   .sl-raw { font-family: "IBM Plex Mono", monospace; font-size: 11.5px; overflow-wrap: anywhere; white-space: pre-wrap; }

@@ -2286,8 +2286,8 @@ scan, or delete a thing.
 | DELETE | `/api/service-watch/{id}` | Stop watching a service, and drop its readings |
 | POST | `/api/settings/service-watch` | Body `{"enabled": false}` — switch the service watch off, or back on |
 | GET | `/api/watchlists` | The watchlists: `{"enabled", "max", "maxPatterns", "defaultCooldownHours", "minCooldownHours", "maxCooldownHours", "keepDays", "log": {"path", "set", "reading", "error", "archiveError", "lastRead", "connectionsReading", "connectionsError", "newestDns", "newestSsl"}, "lists": [{"id", "name", "on", "patterns", "scope", "devices", "except", "cooldownHours", "alert", "hits7d", "lastHit"}], "devices": [{"mac", "name", "ip"}], "recent": [{"id", "at", "listId", "list", "mac", "ip", "device", "domain", "pattern", "alerted", "kind"}]}`. `scope` is `all` or `some`; `devices` and `except` are MAC addresses; `alert` is `lookups`, `connections` or `both`; `kind` is `lookup`, `connected`, `incomplete` or `sinkholed` |
-| GET | `/api/watchlists/hits` | The history, newest first: `?list=` one list's id, `?limit=` up to 1000, default 200. The same rows as `recent` |
-| GET | `/api/watchlists/hits.csv` | All the history kept, newest first, as a CSV file: time (UTC), list, device, IP and MAC address, domain, matched pattern, what happened, and whether it was alerted |
+| GET | `/api/watchlists/hits` | The history, newest first: `?list=` one list's id, `?limit=` up to 1000, default 200. The same rows as `recent`; a connection's row has `destIp`, `destPort` and `tls` (empty, `null` and empty when unknown) |
+| GET | `/api/watchlists/hits.csv` | All the history kept, newest first, as a CSV file: time (UTC), list, device, IP and MAC address, domain, matched pattern, what happened, whether it was alerted, and for a connection the destination address, port and TLS version |
 | POST | `/api/watchlists` | Body `{"name", "patterns": "one name per line", "scope", "devices": [mac], "except": [mac], "cooldownHours", "alert", "on"}` — make a list. 400 with `{"error"}` in plain words when something is wrong; 409 at 20 lists |
 | PUT | `/api/watchlists/{id}` | The same body — change a list |
 | DELETE | `/api/watchlists/{id}` | Delete a list and its history |
@@ -4332,6 +4332,14 @@ a secure (TLS) connection to a server of that name and the handshake finished.
 BAMF can see that it was made, and when, and by which device. It can't see what
 was sent over it.
 
+A connection also shows **where it went**: the server's address and port, and
+the TLS version when the log gives one (a connection that didn't complete
+usually has no version yet). They're in the history, in the CSV and in a
+connection's alert. A lookup has none, because `dns.log` only shows the DNS
+server the device asked. A catch is one per wait, so it shows the address of
+that one connection; a service that keeps changing address will have gone to
+others too.
+
 Each list says what it tells you about: **lookups** (the default, and what every
 list made before this did), **connections**, or **both**. A lookup and a
 connection to the same name each have their own wait. Each shows in the history
@@ -4374,7 +4382,8 @@ match in one round (a list of names that a device suddenly asks for all at once)
 ten alerts go out and one more says how many were left.
 
 **Recent catches** on the card is the history: when, what it was (looked up,
-connected and so on), the device, the name, the list, kept for 90 days. The card
+connected and so on), the device, the name, where a connection went, the list,
+kept for 90 days. The card
 shows the newest 50; **Export CSV** downloads all that is kept, with the times in
 UTC. It isn't a count of every lookup: a repeat inside a list's wait is not
 stored. A list that is deleted takes its history with it. A
