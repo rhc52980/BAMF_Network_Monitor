@@ -2,6 +2,13 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.92.0",
+      "date": "2026-12-31",
+      "items": [
+        "Watchlists: a caught connection now shows where it went: the server's address and port, and the TLS version when the router's ssl.log gives one. It's on the card, in the CSV export (three new columns at the end) and in the connection's alert. A connection that didn't complete usually has no version. Lookups have none, because the DNS log only shows the DNS server asked. It's the address of the one connection caught in that wait, so a service that keeps changing address will have gone to others too. Catches from before this update stay blank."
+      ]
+    },
+    {
       "version": "2.91.0",
       "date": "2026-12-31",
       "items": [
