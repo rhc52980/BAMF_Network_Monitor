@@ -136,3 +136,16 @@ test("the history offers the CSV only when there is something in it, and a quiet
   assert.match(css, /\.wl-times\[hidden\], \.wl-export\[hidden\] \{ display: none; \}/);
   assert.match(css, /pointer: coarse\) \{ \.wl-export \.blk-csv \{ min-height: 44px; \} \}/);
 });
+
+test("a connection's row says where it went, and leaves out what the log didn't say", () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(take("function wlHitTo"), ctx);
+  const to = h => vm.runInContext("wlHitTo", ctx)(h);
+  assert.equal(to({ destIp: "203.0.113.11", destPort: 443, tls: "TLS 1.3" }), "To 203.0.113.11 · port 443 · TLS 1.3");
+  assert.equal(to({ destIp: "2001:db8::11", destPort: 8443, tls: "" }), "To 2001:db8::11 · port 8443");
+  assert.equal(to({ destIp: "", destPort: null, tls: "TLS 1.2" }), "TLS 1.2");
+  assert.equal(to({ destIp: "", destPort: null, tls: "" }), "");                                  // a lookup, or a catch from before
+  assert.equal(to({}), "");
+  assert.match(js, /\(to \? `<span class="wl-to">\$\{esc\(to\)\}<\/span>` : ""\)/);             // escaped, and no empty line
+  assert.match(css, /\.wl-what, \.wl-list, \.wl-to \{ overflow-wrap: anywhere; \}/);                // a long IPv6 address wraps on a phone
+});

@@ -16,7 +16,8 @@ internal static class WatchlistEndpoints
     }
 
     private static object HitRow(HostStore.WatchlistHit h) =>
-        new { id = h.Id, at = h.At, listId = h.ListId, list = h.ListName, mac = h.Mac, ip = h.Ip, device = h.Device, domain = h.Domain, pattern = h.Pattern, alerted = h.Alerted, kind = h.Kind };
+        new { id = h.Id, at = h.At, listId = h.ListId, list = h.ListName, mac = h.Mac, ip = h.Ip, device = h.Device, domain = h.Domain, pattern = h.Pattern, alerted = h.Alerted, kind = h.Kind,
+              destIp = h.DestIp, destPort = h.DestPort == 0 ? (int?)null : h.DestPort, tls = h.Tls };
 
     /// <summary>What a row of the history was, in the words the card uses.</summary>
     private static string KindWord(string kind) => kind switch
@@ -30,9 +31,10 @@ internal static class WatchlistEndpoints
     private static string HistoryCsv(IEnumerable<HostStore.WatchlistHit> hits)
     {
         var sb = new System.Text.StringBuilder();
-        sb.Append(string.Join(",", new[] { "Time (UTC)", "List", "Device", "IP address", "MAC address", "Domain", "Matched", "What", "Alerted" }.Select(CsvText.Cell))).Append("\r\n");
+        sb.Append(string.Join(",", new[] { "Time (UTC)", "List", "Device", "IP address", "MAC address", "Domain", "Matched", "What", "Alerted", "Destination IP", "Port", "TLS version" }.Select(CsvText.Cell))).Append("\r\n");
         foreach (var h in hits)
-            sb.Append(string.Join(",", new[] { h.At, h.ListName, h.Device, h.Ip, h.Mac, h.Domain, h.Pattern, KindWord(h.Kind), h.Alerted ? "yes" : "no" }.Select(CsvText.Cell))).Append("\r\n");
+            sb.Append(string.Join(",", new[] { h.At, h.ListName, h.Device, h.Ip, h.Mac, h.Domain, h.Pattern, KindWord(h.Kind), h.Alerted ? "yes" : "no",
+                h.DestIp, h.DestPort == 0 ? "" : h.DestPort.ToString(System.Globalization.CultureInfo.InvariantCulture), h.Tls }.Select(CsvText.Cell))).Append("\r\n");
         return sb.ToString();
     }
 
