@@ -2,6 +2,14 @@
   "_comment": "Shown on the dashboard after an update: the versions newer than the one this browser last saw, newest first. Add an entry with each release, in the version bump. A few short lines each; the full notes are on the release page.",
   "versions": [
     {
+      "version": "2.91.0",
+      "date": "2026-12-31",
+      "items": [
+        "Watchlists: the history can be downloaded. Activity > Watchlists > Recent catches > Export CSV gives everything kept (90 days), with the time in UTC, list, device, IP and MAC address, domain, what happened and whether you were alerted. It isn't a count of every lookup, because a repeat inside a list's wait isn't stored.",
+        "The Watchlists card now says how old the newest entry in the router's DNS log is, and in ssl.log when a list watches connections. If a log has had nothing new for over an hour the card says so, in case the router has stopped logging. It doesn't send an alert."
+      ]
+    },
+    {
       "version": "2.90.0",
       "date": "2026-12-30",
       "items": [
