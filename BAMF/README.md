@@ -246,7 +246,7 @@ step:
 | `js/activity.js` | The Activity tab: the feed, alerts, settings changes, top talkers, network hygiene, what changed |
 | `js/cardlayout.js` | Arranging the Activity cards (their order, which are folded and which are hidden) and each Settings section's (order and folded), kept in the browser |
 | `js/servicewatch.js` | The service watch card on Activity: what is watched, its last day, the add panel, and its Settings switch |
-| `js/watchlists.js` | The watchlists card on Activity: the lists, the editor, the recent catches, and the Settings switch |
+| `js/watchlists.js` | The watchlists card on Activity: the lists, the editor, the recent catches and their CSV link, how old each log's newest entry is, and the Settings switch |
 | `js/syslog.js` | The Firewall events card in Settings → Alerts: the switch, port and senders, the counts, the recent blocks and the lines BAMF didn't understand |
 | `js/map.js` | The network map, and printing it |
 | `js/dialogs.js` | The device dialogs, the scan panel, Find port and switch counters |
@@ -2285,8 +2285,9 @@ scan, or delete a thing.
 | POST | `/api/service-watch/try` | The same body; checks once without saving and answers `{"ok", "ms", "slow", "error", "url", "summary"}` |
 | DELETE | `/api/service-watch/{id}` | Stop watching a service, and drop its readings |
 | POST | `/api/settings/service-watch` | Body `{"enabled": false}` — switch the service watch off, or back on |
-| GET | `/api/watchlists` | The watchlists: `{"enabled", "max", "maxPatterns", "defaultCooldownHours", "minCooldownHours", "maxCooldownHours", "keepDays", "log": {"path", "set", "reading", "error", "archiveError", "lastRead", "connectionsReading", "connectionsError"}, "lists": [{"id", "name", "on", "patterns", "scope", "devices", "except", "cooldownHours", "alert", "hits7d", "lastHit"}], "devices": [{"mac", "name", "ip"}], "recent": [{"id", "at", "listId", "list", "mac", "ip", "device", "domain", "pattern", "alerted", "kind"}]}`. `scope` is `all` or `some`; `devices` and `except` are MAC addresses; `alert` is `lookups`, `connections` or `both`; `kind` is `lookup`, `connected`, `incomplete` or `sinkholed` |
+| GET | `/api/watchlists` | The watchlists: `{"enabled", "max", "maxPatterns", "defaultCooldownHours", "minCooldownHours", "maxCooldownHours", "keepDays", "log": {"path", "set", "reading", "error", "archiveError", "lastRead", "connectionsReading", "connectionsError", "newestDns", "newestSsl"}, "lists": [{"id", "name", "on", "patterns", "scope", "devices", "except", "cooldownHours", "alert", "hits7d", "lastHit"}], "devices": [{"mac", "name", "ip"}], "recent": [{"id", "at", "listId", "list", "mac", "ip", "device", "domain", "pattern", "alerted", "kind"}]}`. `scope` is `all` or `some`; `devices` and `except` are MAC addresses; `alert` is `lookups`, `connections` or `both`; `kind` is `lookup`, `connected`, `incomplete` or `sinkholed` |
 | GET | `/api/watchlists/hits` | The history, newest first: `?list=` one list's id, `?limit=` up to 1000, default 200. The same rows as `recent` |
+| GET | `/api/watchlists/hits.csv` | All the history kept, newest first, as a CSV file: time (UTC), list, device, IP and MAC address, domain, matched pattern, what happened, and whether it was alerted |
 | POST | `/api/watchlists` | Body `{"name", "patterns": "one name per line", "scope", "devices": [mac], "except": [mac], "cooldownHours", "alert", "on"}` — make a list. 400 with `{"error"}` in plain words when something is wrong; 409 at 20 lists |
 | PUT | `/api/watchlists/{id}` | The same body — change a list |
 | DELETE | `/api/watchlists/{id}` | Delete a list and its history |
@@ -4373,10 +4374,19 @@ match in one round (a list of names that a device suddenly asks for all at once)
 ten alerts go out and one more says how many were left.
 
 **Recent catches** on the card is the history: when, what it was (looked up,
-connected and so on), the device, the name, the list, kept for 90 days. A list that is deleted takes its history with it. A
+connected and so on), the device, the name, the list, kept for 90 days. The card
+shows the newest 50; **Export CSV** downloads all that is kept, with the times in
+UTC. It isn't a count of every lookup: a repeat inside a list's wait is not
+stored. A list that is deleted takes its history with it. A
 lookup from before BAMF began following the log is never alerted, so a restart
 doesn't read out the last day (a few minutes of grace aside), and the history
 remembers what was said, so a restart doesn't say it again.
+
+The card also says how old the **newest entry** in `dns.log` is, and in
+`ssl.log` for a list that wants connections, taken from the time inside the line
+(the router's clock). If a log has had nothing new for over an hour, the card
+says so in words: the router may have stopped logging. It doesn't send an alert
+about it.
 
 It's **off by default**: **Settings → Alerts → Watch for these names** switches
 it on, and lists made while it's off start working then. Nothing else about BAMF

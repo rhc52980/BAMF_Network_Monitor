@@ -18,6 +18,24 @@ internal static class WatchlistEndpoints
     private static object HitRow(HostStore.WatchlistHit h) =>
         new { id = h.Id, at = h.At, listId = h.ListId, list = h.ListName, mac = h.Mac, ip = h.Ip, device = h.Device, domain = h.Domain, pattern = h.Pattern, alerted = h.Alerted, kind = h.Kind };
 
+    /// <summary>What a row of the history was, in the words the card uses.</summary>
+    private static string KindWord(string kind) => kind switch
+    {
+        Watchlists.KindConnected => "Connected",
+        Watchlists.KindIncomplete => "Didn't complete",
+        Watchlists.KindSinkholed => "Answer blocked",
+        _ => "Looked up",
+    };
+
+    private static string HistoryCsv(IEnumerable<HostStore.WatchlistHit> hits)
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.Append(string.Join(",", new[] { "Time (UTC)", "List", "Device", "IP address", "MAC address", "Domain", "Matched", "What", "Alerted" }.Select(CsvText.Cell))).Append("\r\n");
+        foreach (var h in hits)
+            sb.Append(string.Join(",", new[] { h.At, h.ListName, h.Device, h.Ip, h.Mac, h.Domain, h.Pattern, KindWord(h.Kind), h.Alerted ? "yes" : "no" }.Select(CsvText.Cell))).Append("\r\n");
+        return sb.ToString();
+    }
+
     public static void Map(WebApplication app)
     {
         app.MapGet("/api/watchlists", (HostStore store, WatchlistWatch watch, DnsClientLog log) =>
@@ -31,7 +49,7 @@ internal static class WatchlistEndpoints
                 max = Watchlists.Max, maxPatterns = Watchlists.MaxPatterns, defaultCooldownHours = Watchlists.DefaultCooldownHours,
                 minCooldownHours = Watchlists.MinCooldownHours, maxCooldownHours = Watchlists.MaxCooldownHours, keepDays = HostStore.WatchlistKeepDays,
                 log = new { path = log.Path, set = log.Path != "", reading = state.Reading, error = state.Error, archiveError = state.ArchiveError, lastRead = state.LastRead,
-                    connectionsReading = state.ConnectionsReading, connectionsError = state.ConnectionsError },
+                    connectionsReading = state.ConnectionsReading, connectionsError = state.ConnectionsError, newestDns = state.NewestDns, newestSsl = state.NewestSsl },
                 lists = store.GetWatchlists().Select(w => Row(w, store, now)),
                 devices = store.GetAll().Where(h => !h.Forgotten && !h.Ignored && ZeekDns.NormalizeMac(h.Mac) != "")
                     .OrderBy(h => DeviceNames.Name(h, names), StringComparer.OrdinalIgnoreCase)
@@ -42,6 +60,10 @@ internal static class WatchlistEndpoints
 
         app.MapGet("/api/watchlists/hits", (string? list, int? limit, HostStore store) =>
             Results.Json(store.GetWatchlistHits(string.IsNullOrWhiteSpace(list) ? null : list, limit ?? 200).Select(HitRow)));
+
+        app.MapGet("/api/watchlists/hits.csv", (HostStore store) =>
+            Results.File(System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(HistoryCsv(store.GetAllWatchlistHits()))).ToArray(),
+                "text/csv; charset=utf-8", $"bamf-watchlist-history-{DateTime.Now:yyyyMMdd}.csv"));
 
         app.MapPost("/api/settings/watchlists", (ActiveArpRequest body, HostStore store) =>
         {

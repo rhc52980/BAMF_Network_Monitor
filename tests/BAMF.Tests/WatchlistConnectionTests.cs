@@ -22,17 +22,17 @@ public class WatchlistConnectionTests
 
     private static string Secs(DateTimeOffset at) => (at.ToUnixTimeMilliseconds() / 1000.0).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
 
-    private static string Ssl(DateTimeOffset at, string uid, string name, string ip, bool established) =>
+    internal static string Ssl(DateTimeOffset at, string uid, string name, string ip, bool established) =>
         "{\"ts\":" + Secs(at) + ",\"uid\":\"" + uid + "\",\"id.orig_h\":\"" + ip + "\",\"id.orig_p\":58508,\"id.resp_h\":\"203.0.113.11\",\"id.resp_p\":443,\"proto\":\"tcp\"" +
         (name == "" ? "" : ",\"server_name\":\"" + name + "\"") + ",\"resumed\":false,\"established\":" + (established ? "true" : "false") + ",\"orig_alpn\":[\"h2\",\"http/1.1\"]}";
 
-    private static string Dns(DateTimeOffset at, string query, string ip, string mac, string answers = "[\"203.0.113.7\"]") =>
+    internal static string Dns(DateTimeOffset at, string query, string ip, string mac, string answers = "[\"203.0.113.7\"]") =>
         "{\"ts\":" + Secs(at) + ",\"uid\":\"CZ1\",\"id.orig_h\":\"" + ip + "\",\"id.orig_p\":5353,\"id.resp_h\":\"192.168.1.1\",\"id.resp_p\":53,\"proto\":\"udp\",\"query\":\"" + query +
         "\",\"qclass\":1,\"qtype_name\":\"A\",\"rcode_name\":\"NOERROR\",\"answers\":" + answers + ",\"orig_l2_addr\":\"" + mac.ToLowerInvariant() + "\"}";
 
-    private static Watchlist List(string id, string name, string alert, params string[] patterns) => new() { Id = id, Name = name, Alert = alert, Patterns = patterns.ToList() };
+    internal static Watchlist List(string id, string name, string alert, params string[] patterns) => new() { Id = id, Name = name, Alert = alert, Patterns = patterns.ToList() };
 
-    private sealed class Rig : IDisposable
+    internal sealed class Rig : IDisposable
     {
         public readonly BamfApp App = new();
         public readonly HostStore Store;
